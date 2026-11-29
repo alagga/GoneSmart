@@ -243,12 +243,24 @@ class WrappedActivity : AppCompatActivity() {
             override fun onItemSelected(
                 parent: AdapterView<*>?, view: View?, position: Int, id: Long
             ) {
-                val period = choices[position].period ?: return
-                chosen = period
-                summary = WrappedSnapshotPolicy.summarize(period)
-                showSummary(period, summary!!)
+                val period = choices.getOrNull(position)?.period ?: return
+                selectPeriod(period)
             }
         }
+        // The only period available after the first snapshot is All time.
+        // With only one choice, Spinner is intentionally NOT added to the
+        // view hierarchy, so its selection listener will never fire.
+        // Select explicitly after all dependent views are initialized.
+        choices.firstOrNull()?.period?.let(::selectPeriod)
+    }
+
+    private fun selectPeriod(period: WrappedPeriod) {
+        // Avoid recomputing an 18k+ track summary when Android delivers the
+        // initial Spinner selection event after explicit initialization.
+        if (chosen?.key == period.key && summary != null) return
+        chosen = period
+        summary = WrappedSnapshotPolicy.summarize(period)
+        showSummary(period, summary!!)
     }
 
     private fun showSummary(period: WrappedPeriod, stats: WrappedSummary) {
