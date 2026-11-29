@@ -293,11 +293,15 @@ class WrappedActivity : AppCompatActivity() {
         }
         val close = button("Close") { dialog.dismiss() }
         controls.addView(close, LinearLayout.LayoutParams(0, dp(46), 1f))
-        val share = button("Share story") { shareCard(current) }
-        val shareLayout = LinearLayout.LayoutParams(0, dp(46), 1.5f).apply {
-            leftMargin = dp(10)
+        val share = button("Share") { shareCard(current) }
+        val shareLayout = LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+            leftMargin = dp(8)
         }
         controls.addView(share, shareLayout)
+        val instagram = button("IG Story") { shareCard(current, instagramStory = true) }
+        controls.addView(instagram, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+            leftMargin = dp(8)
+        })
         canvas.addView(controls, FrameLayout.LayoutParams(
             -1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
         ))
@@ -307,7 +311,7 @@ class WrappedActivity : AppCompatActivity() {
         redraw()
     }
 
-    private fun shareCard(bitmap: Bitmap?) {
+    private fun shareCard(bitmap: Bitmap?, instagramStory: Boolean = false) {
         if (bitmap == null) return
         runCatching {
             val folder = File(cacheDir, "wrapped").apply { mkdirs() }
@@ -316,15 +320,39 @@ class WrappedActivity : AppCompatActivity() {
             val uri = FileProvider.getUriForFile(
                 this, "${BuildConfig.APPLICATION_ID}.diagnostic-files", file
             )
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "image/png"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = android.content.ClipData.newUri(contentResolver, "GMMP Wrapped", uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (instagramStory) {
+                // Instagram's supported Sharing to Stories intent accepts a
+                // content URI for the full-resolution background image.
+                grantUriPermission(
+                    "com.instagram.android", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+                val story = Intent("com.instagram.share.ADD_TO_STORY").apply {
+                    setDataAndType(uri, "image/png")
+                    setPackage("com.instagram.android")
+                    clipData = android.content.ClipData.newUri(
+                        contentResolver, "GMMP Wrapped", uri
+                    )
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(story)
+            } else {
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = android.content.ClipData.newUri(
+                        contentResolver, "GMMP Wrapped", uri
+                    )
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(intent, "Share your GMMP Wrapped"))
             }
-            startActivity(Intent.createChooser(intent, "Share your GMMP Wrapped"))
         }.onFailure {
-            Toast.makeText(this, "Unable to share the image", Toast.LENGTH_LONG).show()
+            Toast.makeText(
+                this,
+                if (instagramStory) "Instagram Stories unavailable. Try Share instead."
+                else "Unable to share the image",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
