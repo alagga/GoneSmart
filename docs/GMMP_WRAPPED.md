@@ -6,6 +6,9 @@ Status: **experimental, not released**. Developed from the stable v0.5.0 `main` 
 ## Purpose and interface
 
 - Companion Home opens a dedicated Wrapped page, **not** a sixth bottom tab.
+  The Home card is visually emphasized; an unobtrusive NEW badge and a dot
+  above the Home navigation icon appear when a completed monthly/yearly
+  recap becomes available. The hint disappears after opening Wrapped.
 - All-time recap uses GMMP's latest saved **cumulative** play counters and is
   available as soon as a verified snapshot exists.
 - Period picker has Last month, a calendar-month list, years, and real
@@ -13,8 +16,8 @@ Status: **experimental, not released**. Developed from the stable v0.5.0 `main` 
 - Story cards (1080 × 1920 pixels) show plays, favorite songs/artists/albums/
   genres, and **estimated** track minutes. They use original GoneSmart visual
   branding: “GMMP Wrapped · by GoneSmart”.
-- Share exports exactly the rendered slide as a PNG to Android's share sheet
-  (Instagram Stories and other apps may be chosen where supported).
+- Share exports exactly the rendered slide as a PNG to Android's share sheet,
+  with an optional direct Instagram Story intent (device acceptance pending).
 - No fan ranking, claimed Spotify statistics, or Spotify account integration.
 
 ## Data and provenance
@@ -31,9 +34,12 @@ This timer does not keep the device or GMMP process awake. The stored timestamp
 is always the **actual capture time**: no fabricated month-end timestamps.
 
 A new snapshot is transferred in bounded groups of 40 tracks through a
-companion ContentProvider that verifies the calling UID is GMMP, checks row
-counts and sequence numbers, and writes complete results atomically into
-companion-private storage. At most the first snapshot per month is retained for
+companion ContentProvider, with a targeted ordered-broadcast fallback for
+hosts where ContentProvider resolution fails. The provider verifies calling
+UID, and Android 14+ can verify the broadcast sender UID; on Android 13, the
+broadcast transport uses explicit delivery and strict bounded payloads but
+does not provide the same sender identity assurance. Both transports
+acknowledge each batch and writes are atomic in companion-private storage. At most the first snapshot per month is retained for
 historical baseline purposes; `latest.json` tracks the last successful
 capture. No new Android permissions, foreground services or periodic playback
 listeners are required.
@@ -49,11 +55,13 @@ and file paths stay in the companion's private local app storage.
 - **Actual interval:** subtract matching, unambiguous track-path counters from
   the two exact snapshot timestamps. Label dates rather than pretending these
   are calendar boundaries.
-- **Calendar month:** only available when both this month and next month's
-  baseline were captured within 60 minutes of the month starting. A late
-  baseline (e.g. 29 November) is not a full November.
-- **Calendar year:** requires snapshots within the first hour of January 1
-  in both adjacent years.
+- **Calendar month:** available when snapshots were captured in the first
+  seven days of the month and its successor. Those not within the first
+  hour are explicitly marked as approximate in the recap. A first
+  snapshot on November 29 still does **not** represent all of November.
+- **Calendar year:** similarly requires first-week snapshots of January 1
+  in both adjacent years; any significant offset is marked approximate.
+  A rounded period does not prove that nothing was played in the gaps.
 - **New, removed, renamed, ambiguous or reset tracks:** can't reliably be
   reconstructed from counters alone; unknown or reset tracks are excluded
   from interval deltas. All-time still reflects currently indexed library
@@ -75,7 +83,8 @@ and file paths stay in the companion's private local app storage.
   refill callback; no song-by-song logging, thread or service.
 - **Companion Logs:** one high-level “Wrapped snapshot saved” event per month;
   failures to Android Logcat under `GoneSmartWrapped`. No verbose per-track
-  diagnostics.
+  diagnostics. Initial device log 2026-11-29 showed that the provider transport
+  was unavailable; the explicit broadcast fallback still needs device testing.
 - **I18N:** no new GMMP-facing strings, **no new translations required**.
   All companion UI and story text remain English.
 - **Code hygiene:** no temporary probes, workflows or experimental GMMP
