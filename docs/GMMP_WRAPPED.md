@@ -27,10 +27,14 @@ Status: **experimental, not released**. Developed from the stable v0.5.0 `main` 
 - The design picker contains separate **Standard** (Vibrant, Neon,
   Sunset, Midnight) and **Parody** (Not Spotify, Not Deezer, Not Apple Music)
   tabs. Parody looks use original geometry and color palettes evocative of
-  streaming services without copying official UI or logos, and use a fixed
-  humorous tagline per style: "No subscription needed", "No streaming, still
-  winning", and "Owned not rented" respectively. The tagline appears on
-  the first and last story card; there is no randomization or toggle.
+  streaming services without copying official UI or logos. Each tap
+  selecting a Parody design (including tapping the currently selected design)
+  picks one of the shared three humorous taglines at random: "No subscription
+  needed", "No streaming, still winning", or "Owned not rented". The selected
+  tagline stays fixed while viewing, navigating, sharing and saving cards;
+  it is persisted alongside the design for subsequent opening of the screen.
+  Merely switching the Standard/Parody picker tab does not reroll the tagline.
+  The tagline appears on the first and last story card.
   The selected style is applied to preview, full-screen cards, sharing and
   saving, and persists across app restarts. Existing stored design names stay
   valid.
@@ -101,6 +105,24 @@ and file paths stay in the companion's private local app storage.
   Some versions may not expose a stable duration; the estimate can be low.
 - No exact day-by-day replay, listening trends, top music across a deleted
   library, or retroactive reconstruction of 2026 without older snapshots.
+
+## 2026-11-29 Wrapped back navigation and tagline draw
+
+- Wrapped now opens with a `MaterialToolbar` matching AudioProfilesActivity:
+  `ic_arrow_back_24`, "Back" content description and `finish()` navigation
+  return to the previous GoneSmart/QoL screen. This replaces the duplicate
+  large in-content heading, retaining the GoneSmart attribution below.
+- Parody slogans are drawn when the user selects a Parody theme, *not* on each
+  story card render or image export. Each draw uses `Random.nextInt(3)` over
+  the three shared lines, persisting that choice with the selected style.
+  Re-selecting the same theme draws again. Existing Standard themes never
+  display a parody tagline.
+- The renderer accepts an explicit tagline so preview, fullscreen and saved
+  or shared images match for one selection. Existing persisted style names
+  remain valid. No new data collection, GMMP-facing strings or translation
+  requirements. No changes to companion Logs, Logcat or injected GMMP hooks.
+- Unit tests cover the three-line pool and unchanged persisted design names.
+  Exact-head CI and device tests still required.
 
 ## 2026-11-29 Parody styles and QoL menu integration
 
