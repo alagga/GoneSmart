@@ -11,7 +11,11 @@ internal data class TagAuditTrack(
     val album: String,
     val genre: String,
     val albumArtist: String = "",
-    val composer: String = ""
+    val composer: String = "",
+    val year: Int = 0,
+    val dateAdded: Long? = null,
+    val folder: String = "",
+    val fileModified: Long? = null
 )
 
 internal enum class TagAuditConfidence { CLEAR_TEXT, REVIEW }

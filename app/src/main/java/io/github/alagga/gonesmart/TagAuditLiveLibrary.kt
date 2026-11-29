@@ -38,7 +38,7 @@ internal object TagAuditLiveLibrary {
     private var active: Session? = null
     private val hostBusy = AtomicBoolean(false)
 
-    fun request(context: Context): List<TagAuditTrack> {
+    fun request(context: Context, chronology: Boolean = false): List<TagAuditTrack> {
         val app = context.applicationContext
         val session = Session(UUID.randomUUID().toString())
         synchronized(this) {
@@ -53,7 +53,8 @@ internal object TagAuditLiveLibrary {
                     .setData(android.net.Uri.parse("gonesmart://tag-audit/" + session.nonce)),
                 flags or PendingIntent.FLAG_CANCEL_CURRENT)
             reply = callback
-            app.sendBroadcast(Intent(REQUEST).setPackage(GMMP).putExtra("reply", callback))
+            app.sendBroadcast(Intent(REQUEST).setPackage(GMMP).putExtra("reply", callback)
+                .putExtra("chronology", chronology))
             check(session.done.await(120, TimeUnit.SECONDS)) {
                 "GMMP did not complete the scan. Open GMMP, then retry."
             }
@@ -100,7 +101,10 @@ internal object TagAuditLiveLibrary {
                     val path = row.getString("path")
                     TagAuditTrack(row.getString("id"), path.substringAfterLast('/'),
                         row.getString("title"), row.getString("artist"), row.getString("album"),
-                        row.getString("genre"), row.getString("albumArtist"), row.getString("composer"))
+                        row.getString("genre"), row.getString("albumArtist"), row.getString("composer"),
+                        row.optInt("year"), row.optLong("added").takeIf { it > 0 },
+                        if (row.has("added")) path.substringBeforeLast('/', "") else "",
+                        row.optLong("modified").takeIf { it > 0 })
                 }
                 session.rows += batch.size
                 check(session.rows <= MAX_ROWS)
@@ -136,6 +140,7 @@ internal object TagAuditLiveLibrary {
             fail("A GMMP library scan is already running. Retry later.")
             return
         }
+        val chronology = intent.getBooleanExtra("chronology", false)
         executor.execute {
             try {
                 var count = 0
@@ -152,11 +157,28 @@ internal object TagAuditLiveLibrary {
                 GmmpReadOnlySql.query(owner, GmmpLibraryReader.TAG_AUDIT_LIBRARY_QUERY.trimIndent()) { cursor ->
                     val fields = listOf("song_id", "track_uri", "track_name", "artist", "album",
                         "genre", "albumartist", "composer").map(cursor::getColumnIndexOrThrow)
+                    val year = if (chronology) cursor.getColumnIndexOrThrow("track_year") else -1
+                    val added = if (chronology) cursor.getColumnIndexOrThrow("track_date_added") else -1
                     while (cursor.moveToNext()) {
                         check(++count <= MAX_ROWS)
                         val row = JSONObject()
                         listOf("id", "path", "title", "artist", "album", "genre", "albumArtist", "composer")
                             .forEachIndexed { i, name -> row.put(name, cursor.getString(fields[i]).orEmpty()) }
+                        if (chronology) {
+                            row.put("year", cursor.getInt(year))
+                            row.put("added", cursor.getLong(added))
+                            // Optional, read-only timestamp from an accessible local file.
+                            // Never resolve content-provider paths or modify file times.
+                            val path = row.getString("path")
+                            val local = if (path.startsWith("/")) path else
+                                if (path.startsWith("file://")) android.net.Uri.parse(path).path else null
+                            val modified = local?.let { name ->
+                                runCatching {
+                                    java.io.File(name).takeIf { it.isFile }?.lastModified()
+                                }.getOrNull()
+                            }
+                            row.put("modified", modified ?: 0L)
+                        }
                         val size = row.toString().length + 1
                         check(size + 2 <= MAX_CHARS)
                         if (batch.length() >= 100 || chars + size > MAX_CHARS) flush()
