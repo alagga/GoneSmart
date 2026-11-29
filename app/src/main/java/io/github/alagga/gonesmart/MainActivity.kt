@@ -548,6 +548,17 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this@MainActivity, TagAuditActivity::class.java))
             }
         })
+        container.addView(verticalGap(12))
+        container.addView(infoCard(
+            title = "Date Added Reconstruction",
+            body = "Review personal or release chronology for the earliest bulk import. Read-only preview."
+        ).apply {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, DateAddedReconstructionActivity::class.java))
+            }
+        })
 
         return scrollPage(container)
     }

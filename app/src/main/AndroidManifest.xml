@@ -26,6 +26,10 @@
         android:theme="@style/Theme.GoneSmart">
 
         <activity
+            android:name=".DateAddedReconstructionActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".TagAuditActivity"
             android:exported="false" />
 
