@@ -902,6 +902,29 @@ class MainActivity : AppCompatActivity() {
         ))
 
         container.addView(verticalGap(24))
+        container.addView(sectionTitle("DETAILED MATCH HISTORY"))
+        container.addView(settingGroup(listOf(
+            SettingSpec(GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY, "≡",
+                "Record match history",
+                "Save recommendation decisions automatically while using Smart DJ, even across multiple days.", COLOR_ACCENT)
+        )))
+        container.addView(verticalGap(8))
+        container.addView(outlineButton("Share match history") {
+            shareMatchHistory()
+        })
+        container.addView(verticalGap(8))
+        container.addView(outlineButton("Clear match history") {
+            confirmClearMatchHistory()
+        })
+        container.addView(verticalGap(8))
+        container.addView(textView(
+            "Off by default. Keeps up to 64 MiB of recent history on this device. Older records are replaced when full. " +
+                "No Logcat permission needed. Track names and listening context may be included. " +
+                "Switch off to stop recording; share or clear saved history separately.",
+            12.5f, COLOR_MUTED
+        ))
+        refreshSettingsSwitches()
+        container.addView(verticalGap(24))
         container.addView(sectionTitle("DEBUG CAPTURE"))
         diagnosticStatusText = textView("", 13f, COLOR_TEXT_SECONDARY)
         container.addView(diagnosticStatusText)
@@ -1120,7 +1143,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("TROUBLESHOOTING"))
         container.addView(infoCard(
             title = "Module not active?",
-            body = "Make sure GoneSmart is enabled for gonemad.gmmp in your Xposed framework. If hooks do not refresh after a module update, use Restart GMMP below. The Logs tab is the first support view: it keeps concise verified actions, state changes, fallbacks and failures without per-track debug noise. Copy it when reporting an issue. If deeper diagnosis is needed, use Logs → Debug Capture to export the UID-filtered GMMP and GoneSmart Logcat ZIP. Review the ZIP before sharing."
+            body = "Make sure GoneSmart is enabled for gonemad.gmmp in your Xposed framework. If hooks do not refresh after a module update, use Restart GMMP below. Use Logs for recent activity. Enable Detailed Match History to collect recommendation decisions over longer listening sessions, or use Debug Capture to diagnose technical problems. Review exported logs before sharing."
         ))
         container.addView(verticalGap(14))
         container.addView(outlineButton("Restart GMMP") { restartGmmp() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
@@ -1275,6 +1298,7 @@ class MainActivity : AppCompatActivity() {
         setSwitch(GoneSmartSettingsKeys.KEY_PREVENT_REMIX_DUPLICATES, options.preventRemixDuplicates)
         setSwitch(GoneSmartSettingsKeys.KEY_FALLBACK_WHEN_NO_MATCHES, options.fallbackToNativeAutoDjWhenNoSuitableTracks)
         setSwitch(GoneSmartSettingsKeys.KEY_SHOW_STATUS_MESSAGES, options.showStatusMessages)
+        setSwitch(GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY, options.detailedMatchHistory)
         refreshRatingFallbackAvailability(options)
     }
 
@@ -1951,6 +1975,47 @@ class MainActivity : AppCompatActivity() {
             showDiagnosticError(it)
         }
         refreshLogs()
+    }
+
+    private fun shareMatchHistory() {
+        if (diagnosticCaptureBusy) return
+        diagnosticCaptureBusy = true
+        Thread({
+            val result = runCatching {
+                GoneSmartDiagnosticCapture.exportMatchHistory(applicationContext)
+            }
+            runOnUiThread {
+                diagnosticCaptureBusy = false
+                result.onSuccess { shareDiagnosticZip(it) }
+                    .onFailure { showDiagnosticError(it) }
+                refreshLogs()
+            }
+        }, "GoneSmartMatchHistoryExport").start()
+    }
+
+    private fun confirmClearMatchHistory() {
+        if (diagnosticCaptureBusy) return
+        AlertDialog.Builder(this)
+            .setTitle("Clear match history?")
+            .setMessage("Delete saved match history? Other logs and music statistics are not affected.")
+            .setPositiveButton("Clear") { _, _ ->
+                diagnosticCaptureBusy = true
+                Thread({
+                    val result = runCatching {
+                        check(DetailedMatchHistory.clear(applicationContext)) {
+                            "Could not delete all match history files."
+                        }
+                    }
+                    runOnUiThread {
+                        diagnosticCaptureBusy = false
+                        result.onSuccess {
+                            Toast.makeText(this, "Match history cleared", Toast.LENGTH_SHORT).show()
+                        }.onFailure { showDiagnosticError(it) }
+                    }
+                }, "GoneSmartMatchHistoryClear").start()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun shareDiagnosticRecording() {
