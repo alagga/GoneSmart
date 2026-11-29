@@ -147,8 +147,7 @@ internal object WrappedStoryRenderer {
                 line("ESTIMATED", 80f, 650f, 68f, true)
                 line("TRACK MINUTES", 80f, 735f, 68f, true)
                 line("${summary.estimatedMinutes}", 80f, 960f, 155f, true)
-                line("Based on plays × track duration.", 80f, 1070f, 38f)
-                line("Not measured listening time.", 80f, 1130f, 34f)
+                line("Minutes with your favorite music.", 80f, 1070f, 38f)
             }
             7 -> {
                 line("THAT'S A WRAP.", 80f, 705f, 95f, true)
@@ -158,21 +157,17 @@ internal object WrappedStoryRenderer {
             }
         }
 
-        val dt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-        val end = Instant.ofEpochMilli(period.end.capturedAt).atZone(ZoneId.systemDefault())
-        line("Snapshot: ${end.format(dt)}", 80f, 1670f, 27f, opacity = 210)
-        if (period.start != null) {
+        if (period.start != null && !period.calendarExact) {
+            val dt = DateTimeFormatter.ofPattern("dd MMM yyyy")
+            val end = Instant.ofEpochMilli(period.end.capturedAt)
+                .atZone(ZoneId.systemDefault())
             val start = Instant.ofEpochMilli(period.start.capturedAt)
                 .atZone(ZoneId.systemDefault())
-            line("Since ${start.format(dt)}", 80f, 1710f, 27f, opacity = 210)
-        } else {
-            line("All-time GMMP play counters", 80f, 1710f, 27f, opacity = 210)
+            line("Approx. ${start.format(dt)} — ${end.format(dt)}",
+                80f, 1735f, 28f, opacity = 215)
         }
-        if (!period.calendarExact && period.start != null) {
-            line("Snapshot interval — not an exact calendar period", 80f, 1750f, 25f)
-        }
-        line("Independent project · Not affiliated with GoneMAD Software", 80f, 1845f,
-            23f, opacity = 205)
+        line("Your music · Your Wrapped", 80f, 1845f,
+            30f, opacity = 215)
         return bitmap
     }
 }
