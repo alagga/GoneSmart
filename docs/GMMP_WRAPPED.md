@@ -24,9 +24,16 @@ Status: **experimental, not released**. Developed from the stable v0.5.0 `main` 
   genres, and **estimated** track minutes. They use GoneSmart visual branding:
   “GMMP Wrapped · by GoneSmart”, with user-facing attribution
   “Powered by GoneMAD Music Player.”
-- The user picks one of four looks before opening the story: Vibrant, Neon,
-  Sunset or Midnight. The same style is applied to the preview, full-screen
-  story and exported image; the choice persists locally.
+- The design picker contains separate **Standard** (Vibrant, Neon,
+  Sunset, Midnight) and **Parody** (Not Spotify, Not Deezer, Not Apple Music)
+  tabs. Parody looks use original geometry and color palettes evocative of
+  streaming services without copying official UI or logos, and use a fixed
+  humorous tagline per style: "No subscription needed", "No streaming, still
+  winning", and "Owned not rented" respectively. The tagline appears on
+  the first and last story card; there is no randomization or toggle.
+  The selected style is applied to preview, full-screen cards, sharing and
+  saving, and persists across app restarts. Existing stored design names stay
+  valid.
 - Share exports the currently visible card as PNG via Android's standard share
   sheet. Save writes that card to Pictures/GoneSmart Wrapped via MediaStore
   on Android 10+, or asks for a destination via the Storage Access Framework
@@ -94,6 +101,23 @@ and file paths stay in the companion's private local app storage.
   Some versions may not expose a stable duration; the estimate can be low.
 - No exact day-by-day replay, listening trends, top music across a deleted
   library, or retroactive reconstruction of 2026 without older snapshots.
+
+## 2026-11-29 Parody styles and QoL menu integration
+
+- The QoL Wrapped launcher now uses the same `card()` surface, 46-dp glyph,
+  text spacing, and single clickable row as GoneSmart's standard setting-group
+  rows. The old custom purple stroke/background and nested button are gone.
+  NEW remains a compact inline badge; its unread-dot ownership remains QoL.
+- The picker uses Standard/Parody categories and avoids seven compressed labels
+  on narrow phones. Original vector-drawn backgrounds, never official logos
+  or exact layouts, distinguish all three parody options.
+- The only changed text is companion English and exported image copy:
+  **no new GMMP-facing strings or translations required**.
+  There are no new runtime logs, hooks, snapshot reads, background tasks
+  or permission changes. Existing companion Logs/Logcat behavior is unchanged.
+- JVM tests assert category membership, tagline values and persisted style IDs.
+  Exact-head CI and actual Android screen/share/save inspection still gate
+  integration.
 
 ## 2026-11-29 QoL navigation move
 
