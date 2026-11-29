@@ -395,6 +395,43 @@ class GoneSmartModule : XposedModule() {
     private val gmmpLibraryReader =
         GmmpLibraryReader()
 
+    // Wrapped observes an existing GMMP library read boundary only. It never
+    // changes queue/playback state and runs independently of Smart DJ's switch.
+    private val wrappedCaptureExecutor =
+        Executors.newSingleThreadExecutor { work ->
+            Thread(work, "GoneSmart-Wrapped").apply { isDaemon = true }
+        }
+    private val wrappedCaptureBusy = AtomicBoolean(false)
+    @Volatile private var wrappedAttemptMonth: String? = null
+    @Volatile private var wrappedAttemptElapsedMs = 0L
+
+    private fun maybeCaptureWrapped(autoDjInstance: Any) {
+        val month = WrappedSnapshotPolicy.monthKey(System.currentTimeMillis())
+        val now = SystemClock.elapsedRealtime()
+        if (wrappedAttemptMonth == month &&
+            now - wrappedAttemptElapsedMs < 20L * 60L * 1000L
+        ) return
+        if (!wrappedCaptureBusy.compareAndSet(false, true)) return
+        wrappedAttemptMonth = month
+        wrappedAttemptElapsedMs = now
+        wrappedCaptureExecutor.execute {
+            try {
+                val app = gmmpAppContext ?: return@execute
+                // The native Room DB can still be initializing when qr appears.
+                repeat(5) { attempt ->
+                    if (WrappedSnapshotCollector.collect(app, autoDjInstance)) {
+                        return@execute
+                    }
+                    if (attempt < 4) Thread.sleep(1_000L)
+                }
+            } catch (failure: Throwable) {
+                Log.w("GoneSmartWrapped", "Monthly snapshot deferred", failure)
+            } finally {
+                wrappedCaptureBusy.set(false)
+            }
+        }
+    }
+
     private val localPlaylistAffinityProvider =
         LocalPlaylistAffinityProvider()
 
@@ -4855,6 +4892,7 @@ class GoneSmartModule : XposedModule() {
                     startStartupPrewarm(
                         autoDjInstance
                     )
+                    maybeCaptureWrapped(autoDjInstance)
                 }
 
             result
@@ -5657,6 +5695,7 @@ class GoneSmartModule : XposedModule() {
                 trackMixAutoDj = WeakReference(autoDjInstance)
                 trackMixController.captureNativeAutoDj(autoDjInstance)
                 queueFlipController.captureNativeAutoDj(autoDjInstance)
+                maybeCaptureWrapped(autoDjInstance)
                 scheduleCompatibilityRuntimeInstance(
                     marker = "GMMP AUTO DJ RUNTIME",
                     instance = autoDjInstance
