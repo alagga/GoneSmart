@@ -1,0 +1,72 @@
+package io.github.alagga.gonesmart
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+import java.time.ZoneOffset
+
+class WrappedSnapshotPolicyTest {
+    private val zone = ZoneOffset.UTC
+
+    private fun at(value: String): Long = Instant.parse(value).toEpochMilli()
+    private fun song(path: String, count: Int, title: String = "Track") =
+        WrappedTrack(1, path, title, "Artist", "Album", "Dance", 180_000L, count)
+
+    @Test
+    fun allTimeUsesAbsoluteCounterNotFakeHistory() {
+        val latest = WrappedSnapshot(at("2026-11-29T18:00:00Z"), listOf(song("/a.mp3", 80)))
+        val all = WrappedSnapshotPolicy.periods(emptyList(), latest, zone).single()
+        val result = WrappedSnapshotPolicy.summarize(all)
+        assertEquals(80L, result.plays)
+        assertEquals(240L, result.estimatedMinutes)
+        assertEquals(80L, result.songs.single().count)
+    }
+
+    @Test
+    fun onlyBoundaryPairsEnableAnExactMonth() {
+        val first = WrappedSnapshot(at("2026-11-01T00:15:00Z"), listOf(song("/a.mp3", 25)))
+        val second = WrappedSnapshot(at("2026-12-01T00:30:00Z"), listOf(song("/a.mp3", 32)))
+        val periods = WrappedSnapshotPolicy.periods(listOf(first, second), second, zone)
+        val month = periods.single { it.key == "month:2026-11" }
+        assertTrue(month.calendarExact)
+        assertEquals(7L, WrappedSnapshotPolicy.summarize(month).plays)
+        assertTrue(periods.any { it.key.startsWith("span:") })
+    }
+
+    @Test
+    fun missingMonthStartIsNotSilentlyCalledCalendarCoverage() {
+        val first = WrappedSnapshot(at("2026-11-29T18:00:00Z"), listOf(song("/a.mp3", 25)))
+        val second = WrappedSnapshot(at("2026-12-03T00:00:00Z"), listOf(song("/a.mp3", 32)))
+        val periods = WrappedSnapshotPolicy.periods(listOf(first, second), second, zone)
+        assertFalse(periods.any { it.key.startsWith("month:") })
+        assertEquals(2, periods.size) // all time and the actual dated interval
+    }
+
+    @Test
+    fun newlyAddedResetAndAmbiguousPathsAreExcludedFromPeriod() {
+        val start = WrappedSnapshot(at("2026-11-01T00:00:00Z"), listOf(
+            song("/good.mp3", 10), song("/reset.mp3", 20), song("/amb.mp3", 1),
+            song("/amb.mp3", 9)
+        ))
+        val end = WrappedSnapshot(at("2026-12-01T00:00:00Z"), listOf(
+            song("/good.mp3", 13), song("/reset.mp3", 2), song("/new.mp3", 70),
+            song("/amb.mp3", 10)
+        ))
+        val period = WrappedPeriod("sample", "Sample", start, end, false)
+        val result = WrappedSnapshotPolicy.summarize(period)
+        assertEquals(3L, result.plays)
+        assertEquals(3, result.excludedUnmatchedTracks)
+    }
+
+    @Test
+    fun yearRequiresBothTrueNewYearBoundaries() {
+        val start = WrappedSnapshot(at("2026-01-01T00:10:00Z"), listOf(song("/a", 1)))
+        val end = WrappedSnapshot(at("2027-01-01T00:20:00Z"), listOf(song("/a", 120)))
+        val periods = WrappedSnapshotPolicy.periods(listOf(start, end), end, zone)
+        assertEquals(119L, WrappedSnapshotPolicy.summarize(
+            periods.single { it.key == "year:2026" }
+        ).plays)
+    }
+}
