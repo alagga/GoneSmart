@@ -892,7 +892,7 @@ class MainActivity : AppCompatActivity() {
 
         container.addView(verticalGap(14))
         container.addView(textView(
-            "The activity history above is a concise summary. For sporadic playback bugs, start a bounded diagnostic recording before listening. Snapshots are best effort: Android may have already overwritten older Logcat. Exported ZIPs can be attached to a bug report.",
+            "The activity history above is a concise summary. For sporadic playback bugs, start a bounded diagnostic recording before listening. Wrapped snapshot failures use the GoneSmartWrapped Logcat tag. Snapshots are best effort: Android may have already overwritten older Logcat. Exported ZIPs can be attached to a bug report.",
             13f,
             COLOR_MUTED
         ))
