@@ -66,8 +66,7 @@ class WrappedActivity : AppCompatActivity() {
         content.addView(text("by GoneSmart", 16f, false, accent))
         gap(content, 16)
         content.addView(text(
-            "Your listening story, made from GMMP's own play counters. " +
-                "No scrobbler, continuous tracking or new permissions.",
+            "Your music. Your moments. Your Wrapped.",
             14f, false, 0xFFCEC9D6.toInt()
         ))
         gap(content, 24)
@@ -93,12 +92,11 @@ class WrappedActivity : AppCompatActivity() {
         monthly: List<WrappedSnapshot>
     ) {
         if (latest == null || latest.tracks.isEmpty()) {
-            content.addView(text("No snapshot available yet", 21f, true))
+            content.addView(text("Your Wrapped is getting ready", 21f, true))
             gap(content, 10)
             content.addView(text(
-                "Open GMMP with GoneSmart enabled once. The monthly snapshot is " +
-                    "collected opportunistically while GMMP is running. " +
-                    "Come back here after the first successful capture.",
+                "Open GMMP to get started, then return here to discover " +
+                    "your favorite tracks, artists and more.",
                 16f
             ))
             gap(content, 20)
@@ -111,6 +109,7 @@ class WrappedActivity : AppCompatActivity() {
         }
 
         val available = WrappedSnapshotPolicy.periods(monthly, latest)
+        WrappedNoticeStore.markViewed(this)
         val byKey = available.associateBy { it.key }
         val now = YearMonth.now()
         val possible = mutableListOf(Choice("All time", byKey["all"]))
@@ -161,9 +160,7 @@ class WrappedActivity : AppCompatActivity() {
         ))
         gap(content, 10)
         content.addView(text(
-            "Unavailable months/years are greyed out. Only boundary snapshots " +
-                "taken within one hour of the month start qualify as a full calendar period. " +
-                "Other intervals use the real capture dates.",
+            "More months and years become available over time.",
             12f, false, 0xFFAAA5B6.toInt()
         ))
         gap(content, 22)
@@ -207,8 +204,8 @@ class WrappedActivity : AppCompatActivity() {
         summaryPanel.addView(text("${stats.plays} plays", 30f, true))
         gap(summaryPanel, 7)
         summaryPanel.addView(text(
-            if (period.start == null) "All-time GMMP play counts as of snapshot date"
-            else "Differences between two saved GMMP library snapshots",
+            if (period.start == null) "Your all-time music highlights"
+            else "Your favorites for this period",
             14f
         ))
         gap(summaryPanel, 16)
@@ -225,24 +222,20 @@ class WrappedActivity : AppCompatActivity() {
         rankRows(summaryPanel, stats.genres.map { it.name to it.count })
         gap(summaryPanel, 16)
         summaryPanel.addView(text(
-            "Estimated track minutes: ${stats.estimatedMinutes}. " +
-                "These are summed full track durations, not actual measured listening minutes.",
+            "Approx. ${stats.estimatedMinutes} minutes of music",
             13f
         ))
         if (stats.excludedUnmatchedTracks > 0) {
             gap(summaryPanel, 7)
             summaryPanel.addView(text(
-                "${stats.excludedUnmatchedTracks} tracks with missing, reset or ambiguous " +
-                    "baseline counts were excluded to avoid inventing plays.",
+                "Some tracks couldn't be included in this period.",
                 12f
             ))
         }
-        gap(summaryPanel, 8)
-        summaryPanel.addView(text(
-            "Earlier deleted tracks, pre-baseline plays and playback within a song " +
-                "cannot be recovered from play counters.",
-            12f
-        ))
+        if (period.start != null && !period.calendarExact) {
+            gap(summaryPanel, 8)
+            summaryPanel.addView(text("Approximate period", 12f))
+        }
     }
 
     private fun rankRows(parent: LinearLayout, values: List<Pair<String, Long>>) {
