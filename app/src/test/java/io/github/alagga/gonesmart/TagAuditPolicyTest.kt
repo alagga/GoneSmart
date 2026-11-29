@@ -83,7 +83,7 @@ class TagAuditPolicyTest {
     }
 
     @Test fun liveArtistEvidenceProtectsCompoundNamesAndSuggestsKnownCollaborators() {
-        val duo = track(artist = "A & B")
+        val duo = track(artist = "A & B", filename = "A & B - Song.mp3")
         val soloA = track(artist = "A", filename = "A - Song.mp3")
         val soloB = track(artist = "B", filename = "B - Song.mp3")
         val separate = TagAuditArtistEvidence(listOf(duo, soloA, soloB))
