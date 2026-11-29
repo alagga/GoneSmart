@@ -35,18 +35,20 @@ internal class WrappedSnapshotStore(private val context: Context) {
         write(File(folder, "latest.json"), snapshot)
     }
 
-    private fun read(file: File): WrappedSnapshot? = runCatching {
+    private fun read(file: File): WrappedSnapshot? {
         if (!file.isFile || file.length() > 50_000_000L) return null
-        val json = JSONObject(file.readText(Charsets.UTF_8))
-        val entries = json.getJSONArray("tracks")
-        if (entries.length() > 100_000) return null
-        WrappedSnapshot(
-            capturedAt = json.getLong("capturedAt"),
-            tracks = (0 until entries.length()).map { i ->
-                WrappedTransfer.decodeTrack(entries.getJSONObject(i))
-            }
-        )
-    }.getOrNull()
+        return runCatching {
+            val json = JSONObject(file.readText(Charsets.UTF_8))
+            val entries = json.getJSONArray("tracks")
+            require(entries.length() <= 100_000)
+            WrappedSnapshot(
+                capturedAt = json.getLong("capturedAt"),
+                tracks = (0 until entries.length()).map { i ->
+                    WrappedTransfer.decodeTrack(entries.getJSONObject(i))
+                }
+            )
+        }.getOrNull()
+    }
 
     private fun write(file: File, snapshot: WrappedSnapshot) {
         val json = JSONObject().put("schema", 1)
