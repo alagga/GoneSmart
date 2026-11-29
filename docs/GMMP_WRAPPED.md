@@ -5,10 +5,16 @@ Status: **experimental, not released**. Developed from the stable v0.5.0 `main` 
 
 ## Purpose and interface
 
-- Companion Home opens a dedicated Wrapped page, **not** a sixth bottom tab.
-  The Home card is visually emphasized; an unobtrusive NEW badge and a dot
-  above the Home navigation icon appear when a completed monthly/yearly
-  recap becomes available. The hint disappears after opening Wrapped.
+- The companion now has a sixth bottom tab **QoL** (Quality of Life) with a
+  sparkles icon. The dedicated Wrapped page opens from its prominent card,
+  not from a Home-screen Wrapped shortcut. Home has only a general QoL feature
+  overview. The QoL page also lists the planned ID3 tag checker and tagger,
+  clearly marked **Coming later**; no tag-editing implementation exists yet.
+- A NEW badge on the Wrapped card and a dot above the **QoL** navigation icon
+  appear when a completed month/year recap is newly available. The indicator
+  remains until Wrapped itself is opened, not merely until QoL is selected.
+  On return from Wrapped, both indicators refresh. No service or recurring
+  polling is added for the badge.
 - All-time recap uses GMMP's latest saved **cumulative** play counters and is
   available as soon as a verified snapshot exists.
 - The period picker lists only actually available data: All time, completed
@@ -88,6 +94,19 @@ and file paths stay in the companion's private local app storage.
   Some versions may not expose a stable duration; the estimate can be low.
 - No exact day-by-day replay, listening trends, top music across a deleted
   library, or retroactive reconstruction of 2026 without older snapshots.
+
+## 2026-11-29 QoL navigation move
+
+- UI-only navigation update: added the sixth tab with the existing
+  `ic_gs_sparkles` vector icon and concise bottom label `QoL`.
+- Migrated the Wrapped action card, `NEW` badge and unread-dot ownership
+  from Home to QoL; no change to the persisted notification keys or storage.
+- No new GMMP-facing text: **no new translations required**. Companion text
+  remains English. No change to GoneSmart Logs, Logcat tags, snapshot
+  collection or GMMP native methods. Device check: inspect navigation spacing
+  on a 360-dp-wide handset, confirm QoL badge persists until Wrapped opens,
+  verify returning from Wrapped clears badge.
+- Exact-head CI and on-device validation still required before integration.
 
 ## 2026-11-29 device fix: initial single-period recap
 
