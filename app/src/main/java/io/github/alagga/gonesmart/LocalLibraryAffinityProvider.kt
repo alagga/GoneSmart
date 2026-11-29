@@ -92,6 +92,7 @@ internal class LocalLibraryAffinityIndex(
         private const val MAX_RESULTS = 80
         // Strip only explicit edition markers, never arbitrary numbers in a name.
         private val edition = Regex("""(?:[\s._-]+)(?:vol(?:ume)?\.?)\s*[-._ ]*\d{1,4}$""", RegexOption.IGNORE_CASE)
+        private val placeholderAlbums = setOf("unknown", "unknown album", "unbekannt", "none", "no album", "untitled")
         private val punctuation = Regex("""[^\p{L}\p{N}]+""")
         private fun normalize(s: String): String =
             punctuation.replace(s.lowercase(Locale.ROOT), " ").trim()
@@ -124,6 +125,7 @@ internal class LocalLibraryAffinityIndex(
     private data class Entry(val track: GmmpLibraryTrack, val keys: List<Key>)
     private val byId = HashMap<Long, Entry>()
     private val groups = HashMap<Key, MutableList<Entry>>()
+    private val multiEditionGroups = HashSet<Key>()
     val groupCount: Int get() = groups.size
 
     init {
@@ -135,6 +137,17 @@ internal class LocalLibraryAffinityIndex(
             val entry = Entry(track, keys)
             byId[track.track.id] = entry
             for (key in keys) groups.getOrPut(key) { ArrayList() }.add(entry)
+        }
+        for ((key, entries) in groups) {
+            val exactKind = when (key.kind) {
+                Kind.FOLDER_SERIES -> Kind.FOLDER
+                Kind.ALBUM_SERIES -> Kind.ALBUM
+                else -> continue
+            }
+            val first = entries.firstOrNull()?.keys?.firstOrNull { it.kind == exactKind }
+            if (entries.any { entry -> entry.keys.firstOrNull { it.kind == exactKind } != first }) {
+                multiEditionGroups.add(key)
+            }
         }
     }
 
@@ -151,7 +164,7 @@ internal class LocalLibraryAffinityIndex(
             }
             if (parent.isNotBlank()) add(Key(Kind.PARENT, parent))
         }
-        val albumName = album?.let(::normalize)?.takeIf { it.isNotBlank() }
+        val albumName = album?.let(::normalize)?.takeIf { it.isNotBlank() && it !in placeholderAlbums }
         val artist = (track.track.albumArtist?.takeIf { it.isNotBlank() }
             ?: track.track.artist)?.let(::normalize)?.takeIf { it.isNotBlank() }
         if (albumName != null && artist != null) {
@@ -167,6 +180,8 @@ internal class LocalLibraryAffinityIndex(
         val candidates = HashMap<Long, Pair<GmmpLibraryTrack, Double>>()
         for (key in seed.keys) {
             val group = groups[key] ?: continue
+            if ((key.kind == Kind.FOLDER_SERIES || key.kind == Kind.ALBUM_SERIES) &&
+                key !in multiEditionGroups) continue
             val size = group.size
             if (size < 2 || size > MAX_GROUP_SIZE) continue
             // Very broad collections carry little evidence; parent-only
@@ -175,7 +190,10 @@ internal class LocalLibraryAffinityIndex(
             if (key.kind == Kind.PARENT && (size > 300 || fraction > 0.20)) continue
             if (size > 100 && fraction > 0.35) continue
             val sizeWeight = sqrt((key.kind.referenceSize / size).coerceAtMost(1.0))
-            val strength = key.kind.strength * sizeWeight
+            val strength = (key.kind.strength * sizeWeight).let {
+                if (key.kind == Kind.FOLDER_SERIES) it.coerceAtLeast(0.60) else it
+            }
+            val seedSeries = seed.keys.firstOrNull { it.kind == Kind.FOLDER_SERIES }
             val count = minOf(size, MAX_GROUP_SAMPLE)
             // Evenly spaced bounded sampling with a seed-specific rotation.
             // Avoid permanently privileging the first volume/lowest track IDs.
@@ -185,7 +203,11 @@ internal class LocalLibraryAffinityIndex(
                 val id = candidate.track.track.id
                 if (id == seedId) continue
                 // Album and folder evidence must not be counted twice.
-                val score = strength
+                val candidateSeries = candidate.keys.firstOrNull { it.kind == Kind.FOLDER_SERIES }
+                val conflicts = seedSeries != null && candidateSeries != null &&
+                    seedSeries.scope == candidateSeries.scope && seedSeries.name != candidateSeries.name
+                val albumEvidence = key.kind == Kind.ALBUM || key.kind == Kind.ALBUM_SERIES
+                val score = if (albumEvidence && conflicts) minOf(strength, 0.16) else strength
                 if (score > (candidates[id]?.second ?: 0.0)) {
                     candidates[id] = candidate.track to score
                 }

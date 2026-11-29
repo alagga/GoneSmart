@@ -42,6 +42,26 @@ class LocalLibraryAffinityIndexTest {
     }
 
     @Test
+    fun largeSeriesRetainsStrengthAndConflictingAlbumCannotOutrankIt() {
+        val library = (1L..1600L).map {
+            track(it, "/music/Collection vol. ${it % 2 + 1}/Progressive vol. ${it % 2 + 1}/$it.mp3", "Artist")
+        } + track(1601, "/music/Collection vol. 2/House vol. 2/other.mp3", "Artist") +
+            (1602L..5000L).map { track(it, "/music/other/$it/x.mp3") }
+        val scores = LocalLibraryAffinityIndex(library, mapOf(1L to "Incorrect Tag", 1601L to "Incorrect Tag"))
+            .related(1, 80)
+        assertEquals(80, scores.size)
+        assertTrue(scores.all { it.first.track.id != 1601L && it.second >= 0.60 })
+    }
+
+    @Test
+    fun placeholderAlbumIsNotAGroupAndSingleVolumeDoesNotGetSeriesBoost() {
+        val library = listOf(track(1, "/a/a.mp3"), track(2, "/b/b.mp3"))
+        assertTrue(LocalLibraryAffinityIndex(library, mapOf(1L to "Unknown Album", 2L to "Unknown Album")).related(1, 80).isEmpty())
+        val single = listOf(track(1, "/music/Series vol. 1/a.mp3"), track(2, "/music/Series vol. 1/b.mp3"))
+        assertEquals(0.52, LocalLibraryAffinityIndex(single, emptyMap()).related(1, 80).single().second, 0.0001)
+    }
+
+    @Test
     fun explicitVolumesOnlyAndBoundedLargeGroups() {
         assertEquals("tomorrow progressive", LocalLibraryAffinityIndex.series("Tomorrow Progressive Vol. 33"))
         assertNull(LocalLibraryAffinityIndex.series("Blink 182"))
