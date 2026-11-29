@@ -62,6 +62,24 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
 
     fun isConfigured(): Boolean = apiKey.isNotBlank()
 
+    /** Explicit tag audit lookup: do not silently autocorrect to another version. */
+    internal fun getTrackGenreTagsForAudit(artist: String, title: String): List<LastFmGenreTag> {
+        ensureConfigured()
+        if (artist.isBlank() || title.isBlank()) return emptyList()
+        val url = API_URL + "?method=track.gettoptags" +
+            "&artist=" + encode(artist) + "&track=" + encode(title) +
+            "&api_key=" + encode(apiKey) + "&autocorrect=0&format=json"
+        return try {
+            val tags = requestJson(url).optJSONObject("toptags") ?: return emptyList()
+            val identity = tags.optJSONObject("@attr") ?: return emptyList()
+            if (!identity.optString("artist").trim().equals(artist.trim(), ignoreCase = true) ||
+                !identity.optString("track").trim().equals(title.trim(), ignoreCase = true)) return emptyList()
+            parseGenreTags(tags.opt("tag"))
+        } catch (error: LastFmApiException) {
+            if (error.isMissingResource()) emptyList() else throw error
+        }
+    }
+
     fun getArtistGenreTags(artist: String): List<LastFmGenreTag> {
         ensureConfigured()
         val key = comparisonKey(artist)

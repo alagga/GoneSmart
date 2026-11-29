@@ -26,6 +26,10 @@
         android:theme="@style/Theme.GoneSmart">
 
         <activity
+            android:name=".TagAuditActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".WrappedActivity"
             android:exported="false" />
 

@@ -537,11 +537,17 @@ class MainActivity : AppCompatActivity() {
         wrappedCard.addView(wrappedRow)
         container.addView(wrappedCard)
         container.addView(verticalGap(28))
-        container.addView(sectionTitle("PLANNED"))
+        container.addView(sectionTitle("LIBRARY TOOLS"))
         container.addView(infoCard(
-            title = "ID3 tag checker & tagger",
-            body = "Coming later: check missing or inconsistent music tags and help tidy up your library."
-        ))
+            title = "ID3 Tag Checker",
+            body = "Scan music metadata, review suspicious tags and look up genre suggestions. Read-only preview."
+        ).apply {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, TagAuditActivity::class.java))
+            }
+        })
 
         return scrollPage(container)
     }
