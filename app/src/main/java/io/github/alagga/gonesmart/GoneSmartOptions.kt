@@ -18,9 +18,11 @@ data class GoneSmartOptions(
     val listenBrainzProviderEnabled: Boolean = true,
     val lastFmProviderEnabled: Boolean = true,
     val localPlaylistProviderEnabled: Boolean = true,
+    val localLibraryProviderEnabled: Boolean = true,
     val listenBrainzProviderWeight: Double = RecommendationProviderPolicy.SMART_LISTENBRAINZ_WEIGHT,
     val lastFmProviderWeight: Double = RecommendationProviderPolicy.SMART_LASTFM_WEIGHT,
     val localPlaylistProviderWeight: Double = RecommendationProviderPolicy.SMART_LOCAL_PLAYLIST_WEIGHT,
+    val localLibraryProviderWeight: Double = RecommendationProviderPolicy.SMART_LOCAL_LIBRARY_WEIGHT,
     val playlistSizeWeighting: PlaylistSizeWeighting = PlaylistSizeWeighting.BALANCED,
     val recommendationVariety: RecommendationVariety = RecommendationVariety.BALANCED,
     val preferHigherRatedMatches: Boolean = true,
@@ -34,7 +36,8 @@ data class GoneSmartOptions(
     val preventBaseVersionDuplicates: Boolean = true,
     val preventRemixDuplicates: Boolean = false,
     val fallbackToNativeAutoDjWhenNoSuitableTracks: Boolean = true,
-    val showStatusMessages: Boolean = true
+    val showStatusMessages: Boolean = true,
+    val detailedMatchHistory: Boolean = false
 ) {
     companion object {
         fun fromPreferences(
@@ -115,6 +118,10 @@ data class GoneSmartOptions(
                     GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED,
                     true
                 ),
+                localLibraryProviderEnabled = preferences.getBoolean(
+                    GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED,
+                    true
+                ),
                 listenBrainzProviderWeight = providerWeight(
                     GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT,
                     RecommendationProviderPolicy.SMART_LISTENBRAINZ_WEIGHT
@@ -126,6 +133,10 @@ data class GoneSmartOptions(
                 localPlaylistProviderWeight = providerWeight(
                     GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT,
                     RecommendationProviderPolicy.SMART_LOCAL_PLAYLIST_WEIGHT
+                ),
+                localLibraryProviderWeight = providerWeight(
+                    GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT,
+                    RecommendationProviderPolicy.SMART_LOCAL_LIBRARY_WEIGHT
                 ),
                 playlistSizeWeighting = PlaylistSizeWeighting.fromPreference(
                     preferences.getString(
@@ -191,6 +202,9 @@ data class GoneSmartOptions(
                 showStatusMessages = preferences.getBoolean(
                     GoneSmartSettingsKeys.KEY_SHOW_STATUS_MESSAGES,
                     true
+                ),
+                detailedMatchHistory = preferences.getBoolean(
+                    GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY, false
                 )
             )
         }

@@ -55,6 +55,7 @@ object RecommendationSourceSelectionPolicy {
         RecommendationProvider.LISTENBRAINZ -> options.listenBrainzProviderEnabled
         RecommendationProvider.LASTFM -> options.lastFmProviderEnabled
         RecommendationProvider.LOCAL_PLAYLIST -> options.localPlaylistProviderEnabled
+        RecommendationProvider.LOCAL_LIBRARY -> options.localLibraryProviderEnabled
     }
 }
 
@@ -80,17 +81,31 @@ data class RecommendationProviderPolicy(
         const val SMART_LISTENBRAINZ_WEIGHT = 1.00
         const val SMART_LASTFM_WEIGHT = 0.95
         const val SMART_LOCAL_PLAYLIST_WEIGHT = 1.00
+        const val SMART_LOCAL_LIBRARY_WEIGHT = 0.55
+
+        fun defaultWeights(): Map<RecommendationProvider, Double> = mapOf(
+            RecommendationProvider.LISTENBRAINZ to SMART_LISTENBRAINZ_WEIGHT,
+            RecommendationProvider.LASTFM to SMART_LASTFM_WEIGHT,
+            RecommendationProvider.LOCAL_PLAYLIST to SMART_LOCAL_PLAYLIST_WEIGHT,
+            RecommendationProvider.LOCAL_LIBRARY to SMART_LOCAL_LIBRARY_WEIGHT
+        )
+
+        internal fun defaultWeightPreferences(): Map<String, Float> =
+            defaultWeights().mapKeys { (provider, _) ->
+                when (provider) {
+                    RecommendationProvider.LISTENBRAINZ -> GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT
+                    RecommendationProvider.LASTFM -> GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT
+                    RecommendationProvider.LOCAL_PLAYLIST -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT
+                    RecommendationProvider.LOCAL_LIBRARY -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT
+                }
+            }.mapValues { (_, value) -> value.toFloat() }
 
         fun from(options: GoneSmartOptions): RecommendationProviderPolicy {
             if (options.recommendationMode == RecommendationMode.SMART) {
                 return RecommendationProviderPolicy(
                     mode = RecommendationMode.SMART,
                     enabledProviders = RecommendationProvider.entries.toSet(),
-                    providerWeights = mapOf(
-                        RecommendationProvider.LISTENBRAINZ to SMART_LISTENBRAINZ_WEIGHT,
-                        RecommendationProvider.LASTFM to SMART_LASTFM_WEIGHT,
-                        RecommendationProvider.LOCAL_PLAYLIST to SMART_LOCAL_PLAYLIST_WEIGHT
-                    ),
+                    providerWeights = defaultWeights(),
                     playlistSizeWeighting = PlaylistSizeWeighting.BALANCED,
                     variety = RecommendationVariety.BALANCED
                 )
@@ -100,6 +115,7 @@ data class RecommendationProviderPolicy(
                 if (options.listenBrainzProviderEnabled) add(RecommendationProvider.LISTENBRAINZ)
                 if (options.lastFmProviderEnabled) add(RecommendationProvider.LASTFM)
                 if (options.localPlaylistProviderEnabled) add(RecommendationProvider.LOCAL_PLAYLIST)
+                if (options.localLibraryProviderEnabled) add(RecommendationProvider.LOCAL_LIBRARY)
             }
 
             return RecommendationProviderPolicy(
@@ -108,7 +124,8 @@ data class RecommendationProviderPolicy(
                 providerWeights = mapOf(
                     RecommendationProvider.LISTENBRAINZ to options.listenBrainzProviderWeight,
                     RecommendationProvider.LASTFM to options.lastFmProviderWeight,
-                    RecommendationProvider.LOCAL_PLAYLIST to options.localPlaylistProviderWeight
+                    RecommendationProvider.LOCAL_PLAYLIST to options.localPlaylistProviderWeight,
+                    RecommendationProvider.LOCAL_LIBRARY to options.localLibraryProviderWeight
                 ),
                 playlistSizeWeighting = options.playlistSizeWeighting,
                 variety = options.recommendationVariety

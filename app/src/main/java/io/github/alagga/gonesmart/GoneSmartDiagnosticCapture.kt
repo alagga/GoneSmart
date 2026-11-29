@@ -344,6 +344,32 @@ object GoneSmartDiagnosticCapture {
         }
     }
 
+    fun exportMatchHistory(context: Context): File {
+        val file = newExportFile(context, "match-history")
+        try {
+            ZipOutputStream(FileOutputStream(file)).use { zip ->
+                zip.putNextEntry(ZipEntry("capture-info.txt"))
+                zip.write((
+                    "GoneSmart detailed match history\n" +
+                        "Export time: ${Date()}\n" +
+                        "Export build: ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_REVISION})\n" +
+                        "Individual batches include their own build and time.\n" +
+                        "Bounded retention: 64 MiB; older data may have been replaced.\n" +
+                        "ACCEPTED means pool candidate; QUEUED means observed queue addition, not playback.\n" +
+                        "History is best effort, not a complete playback audit.\n" +
+                        "CAUTION: includes track names, IDs and listening context.\n"
+                    ).toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+                DetailedMatchHistory.writeToZip(context, zip)
+            }
+            pruneExports(context)
+            return file
+        } catch (error: Exception) {
+            file.delete()
+            throw error
+        }
+    }
+
     fun shareUri(context: Context, file: File): Uri =
         FileProvider.getUriForFile(context, "${context.packageName}.diagnostic-files", file)
 

@@ -51,12 +51,13 @@ class LocalPreferenceRanker(
             86_400_000.0
     }
 
-    fun rank(
+    internal fun rank(
         matches: List<LocalRecommendationMatch>,
         library: List<GmmpLibraryTrack>,
         seeds: List<RecommendationSeed>,
         duplicateContextTracks: List<TrackInfo>,
-        options: GoneSmartOptions
+        options: GoneSmartOptions,
+        diagnostic: MatchHistoryTrace? = null
     ): List<LocalRecommendationMatch> {
 
         if (
@@ -181,6 +182,8 @@ class LocalPreferenceRanker(
 
                         ratingThresholdExcluded +=
                             1
+                        diagnostic?.row("FILTER", match.track.id, "minimum_rating",
+                            candidateRatingStars, ratingThresholdProfile.effectiveRatingStars)
 
                         return@mapNotNull null
                     }
@@ -192,6 +195,7 @@ class LocalPreferenceRanker(
 
                         halfStarExcluded +=
                             1
+                        diagnostic?.row("FILTER", match.track.id, "half_star")
 
                         return@mapNotNull null
                     }
@@ -222,6 +226,7 @@ class LocalPreferenceRanker(
 
                             queueDuplicatesRejected +=
                                 1
+                            diagnostic?.row("FILTER", match.track.id, "queue_duplicate", duplicateReason)
 
                             Log.i(
                                 TAG,
@@ -385,6 +390,7 @@ class LocalPreferenceRanker(
 
                 batchFamilyDuplicatesCollapsed +=
                     1
+                diagnostic?.row("FILTER", match.track.id, "batch_duplicate", duplicateReason)
 
                 continue
             }

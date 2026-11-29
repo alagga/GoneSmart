@@ -3,7 +3,8 @@ package io.github.alagga.gonesmart
 enum class RecommendationProvider {
     LISTENBRAINZ,
     LASTFM,
-    LOCAL_PLAYLIST
+    LOCAL_PLAYLIST,
+    LOCAL_LIBRARY
 }
 
 data class RecommendationContribution(
@@ -20,5 +21,6 @@ data class RecommendationCandidate(
     val title: String,
     val mbids: Set<String>,
     val contributions: List<RecommendationContribution>,
-    val totalScore: Double
+    val totalScore: Double,
+    val localTrackContributions: Map<Long, List<RecommendationContribution>> = emptyMap()
 )

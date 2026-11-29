@@ -574,26 +574,35 @@ class MainActivity : AppCompatActivity() {
         if (recommendationOptions.recommendationMode == RecommendationMode.SMART) {
             container.addView(infoCard(
                 title = "Smart weighting",
-                body = "GoneSmart uses all stable sources automatically: Local Playlists ×1.00, ListenBrainz ×1.00 and Last.fm ×0.95, with balanced down-weighting for very large playlists and balanced controlled variety among near-equal final matches. Network sources run in parallel; GoneSmart can refine these defaults in future updates."
+                body = "GoneSmart automatically balances all recommendation sources to find related music and keep your mix varied."
             ))
         } else {
             container.addView(settingGroup(listOf(
-                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, "P", "Local Playlists", "Use co-occurrence in your normal GMMP playlists as a personal recommendation signal.", COLOR_GREEN),
-                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED, "L", "ListenBrainz", "Use recording similarity and a lower-confidence similar-artist fallback.", COLOR_ACCENT),
-                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, "F", "Last.fm", "Use similar-track data and the bounded artist/top-track fallback.", COLOR_AMBER)
+                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, "P", "Local Playlists", "Find related music in your regular playlists.", COLOR_GREEN),
+                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, "A", "Local Library", "Recommendations based on related albums and music folders.", COLOR_GREEN),
+                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED, "L", "ListenBrainz", "Find similar songs and artists using ListenBrainz.", COLOR_ACCENT),
+                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, "F", "Last.fm", "Find similar songs and artists using Last.fm.", COLOR_AMBER)
             )))
             container.addView(verticalGap(10))
             container.addView(providerWeightCard(
                 title = "Local Playlist weight",
-                subtitle = "How strongly personal playlist co-occurrence influences the final ranking.",
+                subtitle = "Influence of your regular playlists on recommendations.",
                 key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT,
                 value = recommendationOptions.localPlaylistProviderWeight,
                 enabled = recommendationOptions.localPlaylistProviderEnabled
             ))
             container.addView(verticalGap(10))
             container.addView(providerWeightCard(
+                title = "Local Library weight",
+                subtitle = "Influence of related albums and music folders.",
+                key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT,
+                value = recommendationOptions.localLibraryProviderWeight,
+                enabled = recommendationOptions.localLibraryProviderEnabled
+            ))
+            container.addView(verticalGap(10))
+            container.addView(providerWeightCard(
                 title = "ListenBrainz weight",
-                subtitle = "How strongly ListenBrainz evidence influences the final ranking.",
+                subtitle = "Influence of ListenBrainz recommendations.",
                 key = GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT,
                 value = recommendationOptions.listenBrainzProviderWeight,
                 enabled = recommendationOptions.listenBrainzProviderEnabled
@@ -601,20 +610,23 @@ class MainActivity : AppCompatActivity() {
             container.addView(verticalGap(10))
             container.addView(providerWeightCard(
                 title = "Last.fm weight",
-                subtitle = "How strongly Last.fm evidence influences the final ranking.",
+                subtitle = "Influence of Last.fm recommendations.",
                 key = GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT,
                 value = recommendationOptions.lastFmProviderWeight,
                 enabled = recommendationOptions.lastFmProviderEnabled
             ))
             container.addView(verticalGap(10))
+            container.addView(outlineButton("Reset weights to defaults") {
+                settingsRepository.resetRecommendationWeights()
+                RecommendationProviderPolicy.defaultWeightPreferences().forEach { (key, value) ->
+                    providerWeightSliders[key]?.value = value
+                }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
+            container.addView(verticalGap(10))
             container.addView(playlistSizeWeightingCard(recommendationOptions))
             container.addView(verticalGap(10))
             container.addView(recommendationVarietyCard(recommendationOptions))
-            container.addView(verticalGap(10))
-            container.addView(infoCard(
-                title = "Provider priority",
-                body = "Weights control recommendation priority. Request order is intentionally not configurable because ListenBrainz and Last.fm run in parallel, avoiding unnecessary waiting for one service before the other can start."
-            ))
+
         }
 
         container.addView(verticalGap(24))
@@ -673,9 +685,9 @@ class MainActivity : AppCompatActivity() {
         content.addView(row)
         content.addView(textView(
             if (options.recommendationMode == RecommendationMode.SMART)
-                "Recommended. GoneSmart chooses stable sources and balanced weights automatically. Tap to customize."
+                "Recommended. GoneSmart automatically balances all recommendation sources. Tap to customize."
             else
-                "Choose providers, their ranking weights and how strongly very large playlists are down-weighted. Tap to return to Smart.",
+                "Choose your recommendation sources and how much they influence your mix.",
             13f,
             COLOR_TEXT_SECONDARY
         ).apply { setPadding(0, dp(5), 0, 0) })
@@ -724,7 +736,8 @@ class MainActivity : AppCompatActivity() {
         val valueText = textView(providerWeightLabel(value), 15f, COLOR_ACCENT, bold = true)
         titleRow.addView(valueText)
         content.addView(titleRow)
-        content.addView(textView(subtitle, 13f, COLOR_TEXT_SECONDARY).apply {
+        val defaultWeight = RecommendationProviderPolicy.defaultWeightPreferences().getValue(key)
+        content.addView(textView("$subtitle\nDefault: ${providerWeightLabel(defaultWeight.toDouble())}", 13f, COLOR_TEXT_SECONDARY).apply {
             setPadding(0, dp(5), 0, dp(8))
         })
 
@@ -963,7 +976,11 @@ class MainActivity : AppCompatActivity() {
         val logCard = card().apply { setContentPadding(dp(18), dp(18), dp(18), dp(18)) }
         logTextView = textView("No runtime events yet.", 13f, COLOR_TEXT_SECONDARY).apply {
             typeface = Typeface.MONOSPACE
-            setTextIsSelectable(true)
+            // Copy is available above; a selectable, focusable TextView can
+            // repeatedly pull the outer ScrollView back during live updates.
+            setTextIsSelectable(false)
+            isFocusable = false
+            isFocusableInTouchMode = false
             setLineSpacing(0f, 1.14f)
         }
         val logScroll = object : ScrollView(this) {
@@ -1003,6 +1020,29 @@ class MainActivity : AppCompatActivity() {
             COLOR_MUTED
         ))
 
+        container.addView(verticalGap(24))
+        container.addView(sectionTitle("DETAILED MATCH HISTORY"))
+        container.addView(settingGroup(listOf(
+            SettingSpec(GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY, "≡",
+                "Record match history",
+                "Save recommendation decisions automatically while using Smart DJ, even across multiple days.", COLOR_ACCENT)
+        )))
+        container.addView(verticalGap(8))
+        container.addView(outlineButton("Share match history") {
+            shareMatchHistory()
+        })
+        container.addView(verticalGap(8))
+        container.addView(outlineButton("Clear match history") {
+            confirmClearMatchHistory()
+        })
+        container.addView(verticalGap(8))
+        container.addView(textView(
+            "Off by default. Keeps up to 64 MiB of recent history on this device. Older records are replaced when full. " +
+                "No Logcat permission needed. Track names and listening context may be included. " +
+                "Switch off to stop recording; share or clear saved history separately.",
+            12.5f, COLOR_MUTED
+        ))
+        refreshSettingsSwitches()
         container.addView(verticalGap(24))
         container.addView(sectionTitle("DEBUG CAPTURE"))
         diagnosticStatusText = textView("", 13f, COLOR_TEXT_SECONDARY)
@@ -1076,7 +1116,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("HOW IT WORKS"))
         container.addView(infoCard(
             title = "How are tracks selected?",
-            body = "GoneSmart keeps GMMP's playback and queue handling, but replaces Auto-DJ track selection. It builds a session-aware context from the current and recent user-selected tracks, combines relationships from your normal GMMP playlists with ListenBrainz and Last.fm recommendations, and matches everything against your local GMMP library. Only tracks that actually exist in your library can be selected; broader artist-level provider work is used only when direct local coverage is too small."
+            body = "GoneSmart keeps GMMP's playback and queue handling, but replaces Auto-DJ track selection. It builds a session-aware context from the current and recent user-selected tracks, combines relationships from your normal GMMP playlists, related albums and music folders with ListenBrainz and Last.fm recommendations, and matches everything against your local GMMP library. Only tracks that actually exist in your library can be selected; broader artist-level provider work is used only when direct local coverage is too small."
         ))
         container.addView(verticalGap(12))
         container.addView(infoCard(
@@ -1112,8 +1152,8 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(22))
         container.addView(sectionTitle("RECOMMENDATION SOURCES"))
         container.addView(infoCard(
-            title = "Local Playlists + ListenBrainz + Last.fm",
-            body = "Smart mode combines personal co-occurrence from your normal local playlists with ListenBrainz and Last.fm. ListenBrainz and Last.fm run in parallel when online; your full GMMP library stays local and is matched on-device. Custom mode lets you disable sources or change their ranking weights. GoneSmart does not stream music from any provider."
+            title = "Local Playlists + Local Library + ListenBrainz + Last.fm",
+            body = "Smart mode combines your regular playlists, related albums and folders, and online recommendations from ListenBrainz and Last.fm. In Custom mode, choose sources and adjust their weights. Local sources work offline. GoneSmart only plays music already in your library."
         ))
         container.addView(verticalGap(12))
         container.addView(outlineButton("Open ListenBrainz") {
@@ -1222,7 +1262,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("TROUBLESHOOTING"))
         container.addView(infoCard(
             title = "Module not active?",
-            body = "Make sure GoneSmart is enabled for gonemad.gmmp in your Xposed framework. If hooks do not refresh after a module update, use Restart GMMP below. The Logs tab is the first support view: it keeps concise verified actions, state changes, fallbacks and failures without per-track debug noise. Copy it when reporting an issue. If deeper diagnosis is needed, use Logs → Debug Capture to export the UID-filtered GMMP and GoneSmart Logcat ZIP. Review the ZIP before sharing."
+            body = "Make sure GoneSmart is enabled for gonemad.gmmp in your Xposed framework. If hooks do not refresh after a module update, use Restart GMMP below. Use Logs for recent activity. Enable Detailed Match History to collect recommendation decisions over longer listening sessions, or use Debug Capture to diagnose technical problems. Review exported logs before sharing."
         ))
         container.addView(verticalGap(14))
         container.addView(outlineButton("Restart GMMP") { restartGmmp() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
@@ -1355,6 +1395,7 @@ class MainActivity : AppCompatActivity() {
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED, options.listenBrainzProviderEnabled)
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, options.lastFmProviderEnabled)
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, options.localPlaylistProviderEnabled)
+        setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, options.localLibraryProviderEnabled)
         refreshProviderWeightAvailability(options)
         refreshPlaylistSizeWeightingAvailability(options)
         setSwitch(GoneSmartSettingsKeys.KEY_PREFER_HIGHER_RATED, options.preferHigherRatedMatches)
@@ -1376,6 +1417,7 @@ class MainActivity : AppCompatActivity() {
         setSwitch(GoneSmartSettingsKeys.KEY_PREVENT_REMIX_DUPLICATES, options.preventRemixDuplicates)
         setSwitch(GoneSmartSettingsKeys.KEY_FALLBACK_WHEN_NO_MATCHES, options.fallbackToNativeAutoDjWhenNoSuitableTracks)
         setSwitch(GoneSmartSettingsKeys.KEY_SHOW_STATUS_MESSAGES, options.showStatusMessages)
+        setSwitch(GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY, options.detailedMatchHistory)
         refreshRatingFallbackAvailability(options)
     }
 
@@ -1383,6 +1425,7 @@ class MainActivity : AppCompatActivity() {
     private fun refreshProviderWeightAvailability(options: GoneSmartOptions = settingsRepository.read()) {
         val availability = mapOf(
             GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT to options.localPlaylistProviderEnabled,
+            GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT to options.localLibraryProviderEnabled,
             GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT to options.listenBrainzProviderEnabled,
             GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT to options.lastFmProviderEnabled
         )
@@ -1435,6 +1478,8 @@ class MainActivity : AppCompatActivity() {
     ): RecommendationProvider? = when (key) {
         GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED ->
             RecommendationProvider.LOCAL_PLAYLIST
+        GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED ->
+            RecommendationProvider.LOCAL_LIBRARY
         GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED ->
             RecommendationProvider.LISTENBRAINZ
         GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED ->
@@ -1473,6 +1518,7 @@ class MainActivity : AppCompatActivity() {
         if (key == GoneSmartSettingsKeys.KEY_SMART_PLAYLIST_FOLDERS) refreshSmartPlaylistFolderAvailability()
         if (
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED ||
+            key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED ||
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED ||
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED
         ) {
@@ -1610,18 +1656,26 @@ class MainActivity : AppCompatActivity() {
         val access = GoneSmartDiagnosticCapture.hasLogAccess(this)
         val recording = GoneSmartDiagnosticCapture.recordingRequested(this)
         val root = GoneSmartDiagnosticCapture.rootCaptureApproved(this)
-        diagnosticStatusText?.text = when {
+        val statusLabel = when {
             !access -> "Logcat permission required • tap a capture button to choose Root, Shizuku or ADB"
             recording -> "Recording enabled (${if (root) "Root" else "READ_LOGS"}) • use notification to stop"
             root -> "Ready • root Logcat enabled • recent snapshots depend on Android retention"
             else -> "Ready • recent snapshots depend on Android retention"
         }
-        diagnosticRecordingButton?.text = if (recording) "Stop recording" else "Start recording"
+        diagnosticStatusText?.let { if (it.text.toString() != statusLabel) it.text = statusLabel }
+        diagnosticRecordingButton?.let {
+            val label = if (recording) "Stop recording" else "Start recording"
+            if (it.text.toString() != label) it.text = label
+        }
         diagnosticRootButton?.visibility =
             if (Build.VERSION.SDK_INT >= 33 && access) View.VISIBLE else View.GONE
-        diagnosticRootButton?.text =
-            if (root) "Disable root diagnostics" else "Use root for diagnostics"
-        diagnosticBufferChangeButton?.text = "Increase main buffer to 8 MiB"
+        diagnosticRootButton?.let {
+            val label = if (root) "Disable root diagnostics" else "Use root for diagnostics"
+            if (it.text.toString() != label) it.text = label
+        }
+        diagnosticBufferChangeButton?.let {
+            if (it.text.toString() != "Increase main buffer to 8 MiB") it.text = "Increase main buffer to 8 MiB"
+        }
         val savedOriginalBuffer = GoneSmartDiagnosticCapture.previousMainBufferBytes(this)
         diagnosticBufferRestoreButton?.visibility =
             if (savedOriginalBuffer != null) {
@@ -1646,14 +1700,16 @@ class MainActivity : AppCompatActivity() {
         val text = localizedFeatureLogs(GoneSmartEventStore.logText(this))
         val lines = text.lineSequence().filter { it.isNotBlank() }.toList()
         val summary = GoneSmartEventStore.summary(this)
-        logCountText.text =
+        val countLabel =
             "${summary.total} events • Smart DJ ${summary.smartDj} • Playlists ${summary.playlists} • Flip ${summary.flip} • ${companionTrackAutoDjLabel()} ${summary.trackMix} • UI ${summary.ui} • System ${summary.system}" +
                 if (summary.other > 0) " • Other ${summary.other}" else ""
-        logTextView.text = if (lines.isEmpty()) {
+        if (logCountText.text.toString() != countLabel) logCountText.text = countLabel
+        val newLogText = if (lines.isEmpty()) {
             "No events yet. Activity will appear here as you use GoneSmart."
         } else {
             lines.joinToString("\n")
         }
+        if (logTextView.text.toString() != newLogText) logTextView.text = newLogText
     }
 
     private fun requireDiagnosticAccess(): Boolean {
@@ -2048,6 +2104,47 @@ class MainActivity : AppCompatActivity() {
             showDiagnosticError(it)
         }
         refreshLogs()
+    }
+
+    private fun shareMatchHistory() {
+        if (diagnosticCaptureBusy) return
+        diagnosticCaptureBusy = true
+        Thread({
+            val result = runCatching {
+                GoneSmartDiagnosticCapture.exportMatchHistory(applicationContext)
+            }
+            runOnUiThread {
+                diagnosticCaptureBusy = false
+                result.onSuccess { shareDiagnosticZip(it) }
+                    .onFailure { showDiagnosticError(it) }
+                refreshLogs()
+            }
+        }, "GoneSmartMatchHistoryExport").start()
+    }
+
+    private fun confirmClearMatchHistory() {
+        if (diagnosticCaptureBusy) return
+        AlertDialog.Builder(this)
+            .setTitle("Clear match history?")
+            .setMessage("Delete saved match history? Other logs and music statistics are not affected.")
+            .setPositiveButton("Clear") { _, _ ->
+                diagnosticCaptureBusy = true
+                Thread({
+                    val result = runCatching {
+                        check(DetailedMatchHistory.clear(applicationContext)) {
+                            "Could not delete all match history files."
+                        }
+                    }
+                    runOnUiThread {
+                        diagnosticCaptureBusy = false
+                        result.onSuccess {
+                            Toast.makeText(this, "Match history cleared", Toast.LENGTH_SHORT).show()
+                        }.onFailure { showDiagnosticError(it) }
+                    }
+                }, "GoneSmartMatchHistoryClear").start()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun shareDiagnosticRecording() {

@@ -28,6 +28,20 @@ class PlaylistAffinityPathKeyTest {
     }
 
     @Test
+    fun recoversOnlyUniqueCompleteRelativeSuffix() {
+        val index = PlaylistRelativePathIndex(mapOf(
+            "/storage/card/music/genre/series/track.mp3" to 1L,
+            "/storage/card/music/other/series/track.mp3" to 2L,
+            "/storage/card2/music/other/series/track.mp3" to 3L
+        ))
+        assertEquals(1L, index.resolve("../Genre/Series/Track.mp3"))
+        assertNull(index.resolve("../Other/Series/Track.mp3"))
+        assertNull(index.resolve("../Series/Track.mp3"))
+        assertNull(index.resolve("/old/music/genre/series/track.mp3"))
+        assertNull(index.resolve("../wrong/genre/series/track.mp3"))
+    }
+
+    @Test
     fun rejectsNonAbsolutePathKeys() {
         assertNull(
             PlaylistAffinityPathKey.fromAbsolutePath("Music/EDM/Track.mp3")

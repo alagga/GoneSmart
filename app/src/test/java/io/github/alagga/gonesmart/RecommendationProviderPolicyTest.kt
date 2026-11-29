@@ -14,6 +14,8 @@ class RecommendationProviderPolicyTest {
         assertTrue(policy.isEnabled(RecommendationProvider.LISTENBRAINZ))
         assertTrue(policy.isEnabled(RecommendationProvider.LASTFM))
         assertTrue(policy.isEnabled(RecommendationProvider.LOCAL_PLAYLIST))
+        assertTrue(policy.isEnabled(RecommendationProvider.LOCAL_LIBRARY))
+        assertEquals(0.55, policy.weight(RecommendationProvider.LOCAL_LIBRARY), 0.0001)
         assertEquals(1.0, policy.weight(RecommendationProvider.LISTENBRAINZ), 0.0001)
         assertEquals(0.95, policy.weight(RecommendationProvider.LASTFM), 0.0001)
         assertEquals(1.0, policy.weight(RecommendationProvider.LOCAL_PLAYLIST), 0.0001)
@@ -30,6 +32,8 @@ class RecommendationProviderPolicyTest {
                 localPlaylistProviderEnabled = true,
                 lastFmProviderWeight = 1.25,
                 localPlaylistProviderWeight = 0.70,
+                localLibraryProviderEnabled = false,
+                localLibraryProviderWeight = 0.40,
                 playlistSizeWeighting = PlaylistSizeWeighting.OFF
             )
         )
@@ -39,7 +43,20 @@ class RecommendationProviderPolicyTest {
         assertTrue(policy.isEnabled(RecommendationProvider.LOCAL_PLAYLIST))
         assertEquals(1.25, policy.weight(RecommendationProvider.LASTFM), 0.0001)
         assertEquals(0.70, policy.weight(RecommendationProvider.LOCAL_PLAYLIST), 0.0001)
+        assertFalse(policy.isEnabled(RecommendationProvider.LOCAL_LIBRARY))
+        assertEquals(0.40, policy.weight(RecommendationProvider.LOCAL_LIBRARY), 0.0001)
         assertEquals(PlaylistSizeWeighting.OFF, policy.playlistSizeWeighting)
+    }
+
+    @Test
+    fun resetDefaultsMatchSmartWeightsAndCoverAllProviders() {
+        val defaults = RecommendationProviderPolicy.defaultWeightPreferences()
+        val smart = RecommendationProviderPolicy.from(GoneSmartOptions())
+        assertEquals(RecommendationProvider.entries.size, defaults.size)
+        assertEquals(smart.weight(RecommendationProvider.LISTENBRAINZ).toFloat(), defaults.getValue(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT), 0.0001f)
+        assertEquals(smart.weight(RecommendationProvider.LASTFM).toFloat(), defaults.getValue(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT), 0.0001f)
+        assertEquals(smart.weight(RecommendationProvider.LOCAL_PLAYLIST).toFloat(), defaults.getValue(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT), 0.0001f)
+        assertEquals(smart.weight(RecommendationProvider.LOCAL_LIBRARY).toFloat(), defaults.getValue(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT), 0.0001f)
     }
 
     @Test

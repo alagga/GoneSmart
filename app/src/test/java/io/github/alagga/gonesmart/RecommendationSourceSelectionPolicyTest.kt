@@ -43,7 +43,7 @@ class RecommendationSourceSelectionPolicyTest {
     }
 
     @Test
-    fun everySourceCanBeDisabledWhileAllThreeAreEnabled() {
+    fun everySourceCanBeDisabledWhileAllFourAreEnabled() {
         val options = GoneSmartOptions(
             recommendationMode = RecommendationMode.CUSTOM,
             localPlaylistProviderEnabled = true,
@@ -78,6 +78,7 @@ class RecommendationSourceSelectionPolicyTest {
     ) = GoneSmartOptions(
         recommendationMode = RecommendationMode.CUSTOM,
         localPlaylistProviderEnabled = provider == RecommendationProvider.LOCAL_PLAYLIST,
+        localLibraryProviderEnabled = provider == RecommendationProvider.LOCAL_LIBRARY,
         listenBrainzProviderEnabled = provider == RecommendationProvider.LISTENBRAINZ,
         lastFmProviderEnabled = provider == RecommendationProvider.LASTFM
     )

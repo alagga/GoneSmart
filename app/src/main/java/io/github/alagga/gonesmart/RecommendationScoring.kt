@@ -57,3 +57,19 @@ internal object PlaylistAffinityScoring {
         return (base * corroboration).coerceIn(0.0, MAX_SCORE)
     }
 }
+
+
+/** Provider weights affect ranking, not the intrinsic quality of verified local evidence. */
+internal object RecommendationQualityPolicy {
+    fun accepts(match: LocalRecommendationMatch, minRecommendation: Double, minMatch: Double): Boolean {
+        if (match.matchScore < minMatch) return false
+        if (match.finalScore >= minRecommendation) return true
+        if (!match.verifiedLocalId || match.finalScore <= 0.0) return false
+        return match.recommendation.contributions.any {
+            (it.provider == RecommendationProvider.LOCAL_LIBRARY ||
+                it.provider == RecommendationProvider.LOCAL_PLAYLIST) &&
+                it.weightedScore > 0.0 &&
+                it.providerSimilarity * it.seedWeight * it.identityConfidence * match.matchScore >= minRecommendation
+        }
+    }
+}

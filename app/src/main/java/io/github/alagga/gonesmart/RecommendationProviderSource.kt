@@ -54,6 +54,13 @@ object RecommendationProviderRegistry {
             authentication = RecommendationAuthentication.NONE,
             networkRequired = false,
             requestBudgetPerSeed = 0
+        ),
+        RecommendationProvider.LOCAL_LIBRARY to RecommendationProviderDescriptor(
+            id = RecommendationProvider.LOCAL_LIBRARY,
+            capabilities = setOf(RecommendationCapability.LOCAL_AFFINITY),
+            authentication = RecommendationAuthentication.NONE,
+            networkRequired = false,
+            requestBudgetPerSeed = 0
         )
     )
 

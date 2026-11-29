@@ -135,6 +135,21 @@ class RecommendationAggregator(
                     contributions =
                         mappedContributions,
 
+                    localTrackContributions = group
+                        .mapNotNull { it.localTrackId }
+                        .distinct()
+                        .associateWith { id ->
+                            group.filter { it.localTrackId == null || it.localTrackId == id }
+                                .groupBy { ProviderSeedKey(it.provider, it.seed.track.id) }
+                                .values.mapNotNull { entries -> entries.maxByOrNull { it.weightedScore } }
+                                .map { contribution ->
+                                    RecommendationContribution(
+                                        contribution.provider, contribution.seed,
+                                        contribution.providerSimilarity, contribution.seedWeight,
+                                        contribution.identityConfidence, contribution.weightedScore
+                                    )
+                                }
+                        },
                     totalScore =
                         mappedContributions
                             .sumOf {
@@ -488,7 +503,8 @@ data class RawRecommendationContribution(
     val providerSimilarity: Double,
     val seedWeight: Double,
     val identityConfidence: Double,
-    val providerWeight: Double = 1.0
+    val providerWeight: Double = 1.0,
+    val localTrackId: Long? = null
 ) {
 
     val weightedScore: Double

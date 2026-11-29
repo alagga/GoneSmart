@@ -8,6 +8,7 @@ class GoneSmartSettingsRepository(
 ) {
     companion object {
         private const val LOCAL_PREFS = "gonesmart_ui_settings"
+        private val TOKEN_LOCK = Any()
     }
 
     private val localPreferences =
@@ -21,6 +22,7 @@ class GoneSmartSettingsRepository(
 
         if (remote.getBoolean(GoneSmartSettingsKeys.KEY_INITIALIZED, false)) {
             copyRemoteToLocal(remote)
+            ensureMatchHistoryToken()
             return
         }
 
@@ -42,9 +44,11 @@ class GoneSmartSettingsRepository(
             .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED, local.listenBrainzProviderEnabled)
             .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, local.lastFmProviderEnabled)
             .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, local.localPlaylistProviderEnabled)
+            .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, local.localLibraryProviderEnabled)
             .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT, local.listenBrainzProviderWeight.toFloat())
             .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT, local.lastFmProviderWeight.toFloat())
             .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT, local.localPlaylistProviderWeight.toFloat())
+            .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT, local.localLibraryProviderWeight.toFloat())
             .putString(GoneSmartSettingsKeys.KEY_PLAYLIST_SIZE_WEIGHTING, local.playlistSizeWeighting.preferenceValue)
             .putString(GoneSmartSettingsKeys.KEY_RECOMMENDATION_VARIETY, local.recommendationVariety.preferenceValue)
             .putBoolean(GoneSmartSettingsKeys.KEY_PREFER_HIGHER_RATED, local.preferHigherRatedMatches)
@@ -59,7 +63,9 @@ class GoneSmartSettingsRepository(
             .putBoolean(GoneSmartSettingsKeys.KEY_PREVENT_REMIX_DUPLICATES, local.preventRemixDuplicates)
             .putBoolean(GoneSmartSettingsKeys.KEY_FALLBACK_WHEN_NO_MATCHES, local.fallbackToNativeAutoDjWhenNoSuitableTracks)
             .putBoolean(GoneSmartSettingsKeys.KEY_SHOW_STATUS_MESSAGES, local.showStatusMessages)
+            .putBoolean(GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY, local.detailedMatchHistory)
             .apply()
+        ensureMatchHistoryToken()
     }
 
     fun read(): GoneSmartOptions {
@@ -82,6 +88,7 @@ class GoneSmartSettingsRepository(
             ?.putBoolean(GoneSmartSettingsKeys.KEY_INITIALIZED, true)
             ?.putBoolean(key, value)
             ?.apply()
+        if (key == GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY && value) ensureMatchHistoryToken()
     }
 
     fun setFloat(key: String, value: Float) {
@@ -93,6 +100,19 @@ class GoneSmartSettingsRepository(
             ?.apply()
     }
 
+    fun resetRecommendationWeights() {
+        val defaults = RecommendationProviderPolicy.defaultWeightPreferences()
+        val localEditor = localPreferences.edit()
+        defaults.forEach { (key, value) -> localEditor.putFloat(key, value) }
+        localEditor.apply()
+
+        remotePreferences()?.edit()?.let { remoteEditor ->
+            remoteEditor.putBoolean(GoneSmartSettingsKeys.KEY_INITIALIZED, true)
+            defaults.forEach { (key, value) -> remoteEditor.putFloat(key, value) }
+            remoteEditor.apply()
+        }
+    }
+
     fun setString(key: String, value: String) {
         localPreferences.edit().putString(key, value).apply()
         remotePreferences()
@@ -101,6 +121,34 @@ class GoneSmartSettingsRepository(
             ?.putString(key, value)
             ?.apply()
     }
+
+    internal fun ensureMatchHistoryToken() {
+        if (!isDetailedMatchHistoryEnabled()) return
+        val remote = remotePreferences() ?: return
+        // Persist the companion credential before exposing it to the host.
+        // A disconnected framework must never disrupt other settings or audio profiles.
+        runCatching {
+            val token = synchronized(TOKEN_LOCK) {
+                localPreferences.getString(DetailedMatchHistory.TOKEN_KEY, null)
+                    ?: java.util.UUID.randomUUID().toString().also {
+                        if (!localPreferences.edit().putString(DetailedMatchHistory.TOKEN_KEY, it).commit()) return
+                    }
+            }
+            if (remote.getString(DetailedMatchHistory.TOKEN_KEY, null) != token) {
+                remote.edit().putString(DetailedMatchHistory.TOKEN_KEY, token).apply()
+            }
+        }
+    }
+
+    internal fun canAcceptMatchHistory(token: String?): Boolean =
+        MatchHistoryTransportPolicy.accepts(
+            isDetailedMatchHistoryEnabled(),
+            localPreferences.getString(DetailedMatchHistory.TOKEN_KEY, null),
+            token
+        )
+
+    internal fun isDetailedMatchHistoryEnabled(): Boolean =
+        localPreferences.getBoolean(GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY, false)
 
     private fun readLocal(): GoneSmartOptions =
         GoneSmartOptions.fromPreferences(localPreferences)
@@ -130,9 +178,11 @@ class GoneSmartSettingsRepository(
             .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED, options.listenBrainzProviderEnabled)
             .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, options.lastFmProviderEnabled)
             .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, options.localPlaylistProviderEnabled)
+            .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, options.localLibraryProviderEnabled)
             .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT, options.listenBrainzProviderWeight.toFloat())
             .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT, options.lastFmProviderWeight.toFloat())
             .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT, options.localPlaylistProviderWeight.toFloat())
+            .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT, options.localLibraryProviderWeight.toFloat())
             .putString(GoneSmartSettingsKeys.KEY_PLAYLIST_SIZE_WEIGHTING, options.playlistSizeWeighting.preferenceValue)
             .putString(GoneSmartSettingsKeys.KEY_RECOMMENDATION_VARIETY, options.recommendationVariety.preferenceValue)
             .putBoolean(GoneSmartSettingsKeys.KEY_PREFER_HIGHER_RATED, options.preferHigherRatedMatches)
@@ -147,6 +197,7 @@ class GoneSmartSettingsRepository(
             .putBoolean(GoneSmartSettingsKeys.KEY_PREVENT_REMIX_DUPLICATES, options.preventRemixDuplicates)
             .putBoolean(GoneSmartSettingsKeys.KEY_FALLBACK_WHEN_NO_MATCHES, options.fallbackToNativeAutoDjWhenNoSuitableTracks)
             .putBoolean(GoneSmartSettingsKeys.KEY_SHOW_STATUS_MESSAGES, options.showStatusMessages)
+            .putBoolean(GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY, options.detailedMatchHistory)
             .apply()
     }
 }
