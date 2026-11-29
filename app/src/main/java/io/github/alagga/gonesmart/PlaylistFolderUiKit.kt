@@ -183,7 +183,7 @@ internal object PlaylistFolderUiKit {
         styleSignature: String
     ) {
         adapter.rootClosing = false
-        adapter.rootOpening = false
+        cancelRootOpening(header, adapter)
         header.visibility = View.GONE
         if (header.adapter !== adapter ||
             !NativeQuickNavDiff.needsHiddenReset(adapter.itemCount)
@@ -224,7 +224,7 @@ internal object PlaylistFolderUiKit {
             onHidden()
             return
         }
-        adapter.rootOpening = false
+        cancelRootOpening(header, adapter)
         adapter.rootClosing = true
         header.stopScroll()
         adapter.submit(listOf(root), styleSignature)
@@ -280,6 +280,16 @@ internal object PlaylistFolderUiKit {
         tree.addOnPreDrawListener(listener)
     }
 
+    private fun cancelRootOpening(
+        header: RecyclerView,
+        adapter: NativeFolderBreadcrumbAdapter
+    ) {
+        if (!adapter.rootOpening) return
+        adapter.rootOpening = false
+        header.animate().cancel()
+        header.alpha = 1f
+    }
+
     fun submitBreadcrumb(
         header: RecyclerView,
         adapter: NativeFolderBreadcrumbAdapter,
@@ -287,6 +297,7 @@ internal object PlaylistFolderUiKit {
         styleSignature: String,
         animateRootOpening: Boolean,
         isCurrent: () -> Boolean,
+        isolateForwardLayout: Boolean = false,
         onCommitted: (Boolean) -> Unit
     ) {
         // A second navigation may arrive while the previous root return
@@ -296,70 +307,135 @@ internal object PlaylistFolderUiKit {
             hideAndResetBreadcrumb(header, adapter, styleSignature)
             header.visibility = View.VISIBLE
         }
-        adapter.rootOpening = false
         val plan = adapter.plan(next)
-        // Native Files always starts with the Storage holder. Establish
-        // that same real layout before the first child append, without
-        // replaying ItemAnimator callbacks or retaining an old folder.
-        if (!animateRootOpening || !plan.isForward || plan.retainedItems != 0 ||
-            next.size <= 1 || !header.isAttachedToWindow
-        ) {
-            val changed = adapter.submit(next, styleSignature)
-            if (changed) scrollBreadcrumbToNativeEnd(header)
-            onCommitted(changed)
+        if (plan.insertedCount == 0 && plan.removedCount == 0) {
+            // Style-only refreshes must not cancel a running root appearance
+            // or invalidate an otherwise already committed path.
+            onCommitted(adapter.submit(next, styleSignature))
             return
         }
-        adapter.rootOpening = true
-        adapter.submit(next.take(1), styleSignature)
+        cancelRootOpening(header, adapter)
+        val transition = NativeQuickNavAppearancePolicy.select(
+            retainedItems = plan.retainedItems,
+            forward = plan.isForward,
+            allowRootAppearance = animateRootOpening && header.isAttachedToWindow,
+            isolateForwardLayout = isolateForwardLayout
+        )
+        if (transition == NativeQuickNavAppearancePolicy.Transition.ROOT_APPEAR) {
+            // Files never has a GONE-to-visible Storage header. RecyclerView
+            // does not animate its first layout reliably; rather than
+            // revealing an intermediate Storage-only frame, populate the
+            // complete path at alpha=0 and animate the header's appearance.
+            // Use the same installed add duration as the native item animator.
+            adapter.rootOpening = true
+            header.alpha = 0f
+        } else if (transition == NativeQuickNavAppearancePolicy.Transition.ISOLATED_FORWARD) {
+            // Smart's native list inset/projection and folder rows can
+            // request parent layout in the same frame as a path append.
+            // The header has fixed measured dimensions; explicitly request
+            // a simple native layout animation for this real adapter diff.
+            header.layoutManager?.requestSimpleAnimationsInNextLayout()
+        }
+        val changed = adapter.submit(next, styleSignature)
+        if (changed) scrollBreadcrumbToNativeEnd(header)
+        onCommitted(changed)
+        if (transition == NativeQuickNavAppearancePolicy.Transition.ROOT_APPEAR) {
+            appearAfterLayout(header, adapter, isCurrent)
+        } else if (changed && plan.isForward) {
+            reportForwardFrame(header, adapter, transition)
+        }
+    }
+
+    private fun appearAfterLayout(
+        header: RecyclerView,
+        adapter: NativeFolderBreadcrumbAdapter,
+        isCurrent: () -> Boolean
+    ) {
         val revision = adapter.pathRevision
         val tree = header.viewTreeObserver
         if (!tree.isAlive) {
-            adapter.rootOpening = false
-            val changed = adapter.submit(next, styleSignature)
-            if (changed) scrollBreadcrumbToNativeEnd(header)
-            onCommitted(changed)
+            cancelRootOpening(header, adapter)
             return
         }
         var attempts = 0
         lateinit var listener: ViewTreeObserver.OnPreDrawListener
         lateinit var detach: View.OnAttachStateChangeListener
+        fun ownsAppearance() = adapter.rootOpening &&
+            header.adapter === adapter && adapter.pathRevision == revision
         fun stop() {
             if (tree.isAlive) tree.removeOnPreDrawListener(listener)
             val live = header.viewTreeObserver
             if (live !== tree && live.isAlive) live.removeOnPreDrawListener(listener)
             header.removeOnAttachStateChangeListener(detach)
         }
-        fun valid() = isCurrent() && adapter.rootOpening &&
-            header.adapter === adapter && adapter.pathRevision == revision &&
-            header.visibility == View.VISIBLE
         detach = object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) = Unit
-            override fun onViewDetachedFromWindow(v: View) = stop()
+            override fun onViewDetachedFromWindow(v: View) {
+                stop()
+                if (ownsAppearance()) cancelRootOpening(header, adapter)
+            }
         }
         listener = ViewTreeObserver.OnPreDrawListener {
-            if (!valid()) {
+            if (!ownsAppearance()) {
                 stop()
-            } else if ((!header.isLayoutRequested && !header.isComputingLayout &&
-                    header.findViewHolderForAdapterPosition(0) != null) ||
-                    ++attempts >= 12
+            } else if (!header.isAttachedToWindow || header.visibility != View.VISIBLE) {
+                stop()
+                cancelRootOpening(header, adapter)
+            } else if (header.isShown && !header.isLayoutRequested &&
+                !header.hasPendingAdapterUpdates() && !header.isComputingLayout &&
+                header.childCount > 0
             ) {
                 stop()
-                // The Storage-only native layout draws first. The following
-                // ordinary adapter append is eligible for RecyclerView's
-                // normal add animation, including the installed durations.
-                header.postOnAnimation {
-                    if (valid() && header.isAttachedToWindow) {
-                        adapter.rootOpening = false
-                        val changed = adapter.submit(next, styleSignature)
-                        if (changed) scrollBreadcrumbToNativeEnd(header)
-                        onCommitted(changed)
+                val duration = header.itemAnimator?.addDuration ?: 0L
+                // This is a GoneSmart-specific visibility transition, not a
+                // second animation of individual native RecyclerView holders.
+                if (duration > 0L) {
+                    if (BuildConfig.DEBUG && adapter.takeAnimationReport()) {
+                        android.util.Log.d("GoneSmartPlaylist",
+                            "FOLDER QUICKNAV APPEAR | items=" + adapter.itemCount +
+                                " | duration=" + duration)
                     }
-                }
+                    header.animate().alpha(1f).setDuration(duration)
+                        .withEndAction {
+                            if (ownsAppearance()) {
+                                adapter.rootOpening = false
+                                header.alpha = 1f
+                            }
+                        }.start()
+                } else cancelRootOpening(header, adapter)
+            } else if (++attempts >= 12 || !isCurrent()) {
+                stop()
+                if (ownsAppearance()) cancelRootOpening(header, adapter)
             }
             true
         }
         header.addOnAttachStateChangeListener(detach)
         tree.addOnPreDrawListener(listener)
+    }
+
+    /** Read-only bounded debug evidence, no callbacks into the animator. */
+    private fun reportForwardFrame(
+        header: RecyclerView,
+        adapter: NativeFolderBreadcrumbAdapter,
+        transition: NativeQuickNavAppearancePolicy.Transition
+    ) {
+        if (!BuildConfig.DEBUG || !adapter.takeAnimationReport()) return
+        val revision = adapter.pathRevision
+        header.postOnAnimation {
+            if (!header.isAttachedToWindow || header.adapter !== adapter ||
+                adapter.pathRevision != revision || !header.isShown
+            ) return@postOnAnimation
+            // The actual next traversal may still be pending. Record it
+            // explicitly rather than claiming that this proves pixels.
+            android.util.Log.d("GoneSmartPlaylist",
+                "FOLDER QUICKNAV FORWARD | mode=" + transition +
+                    " | items=" + adapter.itemCount +
+                    " | children=" + header.childCount +
+                    " | layoutPending=" + header.isLayoutRequested +
+                    " | updatesPending=" + header.hasPendingAdapterUpdates() +
+                    " | animatorRunning=" + (header.itemAnimator?.isRunning == true) +
+                    " | width=" + header.width)
+        }
     }
 
     /**
@@ -933,6 +1009,8 @@ internal class NativeFolderBreadcrumbAdapter(
     var rootClosing = false
     var rootOpening = false
     val rootTransitionPending: Boolean get() = rootClosing || rootOpening
+    private var animationReports = 0
+    fun takeAnimationReport(): Boolean = animationReports++ < 12
 
     fun rootSegment(): PlaylistFolderUiKit.BreadcrumbSegment? = segments.firstOrNull()
 
