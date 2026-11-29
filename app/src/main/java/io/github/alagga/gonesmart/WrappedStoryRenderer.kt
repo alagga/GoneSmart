@@ -18,8 +18,7 @@ internal enum class WrappedVisualStyle(
     val label: String,
     val first: Int,
     val second: Int,
-    val category: Category = Category.STANDARD,
-    val tagline: String? = null
+    val category: Category = Category.STANDARD
 ) {
     VIBRANT("Vibrant", 0xFF391BA1.toInt(), 0xFFE843A9.toInt()),
     NEON("Neon", 0xFF081D33.toInt(), 0xFF007E8C.toInt()),
@@ -27,22 +26,31 @@ internal enum class WrappedVisualStyle(
     MIDNIGHT("Midnight", 0xFF0C1029.toInt(), 0xFF393F86.toInt()),
     NOT_SPOTIFY(
         "Not Spotify", 0xFF101610.toInt(), 0xFF167A3C.toInt(),
-        Category.PARODY, "No subscription needed"
+        Category.PARODY
     ),
     NOT_DEEZER(
         "Not Deezer", 0xFF170F34.toInt(), 0xFF512886.toInt(),
-        Category.PARODY, "No streaming, still winning"
+        Category.PARODY
     ),
     NOT_APPLE_MUSIC(
         "Not Apple Music", 0xFF35223F.toInt(), 0xFFC24E77.toInt(),
-        Category.PARODY, "Owned not rented"
+        Category.PARODY
     );
 
     enum class Category { STANDARD, PARODY }
 
     companion object {
+        val parodyTaglines = listOf(
+            "No subscription needed",
+            "No streaming, still winning",
+            "Owned not rented"
+        )
+
         fun inCategory(category: Category): List<WrappedVisualStyle> =
             entries.filter { it.category == category }
+
+        fun chooseTagline(index: Int): String =
+            parodyTaglines[index.coerceIn(0, parodyTaglines.lastIndex)]
     }
 }
 
@@ -67,7 +75,8 @@ internal object WrappedStoryRenderer {
         period: WrappedPeriod,
         summary: WrappedSummary,
         page: Int,
-        style: WrappedVisualStyle = WrappedVisualStyle.VIBRANT
+        style: WrappedVisualStyle = WrappedVisualStyle.VIBRANT,
+        tagline: String? = null
     ): Bitmap {
         val index = page.coerceIn(0, PAGE_COUNT - 1)
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
@@ -271,15 +280,20 @@ internal object WrappedStoryRenderer {
         line("by GoneSmart", 80f, 255f, 31f, opacity = 220)
         line(displayPeriod(period), 80f, 348f, 37f, bold = true)
 
+        val parodyTagline = tagline?.takeIf {
+            style.category == WrappedVisualStyle.Category.PARODY &&
+                it in WrappedVisualStyle.parodyTaglines
+        }
+
         when (index) {
             0 -> {
                 line("YOUR MUSIC.", 80f, 760f, 100f, true)
                 line("YOUR STORY.", 80f, 885f, 100f, true)
                 line("A look back at what you played.", 80f, 1050f, 41f)
                 line(
-                    style.tagline ?: "Powered by GoneMAD Music Player.",
-                    80f, 1130f, if (style.tagline != null) 46f else 32f,
-                    bold = style.tagline != null
+                    parodyTagline ?: "Powered by GoneMAD Music Player.",
+                    80f, 1130f, if (parodyTagline != null) 46f else 32f,
+                    bold = parodyTagline != null
                 )
             }
             1 -> {
@@ -317,7 +331,7 @@ internal object WrappedStoryRenderer {
                 line("${summary.plays} plays", 80f, 880f, 70f, true)
                 multiline(summary.songs.firstOrNull()?.title ?: "Your music", 1020f, 68f)
                 line("Share your GMMP Wrapped story!", 80f, 1300f, 40f)
-                style.tagline?.let {
+                parodyTagline?.let {
                     line(it, 80f, 1405f, 44f, bold = true)
                 }
             }
