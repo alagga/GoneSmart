@@ -404,6 +404,42 @@ class GoneSmartModule : XposedModule() {
     private val wrappedCaptureBusy = AtomicBoolean(false)
     @Volatile private var wrappedAttemptMonth: String? = null
     @Volatile private var wrappedAttemptElapsedMs = 0L
+    private val wrappedMonthHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var wrappedBoundaryTask: Runnable? = null
+    private var wrappedBoundaryKey: String? = null
+
+    /**
+     * Runs only while the existing GMMP process is alive. This is not an
+     * alarm/background service: if Android suspends GMMP or the phone is off,
+     * the next observed runtime will capture with its real (possibly late)
+     * timestamp, never a fabricated month-end boundary.
+     */
+    private fun scheduleWrappedBoundary(autoDjInstance: Any) {
+        val zone = java.time.ZoneId.systemDefault()
+        val next = java.time.YearMonth.now(zone).plusMonths(1)
+        val key = next.toString()
+        synchronized(this) {
+            if (wrappedBoundaryKey == key) return
+            wrappedBoundaryTask?.let(wrappedMonthHandler::removeCallbacks)
+            val weak = WeakReference(autoDjInstance)
+            val due = next.atDay(1).atStartOfDay(zone).toInstant()
+                .toEpochMilli() + 2_000L
+            val delay = (due - System.currentTimeMillis()).coerceAtLeast(1_000L)
+            val task = Runnable {
+                synchronized(this) {
+                    wrappedBoundaryTask = null
+                    wrappedBoundaryKey = null
+                }
+                weak.get()?.let {
+                    maybeCaptureWrapped(it)
+                    scheduleWrappedBoundary(it)
+                }
+            }
+            wrappedBoundaryKey = key
+            wrappedBoundaryTask = task
+            wrappedMonthHandler.postDelayed(task, delay)
+        }
+    }
 
     private fun maybeCaptureWrapped(autoDjInstance: Any) {
         val month = WrappedSnapshotPolicy.monthKey(System.currentTimeMillis())
@@ -4893,6 +4929,7 @@ class GoneSmartModule : XposedModule() {
                         autoDjInstance
                     )
                     maybeCaptureWrapped(autoDjInstance)
+                    scheduleWrappedBoundary(autoDjInstance)
                 }
 
             result
@@ -5696,6 +5733,7 @@ class GoneSmartModule : XposedModule() {
                 trackMixController.captureNativeAutoDj(autoDjInstance)
                 queueFlipController.captureNativeAutoDj(autoDjInstance)
                 maybeCaptureWrapped(autoDjInstance)
+                scheduleWrappedBoundary(autoDjInstance)
                 scheduleCompatibilityRuntimeInstance(
                     marker = "GMMP AUTO DJ RUNTIME",
                     instance = autoDjInstance
