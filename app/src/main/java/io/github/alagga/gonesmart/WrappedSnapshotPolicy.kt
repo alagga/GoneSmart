@@ -93,24 +93,28 @@ internal object WrappedSnapshotPolicy {
         val mapped = sorted.associateBy { YearMonth.from(Instant.ofEpochMilli(it.capturedAt).atZone(zone)) }
         mapped.forEach { (month, start) ->
             val end = mapped[month.plusMonths(1)]
-            if (end != null && nearMonthBoundary(start.capturedAt, zone) &&
-                nearMonthBoundary(end.capturedAt, zone)
-            ) {
+            if (end != null) {
+                val approximate = nearMonthBoundary(start.capturedAt, zone) &&
+                    nearMonthBoundary(end.capturedAt, zone)
+                val exact = exactMonthBoundary(start.capturedAt, zone) &&
+                    exactMonthBoundary(end.capturedAt, zone)
                 result += WrappedPeriod(
-                    "month:$month", month.toString(), start, end,
-                    exactMonthBoundary(start.capturedAt, zone) &&
-                        exactMonthBoundary(end.capturedAt, zone)
+                    "month:$month",
+                    if (approximate) month.toString() else "$month · partial",
+                    start, end, exact
                 )
             }
             if (month.monthValue == 1) {
                 val nextYear = mapped[month.plusYears(1)]
-                if (nextYear != null && nearMonthBoundary(start.capturedAt, zone) &&
-                    nearMonthBoundary(nextYear.capturedAt, zone)
-                ) {
+                if (nextYear != null) {
+                    val approximate = nearMonthBoundary(start.capturedAt, zone) &&
+                        nearMonthBoundary(nextYear.capturedAt, zone)
+                    val exact = exactMonthBoundary(start.capturedAt, zone) &&
+                        exactMonthBoundary(nextYear.capturedAt, zone)
                     result += WrappedPeriod(
-                        "year:${month.year}", "${month.year}", start, nextYear,
-                        exactMonthBoundary(start.capturedAt, zone) &&
-                            exactMonthBoundary(nextYear.capturedAt, zone)
+                        "year:${month.year}",
+                        if (approximate) "${month.year}" else "${month.year} · partial",
+                        start, nextYear, exact
                     )
                 }
             }
