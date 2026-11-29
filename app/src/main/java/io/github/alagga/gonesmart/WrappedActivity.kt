@@ -251,7 +251,8 @@ class WrappedActivity : AppCompatActivity() {
         // With only one choice, Spinner is intentionally NOT added to the
         // view hierarchy, so its selection listener will never fire.
         // Select explicitly after all dependent views are initialized.
-        choices.firstOrNull()?.period?.let(::selectPeriod)
+        WrappedSnapshotPolicy.initialPeriod(choices.mapNotNull { it.period })
+            ?.let(::selectPeriod)
     }
 
     private fun selectPeriod(period: WrappedPeriod) {
