@@ -103,3 +103,7 @@ See also [Smart-Playlist folders](SMART_PLAYLIST_FOLDERS.md), [native GMMP audit
 
 ### GMMP 4.2.1 editor labels (r33)
 The rule row keeps native GMMP vocabulary but distinguishes reference type: a native Smart-Playlist reference is displayed as `Smart Playlist: <name>` (localized host text), while a GoneSmart link to an ordinary playlist remains `Playlist: <name>`. This is a presentation-only change at the exact Smart-rule RecyclerView bind; serialized rule values are not modified.
+
+## 2026-11-29 stable release preparation
+
+The accepted 4.2.1 Playlist Link implementation is carried into stable 0.5.0 without changing its native writer/evaluator contract. See [RELEASE_050_STABLE_AUDIT.md](RELEASE_050_STABLE_AUDIT.md) for the current combined audit and remaining release gates.

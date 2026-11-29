@@ -69,7 +69,7 @@ This section is the short overview. Each major feature links directly to a more 
 | Session-aware recommendations | Uses the current and recent user-selected tracks as musical context |
 | Multiple sources | Combines Local Playlist Affinity, ListenBrainz and Last.fm recommendation signals |
 | Local-library matching | Only selects tracks that actually exist in your GMMP library |
-| Recommendation pool | Prepares several future candidates in the background for faster refills |
+| Recommendation pool | Prepares future candidates asynchronously; coalesces overlapping refill requests to reduce waits and duplicate additions |
 | Staged artist rescue | Expands to lower-confidence artist evidence only when direct local coverage is too small |
 | Artist fallback | Can use another local track from a strongly related artist when the exact recording is unavailable |
 | Drift control | Keeps user-selected session context stronger than GoneSmart's own previous picks |
@@ -212,7 +212,7 @@ See [docs/QUEUE_FLIP_TESTING.md](docs/QUEUE_FLIP_TESTING.md) for detailed behavi
 
 #### Track Auto-DJ
 
-**Track Auto-DJ** appears in the context menu for individual songs. Selecting it starts playback from that song and creates a fresh Smart Auto-DJ session around it.
+**Track Auto-DJ** appears in the context menu for individual songs. On the tested GMMP setup, the verified selected song starts promptly and the fresh Smart Auto-DJ queue is filled as recommendations become available. A cold search can still take time; playback and queue transitions remain GMMP-owned.
 
 GMMP's configured Auto-DJ queue settings continue to determine how much music is kept around the current track, while GoneSmart supplies the smart local recommendations.
 
@@ -235,7 +235,7 @@ The GoneSmart companion app separates the main areas into **Home**, **Smart DJ**
 | Home | Module, GMMP, compatibility and update status plus a quick overview |
 | Smart DJ | Recommendation, matching and fallback settings |
 | UI | Playlist, Smart-Playlist and playback extensions |
-| Logs | Compact high-level GoneSmart activity and failures |
+| Logs | Compact high-level activity and failures, recent Logcat ZIP export and opt-in bounded diagnostic recording |
 | Help | Built-in explanations for common features and settings |
 
 Most normal setting changes apply live. A GMMP restart is mainly useful after module updates or while troubleshooting.
@@ -320,21 +320,14 @@ More detail: [docs/FAQ.md](docs/FAQ.md).
 
 ## Roadmap
 
-### 0.5.0 release candidate
+### 0.5.0
 
-The `0.5.0-rc.1` candidate combines the three completed workstreams in one testable build:
+A major stability and usability update: faster asynchronous Auto-DJ, more reliable queue transitions, refined recommendations, native-style folder navigation and playlist actions, Bluetooth Audio Profiles and built-in diagnostic exports. See [release notes](RELEASE_NOTES.md) for the highlights.
 
-- **Smarter recommendation blend** — Local Playlist Affinity + ListenBrainz + Last.fm, Smart/Custom provider controls, controlled variety, staged rescue and caching.
-- **Bluetooth Audio Profiles** — per-output GMMP Equalizer/Effects overrides with Standard inheritance and adaptive 2–10-band Equalizer layouts.
-- **GMMP 4.2.1 compatibility** — accepted Playlist Link and Track Auto-DJ reliability work, with dynamic/fail-closed native binding where GMMP internals can move.
+### Outlook
 
-The candidate is promoted to stable `0.5.0` only after prerelease testing.
-
-### 0.6.0 outlook
-
-- Evaluate **SoundCloud** as an additional provider if a safe distributed-client authentication design is available.
-- Evaluate **Smart Playlists** as an optional, deliberately weaker local affinity signal.
-- Continue reducing version-specific GMMP fast paths where semantic runtime proof can replace them safely.
+- **GMMP Wrapped (working title)** — explore a Spotify Wrapped-inspired annual listening recap based on available listening data.
+- Evaluate additional recommendation sources and continue improving semantic GMMP compatibility.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the current roadmap.
 

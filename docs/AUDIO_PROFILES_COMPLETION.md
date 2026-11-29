@@ -180,3 +180,7 @@ Normal release diagnostics remain event-driven and bounded. Detailed support Log
 ### Combined release gate
 
 Feature-level device acceptance is complete. Promotion of this integrated candidate still requires the repository-wide exact-head release gate: generated forum copy current, normal Build green on the exact RC head, temporary integration helpers removed, merged `main` green, then prerelease publication and maintainer testing before stable `0.5.0`.
+
+## 2026-11-29 stable release preparation
+
+The integrated stable 0.5.0 preparation includes the accepted same-name device identity and saved-profile deletion follow-ups; the earlier 0.5.0 RC gates are historical. No new audio writer or EQ-layout contract. See [RELEASE_050_STABLE_AUDIT.md](RELEASE_050_STABLE_AUDIT.md) for the current combined audit and remaining release gates.

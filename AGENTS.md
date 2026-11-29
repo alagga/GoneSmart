@@ -2,7 +2,7 @@
 
 **Purpose:** Canonical entry point for assistants and contributors. Read this file before changing code, then inspect the relevant source, current branch head, compatibility docs and exact-head CI.
 
-**Last consolidated:** 2026-10-17. **Release line:** 0.5.0 (release candidate `0.5.0-rc.1`). **Accepted GMMP target:** 4.2.1. **0.5.0 integration status:** Bluetooth Audio Profiles, Auto-DJ Providers and the GMMP 4.2.1 compatibility work are combined; release still requires exact-head RC CI, merged-main CI and prerelease publication.
+**Last consolidated:** 2026-11-29. **Release line:** 0.5.0 (stable release preparation). **Accepted GMMP target:** 4.2.1. **Integration status:** the maintainer accepts the combined async Auto-DJ, Bluetooth Audio Profiles and native folder UI behavior for stable release preparation. Exact-head feature CI, reviewed integration to main, exact merged-main CI and signed publication remain separate gates. See `docs/RELEASE_050_STABLE_AUDIT.md` for current evidence and limitations.
 
 **2026-10-18 Bluetooth Audio Profiles RC follow-up:** The maintainer device-accepted address-backed identification of two same-name Esinkin receivers and explicit deletion of saved/legacy duplicate Bluetooth profiles on `fix/audio-profiles-device-identity`. The implementation head `6aa7a92` passed Build #1426. Treat these fixes as working and preserve their semantics; the fix branch has not yet been merged or released. See `docs/AUDIO_PROFILES_COMPLETION.md` for evidence and acceptance details.
 

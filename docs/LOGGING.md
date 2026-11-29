@@ -39,7 +39,7 @@ Don't add repeated menu inflation, individual track IDs, full playlist
 paths or internal reflective class names to the user-facing log.
 Use `GoneSmart`, `GoneSmartCompat`, `GoneSmartPlaylist`, `GoneSmartSmartFolders`,
 `GoneSmartPlaylistBridge`, `GoneSmartFlip`, `GoneSmartTrackMix`,
-`GoneSmartAudioProfiles` or `GoneSmartAudioApply` in Android Logcat for those details.
+`GoneSmartAudioProfiles`, `GoneSmartAudioApply` or `GoneSmartDiagnostics` in Android Logcat for those details.
 `GoneSmartAudioProbe` is development-only and is not a normal support filter.
 
 **Summary counters:** the Logs header counts **Smart DJ**, **Playlists**, **Flip**, **Track Auto-DJ**, **UI**, and **System** separately. Only legacy/unknown categories remain under **Other**. Stored category name `[Track Mix]` remains stable for backwards compatibility; the companion renders it as **Track Auto-DJ**.
@@ -136,3 +136,7 @@ entry or retained event-format migration is needed. Device verification of
 the asynchronous callback/toast ordering is still required.
 
 **2026-11-17 native Playlist page regression:** An accepted GMMP 4.2.1 log demonstrated that the old `jd(mode=4)` callback constructor was no longer available. The `j83` close guard now installs independently so one multi-add does not trigger multiple native Back transitions and lose Playlist toolbar state. Companion `[Playlists]` keeps one terminal result based on actual native Toast evidence, with the existing `GoneSmartPlaylist` Logcat tag. The folder UI no longer attempts to inspect unrelated `trackListRecyclerView` adapters. No Logs-tab count, Copy/Clear, Help/filter, persistence or new GMMP text change is required; device confirmation is still pending.
+
+## 0.5.0 stable release audit
+
+The existing 400-entry timeline, Copy/Clear, category separation and event-only reporting remain unchanged. The diagnostic service is explicitly started and stopped by the user, uses UID-filtered capture with bounded storage, and keeps root consent and trace files out of backup. Help now directs users to the actual Logs → Debug Capture UI rather than a removed filter hint. Deep compatibility inventories remain disabled. No listening-history collection was added. Device-specific log permissions/retention remain limitations. Exported ZIPs may include private song names and paths; review before sharing.

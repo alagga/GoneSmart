@@ -106,7 +106,7 @@ Yes. Playlist/Smart-Playlist folders, both multi-selection options, Playlist Lin
 
 ## How does Track Auto-DJ work, and can I turn it off?
 
-**Track Auto-DJ** appears after **Play next** in an individual song's three-dot menu. It starts that song, keeps it as the first entry of a fresh queue, enables Smart DJ if necessary and lets GMMP Auto-DJ fill the queue to its configured Initial Size. Turn this feature on or off independently under **GoneSmart → UI → Track Auto-DJ**. It is enabled by default for existing users.
+**Track Auto-DJ** appears after **Play next** in an individual song's three-dot menu. It starts the verified selected song, enables Smart DJ if necessary and lets GMMP Auto-DJ build a fresh queue using its configured Initial Size. On the tested async file-start path, recommendations are prepared in the background after playback starts; a cold search can temporarily leave only the seed or a partial queue. Turn this feature on or off independently under **GoneSmart → UI → Track Auto-DJ**. It is enabled by default for existing users.
 
 After a successful, verified mix, GoneSmart displays just **one short confirmation**. GMMP's intermediate Play/Auto-DJ Toasts and Snackbars—including delayed Auto-DJ-rules-changed status UI—are suppressed only during the bounded Track Auto-DJ startup window. A genuine error still produces one warning and detailed information in the Logs tab. If Auto-DJ starts refilling the old queue while a mix is being prepared, GoneSmart temporarily defers further old-session refills, then atomically removes the other native queue entries by their unique queue IDs. No repeated asynchronous queue-clearing commands are needed; the selected song and native playback pointer are verified before filling.
 
