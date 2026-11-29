@@ -42,6 +42,18 @@ class WrappedActivity : AppCompatActivity() {
     private var chosen: WrappedPeriod? = null
     private var summary: WrappedSummary? = null
     private var previewBitmap: Bitmap? = null
+    private var reloadAfterGmmp = false
+
+    override fun onResume() {
+        super.onResume()
+        if (reloadAfterGmmp) {
+            reloadAfterGmmp = false
+            // GMMP may have created the very first snapshot while this
+            // screen was away. Restore the real recap rather than leaving
+            // users on the empty-state action.
+            recreate()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -102,8 +114,12 @@ class WrappedActivity : AppCompatActivity() {
             gap(content, 20)
             content.addView(button("Open GoneMAD Music Player") {
                 val launch = packageManager.getLaunchIntentForPackage("gonemad.gmmp")
-                if (launch == null) Toast.makeText(this, "GMMP is not installed", Toast.LENGTH_LONG).show()
-                else startActivity(launch)
+                if (launch == null) {
+                    Toast.makeText(this, "GMMP is not installed", Toast.LENGTH_LONG).show()
+                } else {
+                    reloadAfterGmmp = true
+                    startActivity(launch)
+                }
             })
             return
         }
