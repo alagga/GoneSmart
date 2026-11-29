@@ -8353,10 +8353,11 @@ class GoneSmartModule : XposedModule() {
             matches
                 .filter { match ->
 
-                    match.finalScore >=
-                        MIN_POOL_RECOMMENDATION_SCORE &&
-                        match.matchScore >=
+                    RecommendationQualityPolicy.accepts(
+                        match,
+                        MIN_POOL_RECOMMENDATION_SCORE,
                         MIN_POOL_LOCAL_MATCH_SCORE
+                    )
                 }
                 .take(
                     targetPoolSize

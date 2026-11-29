@@ -19,7 +19,8 @@ data class LocalRecommendationMatch(
     val ratingMultiplier: Double = 1.0,
     val eraMultiplier: Double = 1.0,
     val recentAddedMultiplier: Double = 1.0,
-    val liveMultiplier: Double = 1.0
+    val liveMultiplier: Double = 1.0,
+    val verifiedLocalId: Boolean = false
 ) {
     val track: TrackInfo
         get() = libraryTrack.track
@@ -163,7 +164,8 @@ class LocalLibraryMatcher(
                     localTrackContributions = emptyMap()
                 )
                 directMatches.add(LocalRecommendationMatch(
-                    exactRecommendation, track, 1.0, 1.0, 1.0, 1.0, score
+                    exactRecommendation, track, 1.0, 1.0, 1.0, 1.0, score,
+                    verifiedLocalId = true
                 ))
             }
         }

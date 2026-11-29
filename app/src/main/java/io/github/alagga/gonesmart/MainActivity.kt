@@ -861,7 +861,11 @@ class MainActivity : AppCompatActivity() {
         val logCard = card().apply { setContentPadding(dp(18), dp(18), dp(18), dp(18)) }
         logTextView = textView("No runtime events yet.", 13f, COLOR_TEXT_SECONDARY).apply {
             typeface = Typeface.MONOSPACE
-            setTextIsSelectable(true)
+            // Copy is available above; a selectable, focusable TextView can
+            // repeatedly pull the outer ScrollView back during live updates.
+            setTextIsSelectable(false)
+            isFocusable = false
+            isFocusableInTouchMode = false
             setLineSpacing(0f, 1.14f)
         }
         val logScroll = object : ScrollView(this) {
@@ -1537,18 +1541,26 @@ class MainActivity : AppCompatActivity() {
         val access = GoneSmartDiagnosticCapture.hasLogAccess(this)
         val recording = GoneSmartDiagnosticCapture.recordingRequested(this)
         val root = GoneSmartDiagnosticCapture.rootCaptureApproved(this)
-        diagnosticStatusText?.text = when {
+        val statusLabel = when {
             !access -> "Logcat permission required • tap a capture button to choose Root, Shizuku or ADB"
             recording -> "Recording enabled (${if (root) "Root" else "READ_LOGS"}) • use notification to stop"
             root -> "Ready • root Logcat enabled • recent snapshots depend on Android retention"
             else -> "Ready • recent snapshots depend on Android retention"
         }
-        diagnosticRecordingButton?.text = if (recording) "Stop recording" else "Start recording"
+        diagnosticStatusText?.let { if (it.text.toString() != statusLabel) it.text = statusLabel }
+        diagnosticRecordingButton?.let {
+            val label = if (recording) "Stop recording" else "Start recording"
+            if (it.text.toString() != label) it.text = label
+        }
         diagnosticRootButton?.visibility =
             if (Build.VERSION.SDK_INT >= 33 && access) View.VISIBLE else View.GONE
-        diagnosticRootButton?.text =
-            if (root) "Disable root diagnostics" else "Use root for diagnostics"
-        diagnosticBufferChangeButton?.text = "Increase main buffer to 8 MiB"
+        diagnosticRootButton?.let {
+            val label = if (root) "Disable root diagnostics" else "Use root for diagnostics"
+            if (it.text.toString() != label) it.text = label
+        }
+        diagnosticBufferChangeButton?.let {
+            if (it.text.toString() != "Increase main buffer to 8 MiB") it.text = "Increase main buffer to 8 MiB"
+        }
         val savedOriginalBuffer = GoneSmartDiagnosticCapture.previousMainBufferBytes(this)
         diagnosticBufferRestoreButton?.visibility =
             if (savedOriginalBuffer != null) {
@@ -1573,14 +1585,16 @@ class MainActivity : AppCompatActivity() {
         val text = localizedFeatureLogs(GoneSmartEventStore.logText(this))
         val lines = text.lineSequence().filter { it.isNotBlank() }.toList()
         val summary = GoneSmartEventStore.summary(this)
-        logCountText.text =
+        val countLabel =
             "${summary.total} events • Smart DJ ${summary.smartDj} • Playlists ${summary.playlists} • Flip ${summary.flip} • ${companionTrackAutoDjLabel()} ${summary.trackMix} • UI ${summary.ui} • System ${summary.system}" +
                 if (summary.other > 0) " • Other ${summary.other}" else ""
-        logTextView.text = if (lines.isEmpty()) {
+        if (logCountText.text.toString() != countLabel) logCountText.text = countLabel
+        val newLogText = if (lines.isEmpty()) {
             "No events yet. Activity will appear here as you use GoneSmart."
         } else {
             lines.joinToString("\n")
         }
+        if (logTextView.text.toString() != newLogText) logTextView.text = newLogText
     }
 
     private fun requireDiagnosticAccess(): Boolean {
