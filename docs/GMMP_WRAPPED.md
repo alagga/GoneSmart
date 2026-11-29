@@ -25,9 +25,9 @@ Status: **experimental, not released**. Developed from the stable v0.5.0 `main` 
   sheet. Save writes that card to Pictures/GoneSmart Wrapped via MediaStore
   on Android 10+, or asks for a destination via the Storage Access Framework
   on Android 8–9. Direct Instagram-specific sharing is deliberately omitted.
-  Video export is **not implemented**: Spotify's experience uses animated,
-  navigable stories with individually shareable image cards, not one mandatory
-  MP4 covering the entire recap.
+  Video export is intentionally **out of scope**: a single MP4 is not
+  needed for this story experience, and the maintainer explicitly confirmed
+  that still images for saving/sharing are sufficient.
 - No fan ranking, claimed Spotify statistics, or Spotify account integration.
 
 ## Data and provenance
@@ -88,6 +88,22 @@ and file paths stay in the companion's private local app storage.
   Some versions may not expose a stable duration; the estimate can be low.
 - No exact day-by-day replay, listening trends, top music across a deleted
   library, or retroactive reconstruction of 2026 without older snapshots.
+
+## 2026-11-29 device fix: initial single-period recap
+
+In the user's 19:52 log, WrappedActivity opens successfully, no Java fatal
+exception is present, and prior private storage holds a 18,848-track snapshot.
+After hiding unavailable periods, the picker only had "All time" and was
+intentionally omitted from the view hierarchy. Its `onItemSelected`
+callback therefore never fired. The initial `chosen` and `summary` were null;
+the story preview was blank and the View Story button exited without opening.
+
+Fix: explicitly select the first available period after preview and summary
+views are initialized, regardless of whether the spinner exists. Spinner
+callbacks skip duplicate selection. Added JVM regression tests for single
+All-time selection and All-time priority. No new GMMP-facing strings or
+translation requirements; no new diagnostics/events needed. Device acceptance
+of the story preview, design variants, share/save still pending.
 
 ## Compatibility and safety audit (initial)
 
