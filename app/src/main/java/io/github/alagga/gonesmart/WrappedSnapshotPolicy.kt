@@ -46,6 +46,10 @@ internal data class WrappedSummary(
 )
 
 internal object WrappedSnapshotPolicy {
+    /** Recap must have a selected period before any spinner callback arrives. */
+    fun initialPeriod(available: List<WrappedPeriod>): WrappedPeriod? =
+        available.firstOrNull { it.key == "all" } ?: available.firstOrNull()
+
     fun monthKey(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         YearMonth.from(Instant.ofEpochMilli(epochMs).atZone(zone)).toString()
 
