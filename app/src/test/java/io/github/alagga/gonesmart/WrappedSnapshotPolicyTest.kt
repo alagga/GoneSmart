@@ -36,6 +36,16 @@ class WrappedSnapshotPolicyTest {
     }
 
     @Test
+    fun firstWeekObservationsUnlockApproximateCalendarMonth() {
+        val first = WrappedSnapshot(at("2026-11-03T09:00:00Z"), listOf(song("/a.mp3", 25)))
+        val second = WrappedSnapshot(at("2026-12-05T18:00:00Z"), listOf(song("/a.mp3", 32)))
+        val periods = WrappedSnapshotPolicy.periods(listOf(first, second), second, zone)
+        val month = periods.single { it.key == "month:2026-11" }
+        assertFalse(month.calendarExact)
+        assertEquals(7L, WrappedSnapshotPolicy.summarize(month).plays)
+    }
+
+    @Test
     fun missingMonthStartIsNotSilentlyCalledCalendarCoverage() {
         val first = WrappedSnapshot(at("2026-11-29T18:00:00Z"), listOf(song("/a.mp3", 25)))
         val second = WrappedSnapshot(at("2026-12-03T00:00:00Z"), listOf(song("/a.mp3", 32)))
