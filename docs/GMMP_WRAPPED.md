@@ -30,6 +30,12 @@ scrobbling or settings.
 A process-local timer captures at the start of the next month *if GMMP remains
 alive and its native read boundary is available*. On startup or a native Auto-DJ
 refill, the capture retries opportunistically for a previously unseen month.
+When the user opens an empty Wrapped screen, the companion also sends an
+explicit package-scoped broadcast to a dynamic GMMP receiver. If the live QR
+reader exists, it initiates an off-main-thread capture immediately, bypassing
+the long startup-failure cooldown. The UI briefly checks local storage for the
+result and refreshes automatically. If GMMP is not running, opening it from
+the empty-state button activates the normal lifecycle fallback.
 This timer does not keep the device or GMMP process awake. The stored timestamp
 is always the **actual capture time**: no fabricated month-end timestamps.
 
