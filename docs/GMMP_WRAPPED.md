@@ -11,13 +11,23 @@ Status: **experimental, not released**. Developed from the stable v0.5.0 `main` 
   recap becomes available. The hint disappears after opening Wrapped.
 - All-time recap uses GMMP's latest saved **cumulative** play counters and is
   available as soon as a verified snapshot exists.
-- Period picker has Last month, a calendar-month list, years, and real
-  snapshot-to-snapshot intervals. Missing dates are disabled/greyed out.
+- The period picker lists only actually available data: All time, completed
+  months and years where comparable snapshots exist, plus dated snapshot
+  intervals. No disabled or greyed-out placeholder periods.
 - Story cards (1080 × 1920 pixels) show plays, favorite songs/artists/albums/
-  genres, and **estimated** track minutes. They use original GoneSmart visual
-  branding: “GMMP Wrapped · by GoneSmart”.
-- Share exports exactly the rendered slide as a PNG to Android's share sheet,
-  with an optional direct Instagram Story intent (device acceptance pending).
+  genres, and **estimated** track minutes. They use GoneSmart visual branding:
+  “GMMP Wrapped · by GoneSmart”, with user-facing attribution
+  “Powered by GoneMAD Music Player.”
+- The user picks one of four looks before opening the story: Vibrant, Neon,
+  Sunset or Midnight. The same style is applied to the preview, full-screen
+  story and exported image; the choice persists locally.
+- Share exports the currently visible card as PNG via Android's standard share
+  sheet. Save writes that card to Pictures/GoneSmart Wrapped via MediaStore
+  on Android 10+, or asks for a destination via the Storage Access Framework
+  on Android 8–9. Direct Instagram-specific sharing is deliberately omitted.
+  Video export is **not implemented**: Spotify's experience uses animated,
+  navigable stories with individually shareable image cards, not one mandatory
+  MP4 covering the entire recap.
 - No fan ranking, claimed Spotify statistics, or Spotify account integration.
 
 ## Data and provenance
