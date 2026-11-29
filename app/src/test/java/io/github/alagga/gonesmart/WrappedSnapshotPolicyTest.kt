@@ -25,6 +25,26 @@ class WrappedSnapshotPolicyTest {
     }
 
     @Test
+    fun singleAllTimePeriodIsSelectedWithoutSpinnerEvents() {
+        val latest = WrappedSnapshot(at("2026-11-29T19:31:11Z"),
+            listOf(song("/a.mp3", 5)))
+        val available = WrappedSnapshotPolicy.periods(emptyList(), latest, zone)
+        val selected = WrappedSnapshotPolicy.initialPeriod(available)
+        assertEquals("all", selected?.key)
+        assertEquals(5L, WrappedSnapshotPolicy.summarize(selected!!).plays)
+    }
+
+    @Test
+    fun defaultPeriodPrefersAllTimeEvenWhenOrderChanges() {
+        val latest = WrappedSnapshot(at("2026-12-01T00:30:00Z"),
+            listOf(song("/a.mp3", 5)))
+        val earlier = WrappedSnapshot(at("2026-11-01T00:30:00Z"),
+            listOf(song("/a.mp3", 1)))
+        val periods = WrappedSnapshotPolicy.periods(listOf(earlier, latest), latest, zone)
+        assertEquals("all", WrappedSnapshotPolicy.initialPeriod(periods.reversed())?.key)
+    }
+
+    @Test
     fun onlyBoundaryPairsEnableAnExactMonth() {
         val first = WrappedSnapshot(at("2026-11-01T00:15:00Z"), listOf(song("/a.mp3", 25)))
         val second = WrappedSnapshot(at("2026-12-01T00:30:00Z"), listOf(song("/a.mp3", 32)))
