@@ -1,8 +1,12 @@
 package io.github.alagga.gonesmart
 
 import android.app.Dialog
-import android.content.ActivityNotFoundException
+import android.content.ContentValues
 import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -24,8 +28,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import java.io.File
 import java.time.YearMonth
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** Companion-only story UI. Never modifies GMMP's UI, queue, or library. */
 class WrappedActivity : AppCompatActivity() {
@@ -43,6 +47,13 @@ class WrappedActivity : AppCompatActivity() {
     private var summary: WrappedSummary? = null
     private var previewBitmap: Bitmap? = null
     private var reloadAfterGmmp = false
+    private val designPrefs by lazy {
+        getSharedPreferences("gonesmart_wrapped_design", MODE_PRIVATE)
+    }
+    private var selectedDesign = WrappedVisualStyle.VIBRANT
+    private val designSwatches = linkedMapOf<WrappedVisualStyle, TextView>()
+    private var legacyImageToSave: Bitmap? = null
+    private val legacySaveRequest = 7109
 
     override fun onResume() {
         super.onResume()
@@ -57,6 +68,12 @@ class WrappedActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        selectedDesign = runCatching {
+            WrappedVisualStyle.valueOf(
+                designPrefs.getString("design", WrappedVisualStyle.VIBRANT.name)
+                    ?: WrappedVisualStyle.VIBRANT.name
+            )
+        }.getOrDefault(WrappedVisualStyle.VIBRANT)
         supportActionBar?.hide()
         window.statusBarColor = bg
         window.navigationBarColor = bg
@@ -150,23 +167,21 @@ class WrappedActivity : AppCompatActivity() {
 
         val available = WrappedSnapshotPolicy.periods(monthly, latest)
         WrappedNoticeStore.markViewed(this)
-        val byKey = available.associateBy { it.key }
-        val now = YearMonth.now()
-        val possible = mutableListOf(Choice("All time", byKey["all"]))
-        val last = now.minusMonths(1)
-        possible += Choice("Last month · $last", byKey["month:$last"])
-        possible += Choice("This year · ${now.year}", byKey["year:${now.year}"])
-        for (i in 1..12) {
-            val month = now.minusMonths(i.toLong())
-            possible += Choice("Month · $month", byKey["month:$month"])
-        }
-        for (year in now.year - 1 downTo now.year - 3) {
-            possible += Choice("Year · $year", byKey["year:$year"])
-        }
-        available.filter { it.key.startsWith("span:") }
-            .asReversed()
-            .forEach { possible += Choice(it.label, it) }
-        choices = possible.distinctBy { it.title }
+        val allTime = available.firstOrNull { it.key == "all" }
+        val months = available.filter { it.key.startsWith("month:") }
+            .sortedByDescending { it.key }
+        val years = available.filter { it.key.startsWith("year:") }
+            .sortedByDescending { it.key }
+        val intervals = available.filter { it.key.startsWith("span:") }
+            .sortedByDescending { it.end.capturedAt }
+        // Only present periods that can actually be played back.
+        // Do not fill the dropdown with unavailable greyed-out years/months.
+        choices = buildList {
+            allTime?.let { add(Choice("All time", it)) }
+            months.forEach { add(Choice(WrappedStoryRenderer.displayPeriod(it), it)) }
+            years.forEach { add(Choice(WrappedStoryRenderer.displayPeriod(it), it)) }
+            intervals.forEach { add(Choice(it.label, it)) }
+        }.distinctBy { it.period?.key }
 
         content.addView(text("LISTENING PERIOD", 13f, true, accent))
         gap(content, 8)
@@ -177,7 +192,6 @@ class WrappedActivity : AppCompatActivity() {
         val adapter = object : ArrayAdapter<Choice>(
             this, android.R.layout.simple_spinner_dropdown_item, choices
         ) {
-            override fun isEnabled(position: Int): Boolean = choices[position].period != null
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = super.getView(position, convertView, parent)
                 (view as? TextView)?.setTextColor(Color.WHITE)
@@ -187,22 +201,26 @@ class WrappedActivity : AppCompatActivity() {
                 position: Int, convertView: View?, parent: ViewGroup
             ): View {
                 val view = super.getDropDownView(position, convertView, parent)
-                (view as? TextView)?.setTextColor(
-                    if (isEnabled(position)) Color.WHITE else 0xFF85818E.toInt()
-                )
+                (view as? TextView)?.setTextColor(Color.WHITE)
                 view.setBackgroundColor(0xFF282530.toInt())
                 return view
             }
         }
         picker.adapter = adapter
-        content.addView(picker, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(58)
-        ))
+        if (choices.size > 1) {
+            content.addView(picker, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(58)
+            ))
+        } else {
+            content.addView(text("All time", 18f, true).apply {
+                setPadding(dp(12), dp(14), dp(12), dp(14))
+                background = rounded(surface, 18f)
+            })
+        }
+        gap(content, 22)
+        content.addView(text("CHOOSE YOUR DESIGN", 13f, true, accent))
         gap(content, 10)
-        content.addView(text(
-            "More months and years become available over time.",
-            12f, false, 0xFFAAA5B6.toInt()
-        ))
+        addDesignPicker(content)
         gap(content, 22)
 
         storyPreview = ImageView(this).apply {
@@ -236,7 +254,7 @@ class WrappedActivity : AppCompatActivity() {
     private fun showSummary(period: WrappedPeriod, stats: WrappedSummary) {
         summaryPanel.removeAllViews()
         val previous = previewBitmap
-        previewBitmap = WrappedStoryRenderer.render(period, stats, 0)
+        previewBitmap = WrappedStoryRenderer.render(period, stats, 0, selectedDesign)
         storyPreview.setImageBitmap(previewBitmap)
         // Do not recycle bitmaps still referenced by the widget.
         previous?.let { /* eligible for GC after setImageBitmap */ }
@@ -300,7 +318,7 @@ class WrappedActivity : AppCompatActivity() {
         canvas.addView(picture, FrameLayout.LayoutParams(-1, -1))
 
         fun redraw() {
-            val bitmap = WrappedStoryRenderer.render(period, stats, page)
+            val bitmap = WrappedStoryRenderer.render(period, stats, page, selectedDesign)
             current = bitmap
             picture.setImageBitmap(bitmap)
             picture.alpha = 0.3f
@@ -331,8 +349,8 @@ class WrappedActivity : AppCompatActivity() {
             leftMargin = dp(8)
         }
         controls.addView(share, shareLayout)
-        val instagram = button("IG Story") { shareCard(current, instagramStory = true) }
-        controls.addView(instagram, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+        val save = button("Save") { saveCard(current, period, page) }
+        controls.addView(save, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
             leftMargin = dp(8)
         })
         canvas.addView(controls, FrameLayout.LayoutParams(
@@ -344,48 +362,161 @@ class WrappedActivity : AppCompatActivity() {
         redraw()
     }
 
-    private fun shareCard(bitmap: Bitmap?, instagramStory: Boolean = false) {
+    private fun shareCard(bitmap: Bitmap?) {
         if (bitmap == null) return
-        runCatching {
-            val folder = File(cacheDir, "wrapped").apply { mkdirs() }
-            val file = File(folder, "gmmp-wrapped-story.png")
-            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            val uri = FileProvider.getUriForFile(
-                this, "${BuildConfig.APPLICATION_ID}.diagnostic-files", file
-            )
-            if (instagramStory) {
-                // Instagram's supported Sharing to Stories intent accepts a
-                // content URI for the full-resolution background image.
-                grantUriPermission(
-                    "com.instagram.android", uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+        Thread({
+            runCatching {
+                val folder = File(cacheDir, "wrapped").apply { mkdirs() }
+                val file = File(folder, "gmmp-wrapped-${System.currentTimeMillis()}.png")
+                file.outputStream().use {
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+                val uri = FileProvider.getUriForFile(
+                    this, "${BuildConfig.APPLICATION_ID}.diagnostic-files", file
                 )
-                val story = Intent("com.instagram.share.ADD_TO_STORY").apply {
-                    setDataAndType(uri, "image/png")
-                    setPackage("com.instagram.android")
-                    clipData = android.content.ClipData.newUri(
-                        contentResolver, "GMMP Wrapped", uri
-                    )
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/png"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = android.content.ClipData.newUri(
+                            contentResolver, "GMMP Wrapped", uri
+                        )
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(intent, "Share your GMMP Wrapped"))
                 }
-                startActivity(story)
-            } else {
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "image/png"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = android.content.ClipData.newUri(
-                        contentResolver, "GMMP Wrapped", uri
-                    )
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }.onFailure {
+                runOnUiThread {
+                    Toast.makeText(this, "Unable to share the image", Toast.LENGTH_LONG).show()
                 }
-                startActivity(Intent.createChooser(intent, "Share your GMMP Wrapped"))
             }
-        }.onFailure {
-            Toast.makeText(
-                this,
-                if (instagramStory) "Instagram Stories unavailable. Try Share instead."
-                else "Unable to share the image",
-                Toast.LENGTH_LONG
-            ).show()
+        }, "GoneSmart-Wrapped-Share").start()
+    }
+
+    private fun saveCard(bitmap: Bitmap?, period: WrappedPeriod, page: Int) {
+        if (bitmap == null) return
+        val filename = "GMMP_Wrapped_${period.key.replace(Regex("[^a-zA-Z0-9_-]"), "_")}" +
+            "_${page + 1}_${System.currentTimeMillis()}.png"
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            legacyImageToSave = bitmap
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/png"
+                putExtra(Intent.EXTRA_TITLE, filename)
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, legacySaveRequest)
+            return
+        }
+
+        // Android 10+: no storage permission or file-system path required.
+        // The image is visible to Gallery and under Pictures/GoneSmart Wrapped.
+        Thread({
+            var uri: Uri? = null
+            val result = runCatching {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+                    put(
+                        MediaStore.MediaColumns.RELATIVE_PATH,
+                        "${Environment.DIRECTORY_PICTURES}/GoneSmart Wrapped"
+                    )
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val collection = MediaStore.Images.Media.getContentUri(
+                    MediaStore.VOLUME_EXTERNAL_PRIMARY
+                )
+                uri = contentResolver.insert(collection, values)
+                    ?: error("Cannot create photo in Pictures")
+                contentResolver.openOutputStream(uri!!)?.use {
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                } ?: error("Cannot open destination photo")
+                contentResolver.update(
+                    uri!!,
+                    ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
+                    null, null
+                )
+                true
+            }.onFailure {
+                uri?.let { failedUri ->
+                    runCatching { contentResolver.delete(failedUri, null, null) }
+                }
+            }.getOrDefault(false)
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(this,
+                        if (result) "Saved to Pictures / GoneSmart Wrapped"
+                        else "Couldn't save the image",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }, "GoneSmart-Wrapped-Save").start()
+    }
+
+    @Deprecated("Legacy Android document save callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != legacySaveRequest) return
+        val image = legacyImageToSave
+        legacyImageToSave = null
+        val target = data?.data
+        if (resultCode != RESULT_OK || target == null || image == null) return
+        Thread({
+            val saved = runCatching {
+                contentResolver.openOutputStream(target)?.use {
+                    check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+                } ?: error("Cannot open document")
+                true
+            }.getOrDefault(false)
+            runOnUiThread {
+                Toast.makeText(this,
+                    if (saved) "Image saved" else "Couldn't save the image",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }, "GoneSmart-Wrapped-LegacySave").start()
+    }
+
+    private fun addDesignPicker(content: LinearLayout) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        WrappedVisualStyle.values().forEachIndexed { index, design ->
+            val swatch = text(design.label, 12f, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(3), dp(16), dp(3), dp(16))
+                setOnClickListener {
+                    if (selectedDesign == design) return@setOnClickListener
+                    selectedDesign = design
+                    designPrefs.edit().putString("design", design.name).apply()
+                    refreshDesignPicker()
+                    val period = chosen
+                    val stats = summary
+                    if (period != null && stats != null) showSummary(period, stats)
+                }
+            }
+            designSwatches[design] = swatch
+            row.addView(swatch, LinearLayout.LayoutParams(0, dp(62), 1f).apply {
+                if (index != 0) leftMargin = dp(6)
+            })
+        }
+        refreshDesignPicker()
+        content.addView(row)
+    }
+
+    private fun refreshDesignPicker() {
+        designSwatches.forEach { (design, view) ->
+            view.background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(design.first, design.second)
+            ).apply {
+                cornerRadius = dp(15f).toFloat()
+                setStroke(if (design == selectedDesign) dp(3) else dp(1),
+                    if (design == selectedDesign) Color.WHITE else 0x55FFFFFF)
+            }
         }
     }
 
