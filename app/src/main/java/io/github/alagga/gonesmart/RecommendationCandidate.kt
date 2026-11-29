@@ -21,5 +21,6 @@ data class RecommendationCandidate(
     val title: String,
     val mbids: Set<String>,
     val contributions: List<RecommendationContribution>,
-    val totalScore: Double
+    val totalScore: Double,
+    val localTrackContributions: Map<Long, List<RecommendationContribution>> = emptyMap()
 )

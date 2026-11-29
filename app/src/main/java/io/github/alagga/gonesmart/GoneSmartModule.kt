@@ -7620,7 +7620,8 @@ class GoneSmartModule : XposedModule() {
                             providerSimilarity = signal.score,
                             seedWeight = seedWeight(signal.seed),
                             identityConfidence = 1.0,
-                            providerWeight = providerPolicy.weight(RecommendationProvider.LOCAL_PLAYLIST)
+                            providerWeight = providerPolicy.weight(RecommendationProvider.LOCAL_PLAYLIST),
+                            localTrackId = signal.libraryTrack.track.id
                         )
                     }
                 }
@@ -7650,7 +7651,8 @@ class GoneSmartModule : XposedModule() {
                         providerSimilarity = signal.score,
                         seedWeight = seedWeight(signal.seed),
                         identityConfidence = 1.0,
-                        providerWeight = providerPolicy.weight(RecommendationProvider.LOCAL_LIBRARY)
+                        providerWeight = providerPolicy.weight(RecommendationProvider.LOCAL_LIBRARY),
+                        localTrackId = signal.libraryTrack.track.id
                     )
                 }
             } else {

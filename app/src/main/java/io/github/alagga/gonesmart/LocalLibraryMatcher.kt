@@ -144,11 +144,46 @@ class LocalLibraryMatcher(
         val index =
             indexLookup.index
 
-        val preparedRecommendations =
-            recommendations
-                .take(
-                    MAX_EXTERNAL_CANDIDATES
+        val selectedRecommendations = recommendations.take(MAX_EXTERNAL_CANDIDATES)
+        val directMatches = mutableListOf<LocalRecommendationMatch>()
+        // Preserve exact file membership rather than transferring it to
+        // another recording with a similar artist or title.
+        for (recommendation in selectedRecommendations) {
+            for ((id, contributions) in recommendation.localTrackContributions) {
+                if (id in excludedTrackIds) continue
+                val track = index.byId[id] ?: continue
+                val score = contributions.sumOf { it.weightedScore } *
+                    RecommendationScoring.corroborationMultiplier(contributions.map { it.provider }.distinct().size)
+                val exactRecommendation = recommendation.copy(
+                    artist = track.track.artist ?: recommendation.artist,
+                    title = track.track.title ?: recommendation.title,
+                    contributions = contributions,
+                    totalScore = score,
+                    localTrackContributions = emptyMap()
                 )
+                directMatches.add(LocalRecommendationMatch(
+                    exactRecommendation, track, 1.0, 1.0, 1.0, 1.0, score
+                ))
+            }
+        }
+
+        val preparedRecommendations =
+            selectedRecommendations
+                .mapNotNull { recommendation ->
+                    if (recommendation.localTrackContributions.isEmpty()) recommendation
+                    else {
+                        val external = recommendation.contributions.filter {
+                            it.provider != RecommendationProvider.LOCAL_PLAYLIST &&
+                                it.provider != RecommendationProvider.LOCAL_LIBRARY
+                        }
+                        if (external.isEmpty()) null else recommendation.copy(
+                            contributions = external,
+                            totalScore = external.sumOf { it.weightedScore } *
+                                RecommendationScoring.corroborationMultiplier(external.map { it.provider }.distinct().size),
+                            localTrackContributions = emptyMap()
+                        )
+                    }
+                }
                 .mapNotNull { recommendation ->
 
                     val metadata =
@@ -189,7 +224,7 @@ class LocalLibraryMatcher(
             System.nanoTime()
 
         val collectedMatches =
-            mutableListOf<LocalRecommendationMatch>()
+            directMatches.toMutableList()
 
         var exactRecommendationCount =
             0
@@ -284,6 +319,7 @@ class LocalLibraryMatcher(
                 .sortedByDescending {
                     it.finalScore
                 }
+                .distinctBy { it.track.id }
                 .take(
                     MAX_RAW_RESULTS
                 )
@@ -300,7 +336,7 @@ class LocalLibraryMatcher(
             "LOCAL MATCH END | " +
                     "exactRecommendations=$exactRecommendationCount | " +
                     "fuzzyRecommendations=$fuzzyRecommendationsUsed | " +
-                    "rawMatches=${result.size} | " +
+                    "rawMatches=${result.size} | knownLocalIds=${directMatches.size} | " +
                     "normalizedLocalCache=" +
                     normalizedTrackCache.size +
                     " | durationMs=$elapsedMs"
@@ -635,6 +671,7 @@ class LocalLibraryMatcher(
         return LibraryIndex(
             fingerprint = fingerprint,
             trackCount = indexedTracks,
+            byId = library.associateBy { it.track.id },
             exactTitleIndex = exactTitleIndex,
             firstCharacterIndex = firstCharacterIndex
         )
@@ -1835,6 +1872,7 @@ class LocalLibraryMatcher(
     private data class LibraryIndex(
         val fingerprint: LibraryFingerprint,
         val trackCount: Int,
+        val byId: Map<Long, GmmpLibraryTrack>,
 
         val exactTitleIndex:
         Map<
