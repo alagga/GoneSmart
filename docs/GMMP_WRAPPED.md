@@ -55,13 +55,14 @@ and file paths stay in the companion's private local app storage.
 - **Actual interval:** subtract matching, unambiguous track-path counters from
   the two exact snapshot timestamps. Label dates rather than pretending these
   are calendar boundaries.
-- **Calendar month:** available when snapshots were captured in the first
-  seven days of the month and its successor. Those not within the first
-  hour are explicitly marked as approximate in the recap. A first
-  snapshot on November 29 still does **not** represent all of November.
-- **Calendar year:** similarly requires first-week snapshots of January 1
-  in both adjacent years; any significant offset is marked approximate.
-  A rounded period does not prove that nothing was played in the gaps.
+- **Calendar month:** displayed as soon as snapshots exist in the named
+  month and its successor. Boundaries captured in the first week are
+  treated as approximate; a later first-month baseline is clearly labeled
+  **partial**. Actual capture dates are disclosed on the recap. A November
+  baseline first captured on November 29 does not represent early November.
+- **Calendar year:** similarly requires a January baseline for each of two
+  adjacent years. A late January boundary is labeled **partial**. A rounded
+  period does not prove that nothing was played in the gaps.
 - **New, removed, renamed, ambiguous or reset tracks:** can't reliably be
   reconstructed from counters alone; unknown or reset tracks are excluded
   from interval deltas. All-time still reflects currently indexed library
