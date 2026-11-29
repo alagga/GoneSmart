@@ -8,10 +8,20 @@ Includes the accepted Bluetooth Audio Profiles and recommendation-provider work 
 
 ## In development: GMMP Wrapped · by GoneSmart
 
-A visual, shareable listening recap from local GMMP play counts. The experimental feature branch uses lightweight monthly snapshots rather than continuous scrobbling, provides an immediate All-time view, and enables monthly/yearly periods only when genuine boundary snapshots exist. Includes story-sized cards and Instagram Story sharing. No fan rankings, and no reconstruction of past years without older data. See [feature design and limitations](GMMP_WRAPPED.md). **Not yet shipped**; CI and device acceptance are required.
+The **QoL (Quality of Life)** tab brings a shareable listening recap to the
+companion app. The experimental feature branch uses lightweight monthly
+snapshots rather than continuous scrobbling, provides an immediate All-time
+view and enables monthly/yearly periods when comparable data is available.
+Share or save the story-sized image cards, with four selectable visual
+designs. Unread month/year recaps are highlighted on the QoL tab. No
+fan rankings, MP4 export or retroactive reconstruction of earlier years
+without data. See [feature design and limitations](GMMP_WRAPPED.md).
+**Not yet shipped**; CI and device acceptance are required.
 
 ## Further ideas
 
+- Explore a **QoL ID3 tag checker and tagger** to find missing/inconsistent
+  metadata and offer user-reviewed tag corrections. Not implemented.
 - Evaluate SoundCloud as an additional recommendation provider if safe distributed-client authentication is feasible.
 - Explore Local Folder Affinity: use the local music folder structure as an additional recommendation signal for Smart Auto-DJ.
 - Explore Smart Playlist Affinity: optionally include Smart Playlists as a weaker local recommendation signal.
