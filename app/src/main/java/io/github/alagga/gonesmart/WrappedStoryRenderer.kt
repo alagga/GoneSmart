@@ -14,11 +14,36 @@ import java.time.YearMonth
 import java.util.Locale
 
 /** One choice changes the on-screen story, its preview, shared and saved PNG. */
-internal enum class WrappedVisualStyle(val label: String, val first: Int, val second: Int) {
+internal enum class WrappedVisualStyle(
+    val label: String,
+    val first: Int,
+    val second: Int,
+    val category: Category = Category.STANDARD,
+    val tagline: String? = null
+) {
     VIBRANT("Vibrant", 0xFF391BA1.toInt(), 0xFFE843A9.toInt()),
     NEON("Neon", 0xFF081D33.toInt(), 0xFF007E8C.toInt()),
     SUNSET("Sunset", 0xFF963C54.toInt(), 0xFFFFA45F.toInt()),
-    MIDNIGHT("Midnight", 0xFF0C1029.toInt(), 0xFF393F86.toInt());
+    MIDNIGHT("Midnight", 0xFF0C1029.toInt(), 0xFF393F86.toInt()),
+    NOT_SPOTIFY(
+        "Not Spotify", 0xFF101610.toInt(), 0xFF167A3C.toInt(),
+        Category.PARODY, "No subscription needed"
+    ),
+    NOT_DEEZER(
+        "Not Deezer", 0xFF170F34.toInt(), 0xFF512886.toInt(),
+        Category.PARODY, "No streaming, still winning"
+    ),
+    NOT_APPLE_MUSIC(
+        "Not Apple Music", 0xFF35223F.toInt(), 0xFFC24E77.toInt(),
+        Category.PARODY, "Owned not rented"
+    );
+
+    enum class Category { STANDARD, PARODY }
+
+    companion object {
+        fun inCategory(category: Category): List<WrappedVisualStyle> =
+            entries.filter { it.category == category }
+    }
 }
 
 /** One renderer for both the full-screen story and the shared 1080x1920 PNG. */
@@ -106,6 +131,71 @@ internal object WrappedStoryRenderer {
                     canvas.drawRoundRect(0f, y, 1080f, y + 29f, 15f, 15f, decoration)
                 }
             }
+            WrappedVisualStyle.NOT_SPOTIFY -> {
+                // Bold black/green geometric shapes: original parody art,
+                // not a copied streaming-service layout or logo.
+                val rings = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFF76FF93.toInt()
+                    alpha = 125
+                    this.style = Paint.Style.STROKE
+                    strokeWidth = 30f
+                }
+                for (i in 0..4) {
+                    canvas.drawCircle(880f, 610f, 200f + 83f * i, rings)
+                }
+                val slabs = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFAAFF82.toInt()
+                    alpha = 55
+                }
+                canvas.save()
+                canvas.rotate(-17f, 510f, 1500f)
+                for (i in 0..4) {
+                    canvas.drawRoundRect(
+                        -100f, 1400f + 95f * i, 1200f, 1440f + 95f * i,
+                        24f, 24f, slabs
+                    )
+                }
+                canvas.restore()
+            }
+            WrappedVisualStyle.NOT_DEEZER -> {
+                // Original colorful sound-bar composition.
+                val bars = intArrayOf(
+                    0xFFFFB053.toInt(), 0xFFE968D9.toInt(),
+                    0xFF8E8AFF.toInt(), 0xFF45BFEF.toInt()
+                )
+                for (i in 0 until 24) {
+                    val x = 64f + 41f * i
+                    val height = 130f + ((i * 71 + i * i * 13) % 330).toFloat()
+                    val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = bars[i % bars.size]
+                        alpha = 170
+                    }
+                    canvas.drawRoundRect(
+                        x, 1490f - height, x + 24f, 1490f, 12f, 12f, barPaint
+                    )
+                }
+                decoration.alpha = 27
+                canvas.drawCircle(890f, 430f, 400f, decoration)
+            }
+            WrappedVisualStyle.NOT_APPLE_MUSIC -> {
+                // Airy, soft translucent ribbons with no logos or copied UI.
+                val band = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFFFD8E8.toInt()
+                    alpha = 65
+                    this.style = Paint.Style.STROKE
+                    strokeWidth = 60f
+                    strokeCap = Paint.Cap.ROUND
+                }
+                for (i in 0..5) {
+                    val left = -280f + 63f * i
+                    canvas.drawArc(
+                        left, 970f + i * 75f, 1260f + i * 38f,
+                        1880f + i * 36f, 205f, 130f, false, band
+                    )
+                }
+                decoration.alpha = 45
+                canvas.drawCircle(930f, 420f, 330f, decoration)
+            }
             WrappedVisualStyle.MIDNIGHT -> {
                 decoration.alpha = 35
                 for (i in 0 until 35) {
@@ -186,7 +276,11 @@ internal object WrappedStoryRenderer {
                 line("YOUR MUSIC.", 80f, 760f, 100f, true)
                 line("YOUR STORY.", 80f, 885f, 100f, true)
                 line("A look back at what you played.", 80f, 1050f, 41f)
-                line("Powered by GoneMAD Music Player.", 80f, 1130f, 32f)
+                line(
+                    style.tagline ?: "Powered by GoneMAD Music Player.",
+                    80f, 1130f, if (style.tagline != null) 46f else 32f,
+                    bold = style.tagline != null
+                )
             }
             1 -> {
                 line("TOTAL PLAYS", 80f, 700f, 68f, true)
@@ -223,6 +317,9 @@ internal object WrappedStoryRenderer {
                 line("${summary.plays} plays", 80f, 880f, 70f, true)
                 multiline(summary.songs.firstOrNull()?.title ?: "Your music", 1020f, 68f)
                 line("Share your GMMP Wrapped story!", 80f, 1300f, 40f)
+                style.tagline?.let {
+                    line(it, 80f, 1405f, 44f, bold = true)
+                }
             }
         }
 
