@@ -14,8 +14,16 @@ internal object WrappedCaptureRequest {
     private const val GMMP = "gonemad.gmmp"
     private const val ACTION =
         "io.github.alagga.gonesmart.action.REQUEST_WRAPPED_SNAPSHOT"
+    private var lastRequestedElapsed = 0L
 
+    @Synchronized
     fun send(context: Context) {
+        // The initial device log showed quick repeated empty-state requests.
+        // One request is enough for the native collector; avoid duplicate
+        // broadcasts if the user taps "Check again" rapidly.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastRequestedElapsed != 0L && now - lastRequestedElapsed < 15_000L) return
+        lastRequestedElapsed = now
         runCatching {
             context.applicationContext.sendBroadcast(
                 Intent(ACTION).setPackage(GMMP)
