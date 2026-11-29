@@ -5,12 +5,21 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.Shader
 import android.graphics.Typeface
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.YearMonth
+import java.util.Locale
+
+/** One choice changes the on-screen story, its preview, shared and saved PNG. */
+internal enum class WrappedVisualStyle(val label: String, val first: Int, val second: Int) {
+    VIBRANT("Vibrant", 0xFF391BA1.toInt(), 0xFFE843A9.toInt()),
+    NEON("Neon", 0xFF081D33.toInt(), 0xFF007E8C.toInt()),
+    SUNSET("Sunset", 0xFF963C54.toInt(), 0xFFFFA45F.toInt()),
+    MIDNIGHT("Midnight", 0xFF0C1029.toInt(), 0xFF393F86.toInt());
+}
 
 /** One renderer for both the full-screen story and the shared 1080x1920 PNG. */
 internal object WrappedStoryRenderer {
@@ -29,12 +38,21 @@ internal object WrappedStoryRenderer {
 
     const val PAGE_COUNT = 8
 
-    fun render(period: WrappedPeriod, summary: WrappedSummary, page: Int): Bitmap {
+    fun render(
+        period: WrappedPeriod,
+        summary: WrappedSummary,
+        page: Int,
+        style: WrappedVisualStyle = WrappedVisualStyle.VIBRANT
+    ): Bitmap {
         val index = page.coerceIn(0, PAGE_COUNT - 1)
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val bg = Paint(Paint.ANTI_ALIAS_FLAG)
-        val palette = palettes[index]
+        val palette = if (style == WrappedVisualStyle.VIBRANT) {
+            palettes[index]
+        } else {
+            intArrayOf(style.first, style.second)
+        }
         bg.shader = LinearGradient(
             0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(),
             palette[0], palette[1], Shader.TileMode.CLAMP
@@ -44,17 +62,68 @@ internal object WrappedStoryRenderer {
             color = Color.WHITE
             alpha = 22
         }
-        canvas.drawCircle(960f, 450f, 420f, decoration)
-        canvas.drawCircle(80f, 1610f, 350f, decoration)
-        canvas.save()
-        canvas.rotate(-22f, 540f, 960f)
-        for (i in 0..6) {
-            canvas.drawRoundRect(
-                70f, 1180f + i * 64f, 1010f, 1199f + i * 64f,
-                12f, 12f, decoration
-            )
+        when (style) {
+            WrappedVisualStyle.VIBRANT -> {
+                canvas.drawCircle(960f, 450f, 420f, decoration)
+                canvas.drawCircle(80f, 1610f, 350f, decoration)
+                canvas.save()
+                canvas.rotate(-22f, 540f, 960f)
+                for (i in 0..6) {
+                    canvas.drawRoundRect(
+                        70f, 1180f + i * 64f, 1010f, 1199f + i * 64f,
+                        12f, 12f, decoration
+                    )
+                }
+                canvas.restore()
+            }
+            WrappedVisualStyle.NEON -> {
+                val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFF72FFEB.toInt()
+                    style = Paint.Style.STROKE
+                    strokeWidth = 6f
+                    alpha = 135
+                }
+                for (i in 0..5) {
+                    val radius = 175f + i * 78f
+                    canvas.drawCircle(880f, 430f, radius, glow)
+                }
+                val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFF93EFFF.toInt()
+                    alpha = 85
+                    strokeWidth = 5f
+                }
+                for (i in 0..10) {
+                    canvas.drawLine(65f, 1320f + 45f * i, 1005f,
+                        1150f + 45f * i, line)
+                }
+            }
+            WrappedVisualStyle.SUNSET -> {
+                decoration.alpha = 42
+                canvas.drawCircle(925f, 605f, 355f, decoration)
+                decoration.alpha = 23
+                for (i in 0..8) {
+                    val y = 1230f + i * 67f
+                    canvas.drawRoundRect(0f, y, 1080f, y + 29f, 15f, 15f, decoration)
+                }
+            }
+            WrappedVisualStyle.MIDNIGHT -> {
+                decoration.alpha = 35
+                for (i in 0 until 35) {
+                    val x = ((i * 379 + 41) % WIDTH).toFloat()
+                    val y = ((i * 521 + 107) % HEIGHT).toFloat()
+                    canvas.drawCircle(x, y, if (i % 4 == 0) 6f else 3f, decoration)
+                }
+                val orbit = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFA4ACFF.toInt()
+                    alpha = 55
+                    strokeWidth = 5f
+                    style = Paint.Style.STROKE
+                }
+                for (i in 0..3) {
+                    canvas.drawCircle(900f, 1470f, 255f + i * 78f, orbit)
+                }
+            }
         }
-        canvas.restore()
 
         fun paint(size: Float, bold: Boolean = false, opacity: Int = 255) =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -110,19 +179,19 @@ internal object WrappedStoryRenderer {
         line("GMMP", 80f, 135f, 63f, true)
         line("WRAPPED", 80f, 205f, 72f, true)
         line("by GoneSmart", 80f, 255f, 31f, opacity = 220)
-        line(period.label, 80f, 348f, 37f, bold = true)
+        line(displayPeriod(period), 80f, 348f, 37f, bold = true)
 
         when (index) {
             0 -> {
                 line("YOUR MUSIC.", 80f, 760f, 100f, true)
                 line("YOUR STORY.", 80f, 885f, 100f, true)
                 line("A look back at what you played.", 80f, 1050f, 41f)
-                line("Powered by local GMMP listening statistics.", 80f, 1130f, 32f)
+                line("Powered by GoneMAD Music Player.", 80f, 1130f, 32f)
             }
             1 -> {
                 line("TOTAL PLAYS", 80f, 700f, 68f, true)
                 line("${summary.plays}", 80f, 900f, 175f, true)
-                line("Tracks played in this snapshot range.", 80f, 1040f, 40f)
+                line("Your plays in ${displayPeriod(period)}.", 80f, 1040f, 40f)
             }
             2 -> {
                 line("YOUR #1 SONG", 80f, 660f, 68f, true)
@@ -169,5 +238,18 @@ internal object WrappedStoryRenderer {
         line("Your music · Your Wrapped", 80f, 1845f,
             30f, opacity = 215)
         return bitmap
+    }
+
+    fun displayPeriod(period: WrappedPeriod): String {
+        return when {
+            period.start == null -> "All time"
+            period.key.startsWith("month:") ->
+                runCatching {
+                    YearMonth.parse(period.key.removePrefix("month:"))
+                        .format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
+                }.getOrDefault(period.label)
+            period.key.startsWith("year:") -> period.key.removePrefix("year:")
+            else -> period.label
+        }
     }
 }
