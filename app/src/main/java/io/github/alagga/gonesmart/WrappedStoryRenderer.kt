@@ -79,7 +79,7 @@ internal object WrappedStoryRenderer {
             WrappedVisualStyle.NEON -> {
                 val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = 0xFF72FFEB.toInt()
-                    style = Paint.Style.STROKE
+                    this.style = Paint.Style.STROKE
                     strokeWidth = 6f
                     alpha = 135
                 }
@@ -117,7 +117,7 @@ internal object WrappedStoryRenderer {
                     color = 0xFFA4ACFF.toInt()
                     alpha = 55
                     strokeWidth = 5f
-                    style = Paint.Style.STROKE
+                    this.style = Paint.Style.STROKE
                 }
                 for (i in 0..3) {
                     canvas.drawCircle(900f, 1470f, 255f + i * 78f, orbit)
