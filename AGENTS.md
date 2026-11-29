@@ -18,6 +18,13 @@
 - After code changes, the branch is not green until the normal Build workflow succeeds on the **exact head**: unit tests, Debug APK, unsigned Release smoke test and Debug APK upload.
 - Do not merge to `main`, tag or publish a release unless explicitly requested.
 
+### Parallel feature development and combined device testing
+
+- `feature/gmmp-wrapped-snapshots`: Wrapped-only work.
+- `feature/id3-tag-checker`: tag audit and its shared metadata improvements; based on Wrapped for the QoL entry point.
+- `feature/smart-autodj-local-affinity`: Local Affinity and match-history work.
+- `integration/feature-testing`: combined device-test APK. Merge updated feature heads into it with real merge commits; do not merge it back into individual feature branches or main wholesale without explicit maintainer approval. Feature changes belong on the corresponding feature branch; integration-only conflict resolutions and CI wiring belong here. Use normal exact-head Build gates.
+
 ## 2. Native-first is mandatory
 
 GoneSmart extends GMMP; it does not replace existing GMMP behavior with parallel implementations.

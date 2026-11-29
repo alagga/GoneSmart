@@ -3,7 +3,7 @@ name: Build
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'feature/**', 'fix/**', 'release/**']
+    branches: [main, 'feature/**', 'fix/**', 'release/**', 'integration/**']
   pull_request:
     branches: [main]
 
