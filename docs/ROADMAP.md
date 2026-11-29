@@ -6,9 +6,9 @@ Plans are subject to feasibility and GMMP compatibility.
 
 Includes the accepted Bluetooth Audio Profiles and recommendation-provider work from v0.5.0-rc.1, the asynchronous Smart Auto-DJ / Track Auto-DJ improvements, native Playlist and Smart-Playlist folder refinements, reliability fixes and opt-in diagnostic capture. Tested target: GMMP 4.2.1. See [release notes](../RELEASE_NOTES.md) and [release audit](RELEASE_050_STABLE_AUDIT.md).
 
-## Next: GMMP Wrapped (working title)
+## In development: GMMP Wrapped · by GoneSmart
 
-Explore a Spotify Wrapped-inspired annual listening recap with personal listening statistics and a visual year-in-review. First establish whether GMMP exposes sufficiently complete historical data; do not promise a retroactive full-year recap or fan rankings. Avoid unnecessary continuous logging; any additional data collection would require an explicit design and user control. This is an outlook, not a shipped feature.
+A visual, shareable listening recap from local GMMP play counts. The experimental feature branch uses lightweight monthly snapshots rather than continuous scrobbling, provides an immediate All-time view, and enables monthly/yearly periods only when genuine boundary snapshots exist. Includes story-sized cards and Instagram Story sharing. No fan rankings, and no reconstruction of past years without older data. See [feature design and limitations](GMMP_WRAPPED.md). **Not yet shipped**; CI and device acceptance are required.
 
 ## Further ideas
 
