@@ -1100,14 +1100,14 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(12))
         container.addView(infoCard(
             title = "Xposed / LSPatch",
-            body = "The rooted setup targets the modern libxposed API 102 implementation in Vector 2.2 or newer. LSPatch 1.2 is documented as an experimental no-root path, but it has not yet been validated as thoroughly as the rooted Vector setup."
+            body = "The rooted setup targets the modern libxposed API 102 implementation in Vector 2.2 or newer. LSPatch 1.2 is documented as an experimental no-root path and has not been tested by the maintainer."
         ))
 
         container.addView(verticalGap(22))
         container.addView(sectionTitle("TROUBLESHOOTING"))
         container.addView(infoCard(
             title = "Module not active?",
-            body = "Make sure GoneSmart is enabled for gonemad.gmmp in your Xposed framework. If hooks do not refresh after a module update, use Restart GMMP below. The Logs tab is the first support view: it keeps concise verified actions, state changes, fallbacks and failures without per-track debug noise. Copy it when reporting an issue. If deeper diagnosis is needed, capture Android Logcat with the GoneSmart-family tags listed below the Logs view."
+            body = "Make sure GoneSmart is enabled for gonemad.gmmp in your Xposed framework. If hooks do not refresh after a module update, use Restart GMMP below. The Logs tab is the first support view: it keeps concise verified actions, state changes, fallbacks and failures without per-track debug noise. Copy it when reporting an issue. If deeper diagnosis is needed, use Logs → Debug Capture to export the UID-filtered GMMP and GoneSmart Logcat ZIP. Review the ZIP before sharing."
         ))
         container.addView(verticalGap(14))
         container.addView(outlineButton("Restart GMMP") { restartGmmp() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))

@@ -395,6 +395,7 @@ internal class PlaylistFolderPreviewController(
     private val observedMenus = linkedSetOf<String>()
     private var playlistTabMenu: WeakReference<android.view.Menu>? = null
     private val menuCapturePending = WeakHashMap<ViewGroup, Boolean>()
+    private val verifiedMenuCaptures = WeakHashMap<ViewGroup, WeakReference<android.view.Menu>>()
     private val newFolderMenuId = View.generateViewId()
     private val movePlaylistMenuId = View.generateViewId()
     private val nativeContextPlaylist = ThreadLocal<String?>()
@@ -1226,6 +1227,8 @@ internal class PlaylistFolderPreviewController(
                         // RecyclerView can be reused after navigation.
                         suspendedNativeLists.remove(original)
                         knownLists.remove(original)
+                        verifiedMenuCaptures.remove(original)
+                        menuCapturePending.remove(original)
                     }
                 }
             )
@@ -5162,9 +5165,14 @@ internal class PlaylistFolderPreviewController(
         list: ViewGroup,
         attempt: Int = 0
     ) {
-        if (!settings.enabled || isPicker(list) || !list.isAttachedToWindow ||
-            menuCapturePending.put(list, true) == true
+        if (!settings.enabled || isPicker(list) || !list.isAttachedToWindow) return
+        // The real overflow hook reconciles native rebuilds. Do not repeat
+        // a full toolbar hierarchy scan for an already verified attachment.
+        val captured = verifiedMenuCaptures[list]?.get()
+        if (captured != null && captured === playlistTabMenu?.get() &&
+            captured.findItem(newFolderMenuId) != null
         ) return
+        if (menuCapturePending.put(list, true) == true) return
         list.postDelayed({
             menuCapturePending.remove(list)
             if (!settings.enabled || !list.isAttachedToWindow || isPicker(list) ||
@@ -5234,6 +5242,9 @@ internal class PlaylistFolderPreviewController(
                     menu
                 )
                 installNativeNewFolderMenu(menu, list.context)
+                if (menu.findItem(newFolderMenuId) != null) {
+                    verifiedMenuCaptures[list] = WeakReference(menu)
+                }
                 updatePlaylistMenu()
                 if (replaced) Log.i(
                     TAG,
@@ -5276,6 +5287,9 @@ internal class PlaylistFolderPreviewController(
             if (BuildConfig.DEBUG) Log.i(TAG,
                 "FOLDER CREATE MENU | live overflow reconciled | replaced=" +
                     replaced + " | missing=" + missing)
+        }
+        if (menu.findItem(newFolderMenuId) != null) {
+            verifiedMenuCaptures[list] = WeakReference(menu)
         }
         updatePlaylistMenu()
     }

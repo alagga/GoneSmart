@@ -2098,16 +2098,8 @@ class GoneSmartModule : XposedModule() {
         }
 
         checks["liveAccent"] = result {
-            val utility = loader.loadClass("oy0")
-            val candidates = utility.declaredMethods.filter {
-                val p = it.parameterTypes
-                java.lang.reflect.Modifier.isStatic(it.modifiers) &&
-                    p.size == 3 &&
-                    p[1] == String::class.java &&
-                    it.returnType != java.lang.Void.TYPE
-            }
-            require(candidates.isNotEmpty())
-            "RUNTIME_THEME_BINDING"
+            require(NativeGmmpAccent.hasVerifiedDynamicResolver(loader))
+            "VERIFIED_RESOLVER_SHAPE"
         }
 
         Log.i(
@@ -5782,7 +5774,7 @@ class GoneSmartModule : XposedModule() {
             if (guardSmartRefill && !autoDjRefillSingleFlight.tryEnter()) {
                 // Another *native writer*, not a provider lookup, already
                 // owns the refill. On a GMMP playback worker wait for its
-                // actual completion, without a guessed 1.5-second deadline.
+                // actual completion, with a bounded fail-closed liveness wait.
                 // The main thread must never wait for a competing worker.
                 val joinResult = if (android.os.Looper.myLooper() ==
                     android.os.Looper.getMainLooper()

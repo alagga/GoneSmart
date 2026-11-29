@@ -15,6 +15,18 @@ import java.util.Locale
  * writing-system difference changes the translation.
  */
 internal object GoneSmartGmmpStrings {
+    // The installed GMMP 4.2.1 resources contain both Filipino (fil)
+    // and Tagalog (tl). Share the existing translation table.
+    private fun normalizedLanguage(locale: Locale): String =
+        when (val language = locale.language.lowercase(Locale.ROOT)) {
+            "iw" -> "he"
+            "in" -> "id"
+            "ji" -> "yi"
+            "no" -> "nb"
+            "fil" -> "tl"
+            else -> language
+        }
+
     private val moveByLanguage = mapOf(
         "af" to "Skuif",
         "am" to "አንቀሳቅስ",
@@ -272,12 +284,7 @@ internal object GoneSmartGmmpStrings {
         get() = creationDialogByLanguage.keys
 
     fun creationDialog(locale: Locale, sourceEnglish: String): String? {
-        val language = when (locale.language.lowercase(Locale.ROOT)) {
-            "iw" -> "he"
-            "in" -> "id"
-            "no" -> "nb"
-            else -> locale.language.lowercase(Locale.ROOT)
-        }
+        val language = normalizedLanguage(locale)
         val base = if (language == "zh" && (
                 locale.country.equals("TW", ignoreCase = true) ||
                 locale.country.equals("HK", ignoreCase = true) ||
@@ -339,12 +346,7 @@ internal object GoneSmartGmmpStrings {
     }
 
     fun hasCreationDialogTranslation(locale: Locale): Boolean {
-        val language = when (locale.language.lowercase(Locale.ROOT)) {
-            "iw" -> "he"
-            "in" -> "id"
-            "no" -> "nb"
-            else -> locale.language.lowercase(Locale.ROOT)
-        }
+        val language = normalizedLanguage(locale)
         return creationDialogByLanguage.containsKey(language)
     }
 
@@ -352,23 +354,13 @@ internal object GoneSmartGmmpStrings {
         get() = otherLocationsByLanguage.keys
 
     fun otherLocations(locale: Locale): String {
-        val language = when (locale.language.lowercase(Locale.ROOT)) {
-            "iw" -> "he"
-            "in" -> "id"
-            "no" -> "nb"
-            else -> locale.language.lowercase(Locale.ROOT)
-        }
+        val language = normalizedLanguage(locale)
         return otherLocationsByLanguage[language]
             ?: otherLocationsByLanguage.getValue("en")
     }
 
     fun hasOtherLocationsTranslation(locale: Locale): Boolean {
-        val language = when (locale.language.lowercase(Locale.ROOT)) {
-            "iw" -> "he"
-            "in" -> "id"
-            "no" -> "nb"
-            else -> locale.language.lowercase(Locale.ROOT)
-        }
+        val language = normalizedLanguage(locale)
         return otherLocationsByLanguage.containsKey(language)
     }
 
@@ -378,13 +370,7 @@ internal object GoneSmartGmmpStrings {
 
     /** Actual GMMP 4.2.0 resources also include zh-HK and zh-TW. */
     fun move(locale: Locale): String {
-        val language = when (locale.language.lowercase(Locale.ROOT)) {
-            "iw" -> "he"
-            "in" -> "id"
-            "ji" -> "yi"
-            "no" -> "nb"
-            else -> locale.language.lowercase(Locale.ROOT)
-        }
+        val language = normalizedLanguage(locale)
         if (language == "zh" && (
                 locale.country.equals("TW", ignoreCase = true) ||
                 locale.country.equals("HK", ignoreCase = true) ||
@@ -395,12 +381,7 @@ internal object GoneSmartGmmpStrings {
     }
 
     fun hasMoveTranslation(locale: Locale): Boolean {
-        val language = when (locale.language.lowercase(Locale.ROOT)) {
-            "iw" -> "he"
-            "in" -> "id"
-            "no" -> "nb"
-            else -> locale.language.lowercase(Locale.ROOT)
-        }
+        val language = normalizedLanguage(locale)
         return moveByLanguage.containsKey(language)
     }
 }

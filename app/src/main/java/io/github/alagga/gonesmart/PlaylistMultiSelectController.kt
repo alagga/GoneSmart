@@ -64,7 +64,7 @@ internal class PlaylistMultiSelectController {
         var livePrimary: Int? = null
         var liveAccent: Int? = null
         var liveFabAccent: Int? = null
-        var fabPaletteSubscribed = false
+        var fabPaletteSubscription: NativeGmmpAccent.Subscription? = null
         var nativeTheme: Any? = null
         var nativeAccentAttr: Int = 0
         var nativePrimaryAttr: Int = 0
@@ -787,6 +787,8 @@ internal class PlaylistMultiSelectController {
         if (resourceName(fab) != "playlistFab") return
         if (session.fab === fab) return
 
+        session.fabPaletteSubscription?.dispose()
+        session.fabPaletteSubscription = null
         session.fab = fab
         materialFabTint(fab)?.let { nativeColor ->
             session.liveFabAccent = nativeColor
@@ -1396,127 +1398,37 @@ internal class PlaylistMultiSelectController {
      * so our queue-style selection cannot get stuck on an old color.
      */
     private fun observeNativeFabColor(session: Session) {
-        if (session.fabPaletteSubscribed) return
+        if (session.fabPaletteSubscription != null) return
         val fab = session.fab ?: return
-        val theme = session.nativeTheme ?: return
-        val list = session.list ?: return
-        val loader = session.fragment.javaClass.classLoader ?: return
-
         runCatching {
-            val getter = generateSequence<Class<*>>(fab.javaClass) {
-                it.superclass
-            }.mapNotNull { klass ->
-                klass.declaredMethods.firstOrNull {
-                    it.name == "getColorValue" && it.parameterCount == 0
-                }
-            }.firstOrNull() ?: return
-
+            val getter = generateSequence<Class<*>>(fab.javaClass) { it.superclass }
+                .mapNotNull { klass -> klass.declaredMethods.firstOrNull {
+                    it.name == "getColorValue" && it.parameterCount == 0 &&
+                        it.returnType == String::class.java
+                } }.firstOrNull() ?: return
             getter.isAccessible = true
-            val rawColorValue = getter.invoke(fab) as? String
-                ?: return
-
-            // A regular static FAB color must not override the genuinely
-            // dynamic primary observable (otherwise selection freezes on
-            // whatever accent was active when the picker opened).
-            val dynamicField = generateSequence<Class<*>>(fab.javaClass) {
-                it.superclass
-            }.mapNotNull { klass ->
-                klass.declaredFields.firstOrNull {
-                    it.name == "dynamicColorValue"
-                }
-            }.firstOrNull()
-            dynamicField?.isAccessible = true
-            val dynamicAttribute = dynamicField?.get(fab) as? String
-            if (dynamicAttribute.isNullOrBlank() ||
-                dynamicAttribute != rawColorValue
-            ) {
-                Log.i(
-                    TAG,
-                    "MULTI PALETTE | FAB has no active dynamic color; " +
-                        "following GMMP primary/accent observables"
-                )
-                return
-            }
-            val accentAttr = session.nativeAccentAttr
-            if (accentAttr == 0) return
-
-            val fallback = theme.javaClass.getDeclaredMethod(
-                "b",
-                Int::class.javaPrimitiveType
-            ).apply {
-                isAccessible = true
-            }.invoke(theme, accentAttr) ?: return
-
-            // The obfuscated utility oy0.h(theme, rawAttr, fallback)
-            // is precisely the path used by AestheticFab.onAttachedToWindow.
-            val utility = loader.loadClass("oy0")
-            val observableMethod = utility.declaredMethods.firstOrNull {
-                it.name == "h" &&
-                    it.parameterCount == 3 &&
-                    it.parameterTypes[0].isAssignableFrom(theme.javaClass) &&
-                    it.parameterTypes[1] == String::class.java
-            }?.apply { isAccessible = true } ?: run {
-                Log.i(
-                    TAG,
-                    "MULTI PALETTE | dynamic FAB resolver unavailable; " +
-                        "following verified native palette fallbacks"
-                )
-                return
-            }
-            val observable = observableMethod.invoke(
-                null,
-                theme,
-                rawColorValue,
-                fallback
-            ) ?: return
-
-            val observerType = loader.loadClass("nf3")
-            val observer = Proxy.newProxyInstance(
-                observerType.classLoader,
-                arrayOf(observerType)
-            ) { _, method, args ->
-                when (method.name) {
-                    "a" -> {
-                        val next = args?.firstOrNull() as? Number
-                        if (next != null) {
-                            list.post {
-                                if (active === session) {
-                                    receiveNativePalette(
-                                        session,
-                                        "fab",
-                                        next.toInt()
-                                    )
-                                }
-                            }
-                        }
+            val name = getter.invoke(fab) as? String ?: return
+            val field = generateSequence<Class<*>>(fab.javaClass) { it.superclass }
+                .mapNotNull { klass -> klass.declaredFields.firstOrNull {
+                    it.name == "dynamicColorValue" && it.type == String::class.java
+                } }.firstOrNull() ?: return
+            field.isAccessible = true
+            // Only subscribe if the original native FAB independently
+            // declares this exact dynamic color name.
+            if (name.isBlank() || field.get(fab) != name) return
+            session.fabPaletteSubscription = NativeGmmpAccent.observeVerifiedNamedAccent(
+                fab, name,
+                onColor = { color ->
+                    if (active === session && session.fab === fab) {
+                        receiveNativePalette(session, "fab", color)
                     }
-                    "c" -> args?.firstOrNull()?.let {
-                        session.themeDisposables.add(it)
-                    }
-                    "onError" -> Log.w(
-                        TAG,
-                        "MULTI PALETTE | native FAB observer error",
-                        args?.firstOrNull() as? Throwable
-                    )
+                },
+                onError = { error ->
+                    Log.w(TAG, "MULTI PALETTE | native FAB stream unavailable", error)
                 }
-                null
-            }
-            session.themeObservers.add(observer)
-            observable.javaClass.getMethod("b", observerType)
-                .invoke(observable, observer)
-            session.fabPaletteSubscribed = true
-            Log.i(
-                TAG,
-                "MULTI PALETTE | observing native FAB dynamic color" +
-                    " | rawAttribute=$rawColorValue"
             )
         }.onFailure {
-            Log.w(
-                TAG,
-                "MULTI PALETTE | no native FAB color observable; " +
-                    "using Aesthetic primary/accent",
-                it
-            )
+            Log.w(TAG, "MULTI PALETTE | native FAB color unavailable; retaining native tint", it)
         }
     }
 
@@ -1599,7 +1511,8 @@ internal class PlaylistMultiSelectController {
         session.themeDisposables.clear()
         session.themeObservers.clear()
         session.nativeTheme = null
-        session.fabPaletteSubscribed = false
+        session.fabPaletteSubscription?.dispose()
+        session.fabPaletteSubscription = null
     }
 
     /**

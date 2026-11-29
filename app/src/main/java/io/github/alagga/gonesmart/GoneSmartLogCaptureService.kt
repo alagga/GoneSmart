@@ -27,6 +27,7 @@ class GoneSmartLogCaptureService : Service() {
 
     @Volatile
     private var running = false
+    @Volatile
     private var logcatProcess: Process? = null
     private var readThread: Thread? = null
 

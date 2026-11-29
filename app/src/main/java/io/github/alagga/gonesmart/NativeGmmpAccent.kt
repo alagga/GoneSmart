@@ -130,6 +130,49 @@ internal object NativeGmmpAccent {
         onError = onError
     )
 
+    /** The live widget's own verified gmDynamicColor name, not a guessed slot. */
+    fun observeVerifiedNamedAccent(
+        view: View,
+        dynamicName: String,
+        onColor: (Int) -> Unit,
+        onError: (Throwable?) -> Unit = {}
+    ): Subscription? = observeAttribute(
+        view = view,
+        attributeName = "colorAccent",
+        dynamicName = dynamicName,
+        rememberVerifiedDynamic = dynamicName == "!mainColorAccent",
+        requireVerifiedDynamic = true,
+        onColor = onColor,
+        onError = onError
+    )
+
+    private fun dynamicResolver(
+        loader: ClassLoader,
+        themeType: Class<*>,
+        fallbackType: Class<*>
+    ): java.lang.reflect.Method? {
+        // Exact APK-proven 4.2.1 owner, with unique typed contract.
+        // Do not promote unrelated R8 aliases on an unknown runtime.
+        val methods = loader.loadClass("qy0").declaredMethods.filter { candidate ->
+            val p = candidate.parameterTypes
+            Modifier.isStatic(candidate.modifiers) &&
+                p.size == 3 &&
+                p[0].isAssignableFrom(themeType) &&
+                p[1] == String::class.java &&
+                p[2].isAssignableFrom(fallbackType) &&
+                p[2].isAssignableFrom(candidate.returnType)
+        }
+        return methods.singleOrNull()?.takeIf { it.name == "i" }
+            ?.apply { isAccessible = true }
+    }
+
+    /** Same shape as the real binding; no theme invocation during self-test. */
+    fun hasVerifiedDynamicResolver(loader: ClassLoader): Boolean =
+        runCatching {
+            dynamicResolver(loader, loader.loadClass("com.afollestad.aesthetic.a"),
+                loader.loadClass("de3")) != null
+        }.getOrDefault(false)
+
     private fun observeAttribute(
         view: View,
         attributeName: String,
@@ -153,29 +196,9 @@ internal object NativeGmmpAccent {
         val resolver = if (dynamicName == null) {
             null
         } else {
-            // APK-proven 4.2.1 AestheticFab.onAttachedToWindow:
-            // qy0.i(a, String, de3) -> de3. The old oy0 class contains
-            // no such method and silently fell back to static red.
-            val utility = loader.loadClass("qy0")
-            val resolverResults = utility.declaredMethods
-                .filter { candidate ->
-                    val p = candidate.parameterTypes
-                    Modifier.isStatic(candidate.modifiers) &&
-                        p.size == 3 &&
-                        p[0].isInstance(theme) &&
-                        p[1] == String::class.java &&
-                        p[2].isInstance(fallback) &&
-                        p[2].isAssignableFrom(candidate.returnType)
-                }
-            val resolverMethod = resolverResults.singleOrNull()
-                ?: error(
-                    "GMMP Aesthetic dynamic resolver not unique: " +
-                        resolverResults.joinToString(",") { it.name }
-                )
-            require(resolverMethod.name == "i") {
-                "GMMP 4.2.1 native Aesthetic resolver changed"
-            }
-            resolverMethod.isAccessible = true
+            val resolverMethod = dynamicResolver(
+                loader, theme.javaClass, fallback.javaClass
+            ) ?: error("GMMP Aesthetic dynamic resolver not uniquely verified")
             resolverMethod to resolverMethod.invoke(
                 null, theme, dynamicName, fallback
             )
