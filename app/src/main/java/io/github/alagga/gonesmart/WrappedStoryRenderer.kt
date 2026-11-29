@@ -191,7 +191,7 @@ internal object WrappedStoryRenderer {
             1 -> {
                 line("TOTAL PLAYS", 80f, 700f, 68f, true)
                 line("${summary.plays}", 80f, 900f, 175f, true)
-                line("Your plays in ${displayPeriod(period)}.", 80f, 1040f, 40f)
+                line(if (period.start == null) "Your all-time listens." else "Your plays in ${displayPeriod(period)}.", 80f, 1040f, 40f)
             }
             2 -> {
                 line("YOUR #1 SONG", 80f, 660f, 68f, true)
