@@ -540,7 +540,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("LIBRARY TOOLS"))
         container.addView(infoCard(
             title = "ID3 Tag Checker",
-            body = "Scan music metadata, review suspicious tags and look up genre suggestions. Read-only preview."
+            body = "Check the current GMMP library, choose tag fields and review genre suggestions. Read-only preview."
         ).apply {
             isClickable = true
             isFocusable = true

@@ -80,7 +80,7 @@ class GmmpLibraryReader {
             WHERE track_placeholder = 0
             """
 
-        private const val LIBRARY_QUERY =
+        internal const val LIBRARY_QUERY =
             """
             SELECT
                 t.song_id AS song_id,

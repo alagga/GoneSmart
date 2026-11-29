@@ -423,6 +423,10 @@ class GoneSmartModule : XposedModule() {
      */
     private val wrappedRequestReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == TagAuditLiveLibrary.REQUEST) {
+                TagAuditLiveLibrary.dispatch(context, intent, trackMixAutoDj?.get(), wrappedCaptureExecutor)
+                return
+            }
             if (intent.action != wrappedRequestAction) return
             val autoDj = trackMixAutoDj?.get()
             if (autoDj != null) {
@@ -440,7 +444,9 @@ class GoneSmartModule : XposedModule() {
     private fun ensureWrappedRequestReceiver(context: Context) {
         if (!wrappedRequestRegistered.compareAndSet(false, true)) return
         runCatching {
-            val filter = IntentFilter(wrappedRequestAction)
+            val filter = IntentFilter(wrappedRequestAction).apply {
+                addAction(TagAuditLiveLibrary.REQUEST)
+            }
             if (android.os.Build.VERSION.SDK_INT >= 33) {
                 context.registerReceiver(
                     wrappedRequestReceiver, filter, Context.RECEIVER_EXPORTED

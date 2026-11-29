@@ -35,9 +35,9 @@ internal object TagAuditPolicy {
 
     fun inspect(track: TagAuditTrack): List<TagAuditFinding> = buildList {
         val normalized = normalizer.normalize(track.artist, track.title, track.filename)
-        if (absent(track.title)) {
+        if (absent(track.title) || track.title.equals(track.filename, ignoreCase = true)) {
             add(TagAuditFinding("Title", track.title, normalized.searchTitle.takeIf { it.isNotBlank() && !absent(it) },
-                "Missing title; filename-derived candidate needs verification", TagAuditConfidence.REVIEW))
+                "Missing or filename-like indexed title; raw tag needs verification", TagAuditConfidence.REVIEW))
         }
         if (absent(track.artist)) {
             add(TagAuditFinding("Artist", track.artist, normalized.searchArtist.takeIf { it.isNotBlank() && !absent(it) },

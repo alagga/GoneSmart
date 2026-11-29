@@ -93,6 +93,10 @@
         <!-- GMMP 4.2.1 may not resolve companion providers; explicit
              one-way fallback with bounded ordered-broadcast acknowledgments. -->
         <receiver
+            android:name=".TagAuditResultReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".WrappedSnapshotReceiver"
             android:exported="true">
             <intent-filter>

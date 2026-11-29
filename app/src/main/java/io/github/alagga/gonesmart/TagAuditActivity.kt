@@ -9,11 +9,9 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
 import com.google.android.material.appbar.MaterialToolbar
-import java.util.Date
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
@@ -33,13 +31,14 @@ class TagAuditActivity : AppCompatActivity() {
     private lateinit var scope: TextView
     private lateinit var selection: TextView
     private lateinit var scan: Button
-    private lateinit var snapshot: Button
+    private lateinit var genreScan: Button
+    private lateinit var fieldButton: Button
+    private var genreMode = false
+    private val metadataFields = listOf("Title", "Artist", "Album", "Album artist", "Composer", "Remixer")
+    private var chosenFields = metadataFields.toSet()
     private lateinit var genres: Button
     private lateinit var cancel: Button
     private val lastFm by lazy { LastFmClient(BuildConfig.LASTFM_API_KEY) }
-    private val pickTree = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) startScan(uri)
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,7 +55,7 @@ class TagAuditActivity : AppCompatActivity() {
         }
         root.addView(toolbar, LinearLayout.LayoutParams(-1, dp(56)))
         scope = TextView(this).apply {
-            text = "Read-only preview. Choose your music folder to inspect file metadata, or preview the last GMMP Wrapped library snapshot."
+            text = "Read-only preview of the current GMMP library. Open GMMP before scanning. No tags will be written."
             setPadding(0, dp(8), 0, dp(8))
         }
         root.addView(scope)
@@ -64,15 +63,19 @@ class TagAuditActivity : AppCompatActivity() {
             text = label
             setOnClickListener { action() }
         }
-        scan = button("Scan music folder") { pickTree.launch(null) }
-        snapshot = button("Preview GMMP snapshot") { loadSnapshot() }
-        root.addView(scan)
-        root.addView(snapshot)
+        scan = button("Check metadata") { startScan(false) }
+        genreScan = button("Check genres") { startScan(true) }
+        val modes = LinearLayout(this)
+        modes.addView(scan, LinearLayout.LayoutParams(0, -2, 1f))
+        modes.addView(genreScan, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(modes)
+        fieldButton = button("Tag fields") { chooseFields() }
+        root.addView(fieldButton)
         status = TextView(this)
         root.addView(status)
         val filters = android.widget.Spinner(this)
         filters.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
-            listOf("All findings", "Clear text changes", "Needs review", "Genre findings", "All tracks"))
+            listOf("All findings", "Clear text changes", "Needs review", "Unresolved", "All tracks"))
         filters.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
                 filter = position
@@ -92,6 +95,12 @@ class TagAuditActivity : AppCompatActivity() {
         root.addView(selectionButtons)
         genres = button("Look up genres (next 100)") { lookupGenres() }
         root.addView(genres)
+        root.addView(button("Change history / Undo") {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Change history")
+                .setMessage("No changes have been written. Persistent backup and undo will be available only after the native GMMP tag writer is verified.")
+                .setPositiveButton("OK", null).show()
+        })
         cancel = button("Cancel") {
             generation++
             task?.cancel(true)
@@ -115,50 +124,37 @@ class TagAuditActivity : AppCompatActivity() {
         render()
     }
 
-    private fun startScan(uri: android.net.Uri) {
-        val token = begin("Scanning selected music folder…")
-        rows = emptyList(); selected.clear(); lookedUp.clear(); render()
-        scope.text = "Selected folder (including subfolders). Android-extracted metadata; dedicated remixer frames are not yet readable."
-        task = worker.submit {
-            try {
-                val result = TagAuditFileReader.scan(applicationContext, uri) { count ->
-                    post(token) { status.text = "Scanned " + count + " tracks…" }
-                }
-                val inspected = inspect(result.tracks)
-                post(token) {
-                    rows = inspected
-                    status.text = "Scanned " + rows.size + " tracks; " + result.unreadable +
-                        " unreadable files/folders." + if (result.limited) " Scan limit reached; results incomplete." else ""
-                    report("Tag audit scanned " + rows.size + " tracks; unreadable=" + result.unreadable +
-                        "; limited=" + result.limited)
-                    finishWork()
-                }
-            } catch (_: Exception) {
-                post(token) { failed("Folder scan failed. Check access and retry.") }
-            }
-        }
+    private fun chooseFields() {
+        val choices = metadataFields.map { it in chosenFields }.toBooleanArray()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Metadata fields to review")
+            .setMultiChoiceItems(metadataFields.toTypedArray(), choices) { _, i, checked -> choices[i] = checked }
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Apply filter") { _, _ ->
+                chosenFields = metadataFields.filterIndexed { i, _ -> choices[i] }.toSet()
+                selected.clear()
+                render()
+            }.show()
     }
 
-    private fun loadSnapshot() {
-        val token = begin("Reading GMMP snapshot…")
+    private fun startScan(genresOnly: Boolean) {
+        genreMode = genresOnly
+        val token = begin("Reading current GMMP library…")
         rows = emptyList(); selected.clear(); lookedUp.clear(); render()
+        scope.text = "Live GMMP index, not raw file tags. Native file-tag reader is not verified yet."
         task = worker.submit {
             try {
-                val data = WrappedSnapshotStore(applicationContext).latest()
-                val inspected = inspect(data?.tracks.orEmpty().map { track ->
-                    TagAuditTrack(track.id.toString(), track.path.substringAfterLast('/'),
-                        track.title, track.artist, track.album, track.genre)
-                })
+                val tracks = TagAuditLiveLibrary.request(applicationContext)
+                val inspected = inspect(tracks)
                 post(token) {
                     rows = inspected
-                    scope.text = if (data == null) "No Wrapped snapshot. Open GMMP and generate a Wrapped snapshot first, or scan your music folder."
-                    else "GMMP index snapshot: " + Date(data.capturedAt) + ". May be stale; not verified against file tags."
-                    status.text = "Reviewed " + rows.size + " indexed tracks."
-                    report("Tag audit snapshot preview: " + rows.size + " indexed tracks")
+                    status.text = "Read " + rows.size + " current GMMP tracks. " +
+                        if (genresOnly) "Start online lookup to review all eligible genres." else "Review the selected tag fields."
+                    report("Tag audit live scan: " + rows.size + " tracks; genreMode=" + genresOnly)
                     finishWork()
                 }
-            } catch (_: Exception) {
-                post(token) { failed("Snapshot preview failed.") }
+            } catch (error: Exception) {
+                post(token) { failed(error.message ?: "GMMP library read failed.") }
             }
         }
     }
@@ -250,18 +246,23 @@ class TagAuditActivity : AppCompatActivity() {
 
     private fun setBusy(busy: Boolean) {
         scan.isEnabled = !busy
-        snapshot.isEnabled = !busy
-        genres.isEnabled = !busy && rows.isNotEmpty()
+        genreScan.isEnabled = !busy
+        fieldButton.isEnabled = !busy && !genreMode
+        fieldButton.visibility = if (genreMode) android.view.View.GONE else android.view.View.VISIBLE
+        genres.visibility = if (genreMode) android.view.View.VISIBLE else android.view.View.GONE
+        genres.isEnabled = !busy && genreMode && rows.isNotEmpty()
         cancel.isEnabled = busy
     }
 
     private fun render() {
         if (!::list.isInitialized) return
-        visible = rows.filter { row ->
+        visible = rows.map { row -> row.copy(findings = row.findings.filter {
+            if (genreMode) it.field == "Genre" else it.field in chosenFields
+        }) }.filter { row ->
             when (filter) {
                 1 -> row.findings.isNotEmpty() && row.findings.all { it.confidence == TagAuditConfidence.CLEAR_TEXT }
                 2 -> row.findings.any { it.confidence == TagAuditConfidence.REVIEW }
-                3 -> row.findings.any { it.field == "Genre" }
+                3 -> row.findings.any { it.proposed == null }
                 4 -> true
                 else -> row.findings.isNotEmpty()
             }
@@ -277,6 +278,7 @@ class TagAuditActivity : AppCompatActivity() {
         })
         list.clearChoices()
         visible.forEachIndexed { index, row -> if (row.track.key in selected) list.setItemChecked(index, true) }
+        fieldButton.text = "Tag fields (" + chosenFields.size + ")"
         updateSelection()
     }
 
