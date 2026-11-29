@@ -46,12 +46,15 @@ class WrappedSnapshotPolicyTest {
     }
 
     @Test
-    fun missingMonthStartIsNotSilentlyCalledCalendarCoverage() {
+    fun lateMonthStartAllowsClearlyMarkedPartialRecap() {
         val first = WrappedSnapshot(at("2026-11-29T18:00:00Z"), listOf(song("/a.mp3", 25)))
         val second = WrappedSnapshot(at("2026-12-03T00:00:00Z"), listOf(song("/a.mp3", 32)))
         val periods = WrappedSnapshotPolicy.periods(listOf(first, second), second, zone)
-        assertFalse(periods.any { it.key.startsWith("month:") })
-        assertEquals(2, periods.size) // all time and the actual dated interval
+        val month = periods.single { it.key == "month:2026-11" }
+        assertTrue(month.label.contains("partial"))
+        assertFalse(month.calendarExact)
+        assertEquals(7L, WrappedSnapshotPolicy.summarize(month).plays)
+        assertEquals(3, periods.size) // all-time, dated interval and partial month
     }
 
     @Test
