@@ -237,6 +237,11 @@ internal object WrappedSnapshotEndpoint {
                         ?: return WrappedTransfer.reply(false)
                     if (p.rows.size != p.expected) return WrappedTransfer.reply(false)
                     store.save(WrappedSnapshot(p.capturedAt, p.rows.toList()))
+                    runCatching {
+                        WrappedNoticeStore.onSnapshotSaved(app, store)
+                    }.onFailure {
+                        Log.w("GoneSmartWrapped", "Wrapped notice update unavailable", it)
+                    }
                     pending = null
                     GoneSmartEventStore.record(
                         app, GoneSmartRuntimeContract.MODE_NONE,
