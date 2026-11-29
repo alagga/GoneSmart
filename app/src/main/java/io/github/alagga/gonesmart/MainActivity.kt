@@ -427,6 +427,15 @@ class MainActivity : AppCompatActivity() {
             title = "UI extensions",
             body = "Optional GMMP extensions independent of Smart DJ: playlist and Smart-Playlist folders, multi-selection, Playlist Link, Flip and Track Auto-DJ. Configure them in the UI tab."
         ))
+        container.addView(verticalGap(12))
+        container.addView(infoCard(
+            title = "GMMP Wrapped · by GoneSmart",
+            body = "A colorful listening recap from GMMP play counts. All time is available from the first snapshot; completed months and years require saved boundary snapshots. No continuous tracking."
+        ))
+        container.addView(verticalGap(10))
+        container.addView(actionButton("Open GMMP Wrapped") {
+            startActivity(Intent(this, WrappedActivity::class.java))
+        })
         container.addView(verticalGap(24))
         container.addView(sectionTitle("SETTINGS"))
         container.addView(infoCard(
