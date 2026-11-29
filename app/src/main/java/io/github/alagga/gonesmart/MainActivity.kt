@@ -66,6 +66,7 @@ class MainActivity : AppCompatActivity() {
         HOME,
         SMART,
         UI,
+        QOL,
         LOGS,
         HELP
     }
@@ -110,8 +111,8 @@ class MainActivity : AppCompatActivity() {
     private val tabButtons = linkedMapOf<Tab, LinearLayout>()
     private val tabIconBackgrounds = linkedMapOf<Tab, FrameLayout>()
     private val tabLabels = linkedMapOf<Tab, TextView>()
-    private var homeWrappedDot: View? = null
-    private var shownWrappedNoticeKey: String? = null
+    private var qolWrappedDot: View? = null
+    private var shownQoLNoticeKey: String? = null
 
     private val diagnosticNotificationRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -170,12 +171,12 @@ class MainActivity : AppCompatActivity() {
         refreshSettingsSwitches()
         refreshStatus()
         val wrappedNotice = WrappedNoticeStore.pending(this)
-        homeWrappedDot?.visibility =
+        qolWrappedDot?.visibility =
             if (wrappedNotice != null) View.VISIBLE else View.GONE
-        if (activeTab == Tab.HOME &&
-            wrappedNotice?.key != shownWrappedNoticeKey
+        if (activeTab == Tab.QOL &&
+            wrappedNotice?.key != shownQoLNoticeKey
         ) {
-            showTab(Tab.HOME)
+            showTab(Tab.QOL)
         }
         handler.removeCallbacks(statusTicker)
         handler.post(statusTicker)
@@ -267,6 +268,7 @@ class MainActivity : AppCompatActivity() {
         addNavItem(bar, Tab.HOME, "Home", R.drawable.ic_gs_home)
         addNavItem(bar, Tab.SMART, "Smart DJ", R.drawable.ic_gs_auto_dj_headphones)
         addNavItem(bar, Tab.UI, "UI", R.drawable.ic_gs_ui)
+        addNavItem(bar, Tab.QOL, "QoL", R.drawable.ic_gs_sparkles)
         addNavItem(bar, Tab.LOGS, "Logs", R.drawable.ic_gs_terminal)
         addNavItem(bar, Tab.HELP, "Help", R.drawable.ic_gs_help)
 
@@ -293,9 +295,10 @@ class MainActivity : AppCompatActivity() {
             layoutParams = FrameLayout.LayoutParams(dp(25), dp(25), Gravity.CENTER)
         }
         iconHolder.addView(icon)
-        if (tab == Tab.HOME) {
-            // A tiny dot keeps new monthly/yearly recaps discoverable even
-            // while the user is on Smart DJ, UI, Logs or Help.
+        if (tab == Tab.QOL) {
+            // A new monthly/yearly recap belongs to Quality of Life.
+            // Keep its dot visible until the user actually opens Wrapped,
+            // not merely when they switch to the QoL tab.
             val dot = View(this).apply {
                 background = rounded(COLOR_AMBER, 8f)
                 visibility = if (WrappedNoticeStore.pending(this@MainActivity) != null)
@@ -306,7 +309,7 @@ class MainActivity : AppCompatActivity() {
                 topMargin = dp(3)
                 rightMargin = dp(11)
             })
-            homeWrappedDot = dot
+            qolWrappedDot = dot
         }
         item.addView(iconHolder)
 
@@ -338,6 +341,7 @@ class MainActivity : AppCompatActivity() {
             Tab.HOME -> buildHomePage()
             Tab.SMART -> buildSmartPage()
             Tab.UI -> buildUiPage()
+            Tab.QOL -> buildQoLPage()
             Tab.LOGS -> buildLogsPage()
             Tab.HELP -> buildHelpPage()
         }
@@ -453,8 +457,31 @@ class MainActivity : AppCompatActivity() {
             body = "Optional GMMP extensions independent of Smart DJ: playlist and Smart-Playlist folders, multi-selection, Playlist Link, Flip and Track Auto-DJ. Configure them in the UI tab."
         ))
         container.addView(verticalGap(12))
+        container.addView(infoCard(
+            title = "Quality of Life",
+            body = "Listening recaps and handy music-library extras live in the QoL tab."
+        ))
+        container.addView(verticalGap(24))
+        container.addView(sectionTitle("SETTINGS"))
+        container.addView(infoCard(
+            title = "Settings apply live",
+            body = "Changes in Smart DJ and UI take effect while GMMP is running. Restart GMMP only after a GoneSmart update or if something isn't working."
+        ))
+
+        return scrollPage(container)
+    }
+
+    private fun buildQoLPage(): View {
+        val container = pageContainer()
+        container.addView(pageTitle("Quality of Life"))
+        container.addView(textView(
+            "Your music highlights and practical library tools, all in one place.",
+            14f, COLOR_TEXT_SECONDARY
+        ))
+        container.addView(verticalGap(24))
+        container.addView(sectionTitle("GMMP WRAPPED"))
         val wrappedNotice = WrappedNoticeStore.pending(this)
-        shownWrappedNoticeKey = wrappedNotice?.key
+        shownQoLNoticeKey = wrappedNotice?.key
         val wrappedCard = card().apply {
             strokeColor = if (wrappedNotice != null) COLOR_AMBER else COLOR_ACCENT
             strokeWidth = dp(1)
@@ -493,11 +520,11 @@ class MainActivity : AppCompatActivity() {
         ) { startActivity(Intent(this, WrappedActivity::class.java)) })
         wrappedCard.addView(wrappedContent)
         container.addView(wrappedCard)
-        container.addView(verticalGap(24))
-        container.addView(sectionTitle("SETTINGS"))
+        container.addView(verticalGap(28))
+        container.addView(sectionTitle("PLANNED"))
         container.addView(infoCard(
-            title = "Settings apply live",
-            body = "Changes in Smart DJ and UI take effect while GMMP is running. Restart GMMP only after a GoneSmart update or if something isn't working."
+            title = "ID3 tag checker & tagger",
+            body = "Coming later: check missing or inconsistent music tags and help tidy up your library."
         ))
 
         return scrollPage(container)
