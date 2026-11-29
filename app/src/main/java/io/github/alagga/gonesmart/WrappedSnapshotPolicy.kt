@@ -1,0 +1,162 @@
+package io.github.alagga.gonesmart
+
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+
+/**
+ * Snapshot-based listening recap. These are GMMP library play counters, NOT
+ * individual scrobbles. No calendar period is inferred from a missing boundary.
+ */
+internal data class WrappedTrack(
+    val id: Long,
+    val path: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val genre: String,
+    val durationMs: Long,
+    val playCount: Int
+)
+
+internal data class WrappedSnapshot(
+    val capturedAt: Long,
+    val tracks: List<WrappedTrack>
+)
+
+internal data class WrappedPeriod(
+    val key: String,
+    val label: String,
+    val start: WrappedSnapshot?,
+    val end: WrappedSnapshot,
+    val calendarExact: Boolean
+)
+
+internal data class WrappedSong(val title: String, val artist: String, val count: Long)
+internal data class WrappedRank(val name: String, val count: Long)
+internal data class WrappedSummary(
+    val plays: Long,
+    val estimatedMinutes: Long,
+    val songs: List<WrappedSong>,
+    val artists: List<WrappedRank>,
+    val albums: List<WrappedRank>,
+    val genres: List<WrappedRank>,
+    val excludedUnmatchedTracks: Int
+)
+
+internal object WrappedSnapshotPolicy {
+    fun monthKey(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        YearMonth.from(Instant.ofEpochMilli(epochMs).atZone(zone)).toString()
+
+    // A snapshot taken hours/days late cannot substantiate a whole calendar month.
+    fun nearMonthBoundary(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+        val observed = Instant.ofEpochMilli(epochMs).atZone(zone)
+        val boundary = observed.toLocalDate().withDayOfMonth(1).atStartOfDay(zone)
+        return !observed.isBefore(boundary) &&
+            ChronoUnit.MINUTES.between(boundary, observed) <= 60L
+    }
+
+    fun periods(
+        monthStarts: List<WrappedSnapshot>,
+        latest: WrappedSnapshot,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): List<WrappedPeriod> {
+        val sorted = monthStarts
+            .filter { it.tracks.isNotEmpty() && it.capturedAt <= latest.capturedAt }
+            .distinctBy { monthKey(it.capturedAt, zone) }
+            .sortedBy { it.capturedAt }
+        val result = mutableListOf(
+            WrappedPeriod("all", "All time", null, latest, false)
+        )
+        sorted.zipWithNext().forEach { (start, end) ->
+            val from = Instant.ofEpochMilli(start.capturedAt).atZone(zone).toLocalDate()
+            val until = Instant.ofEpochMilli(end.capturedAt).atZone(zone).toLocalDate()
+            result += WrappedPeriod(
+                "span:${start.capturedAt}:${end.capturedAt}",
+                "${from} – ${until} (snapshot interval)",
+                start, end, false
+            )
+        }
+        val mapped = sorted.associateBy { YearMonth.from(Instant.ofEpochMilli(it.capturedAt).atZone(zone)) }
+        mapped.forEach { (month, start) ->
+            val end = mapped[month.plusMonths(1)]
+            if (end != null && nearMonthBoundary(start.capturedAt, zone) &&
+                nearMonthBoundary(end.capturedAt, zone)
+            ) {
+                result += WrappedPeriod(
+                    "month:$month", month.toString(), start, end, true
+                )
+            }
+            if (month.monthValue == 1) {
+                val nextYear = mapped[month.plusYears(1)]
+                if (nextYear != null && nearMonthBoundary(start.capturedAt, zone) &&
+                    nearMonthBoundary(nextYear.capturedAt, zone)
+                ) {
+                    result += WrappedPeriod(
+                        "year:${month.year}", "${month.year}", start, nextYear, true
+                    )
+                }
+            }
+        }
+        return result
+    }
+
+    fun summarize(period: WrappedPeriod): WrappedSummary {
+        val initial = period.start?.tracks.orEmpty()
+        val startByPath = initial.filter { it.path.isNotBlank() }
+            .groupBy { it.path }
+            .filterValues { it.size == 1 }
+            .mapValues { it.value.single().playCount }
+        val endPaths = period.end.tracks.filter { it.path.isNotBlank() }
+            .groupingBy { it.path }.eachCount()
+        var excluded = 0
+        val counted = period.end.tracks.mapNotNull { track ->
+            val delta = if (period.start == null) {
+                track.playCount.toLong().coerceAtLeast(0L)
+            } else {
+                val previous = startByPath[track.path]
+                if (track.path.isBlank() || endPaths[track.path] != 1 ||
+                    previous == null || track.playCount < previous
+                ) {
+                    excluded++
+                    return@mapNotNull null
+                }
+                (track.playCount - previous).toLong()
+            }
+            if (delta == 0L) null else track to delta
+        }
+
+        fun rankings(names: (WrappedTrack) -> List<String>): List<WrappedRank> =
+            counted.flatMap { (track, count) ->
+                names(track).map { name -> name.trim() to count }
+                    .filter { it.first.isNotEmpty() }
+            }.groupBy { it.first }
+                .map { (name, counts) -> WrappedRank(name, counts.sumOf { it.second }) }
+                .sortedWith(compareByDescending<WrappedRank> { it.count }.thenBy { it.name })
+                .take(10)
+
+        val songs = counted
+            .groupBy { (track, _) -> (track.artist.ifBlank { "Unknown artist" } to track.title.ifBlank { "Untitled" }) }
+            .map { (key, entries) ->
+                WrappedSong(key.second, key.first, entries.sumOf { it.second })
+            }
+            .sortedWith(compareByDescending<WrappedSong> { it.count }.thenBy { it.title })
+            .take(10)
+
+        return WrappedSummary(
+            plays = counted.sumOf { it.second },
+            estimatedMinutes = counted.sumOf { (track, count) ->
+                if (track.durationMs in 1_000L..10_800_000L) {
+                    // This is total track-length exposure, NOT measured listening time.
+                    track.durationMs * count
+                } else 0L
+            } / 60_000L,
+            songs = songs,
+            artists = rankings { listOf(it.artist.ifBlank { "Unknown artist" }) },
+            albums = rankings { listOf(it.album) },
+            genres = rankings { it.genre.split(",") },
+            excludedUnmatchedTracks = excluded
+        )
+    }
+}
