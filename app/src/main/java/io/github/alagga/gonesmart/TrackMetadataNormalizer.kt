@@ -162,26 +162,6 @@ class TrackMetadataNormalizer(
                 "\\(\\s*\\)|\\[\\s*\\]"
             )
 
-        private val BRACKETED_FEATURE_REGEX =
-            Regex(
-                "(?i)" +
-                        "[\\(\\[]" +
-                        "\\s*" +
-                        "(?:feat(?:uring)?\\.?|ft\\.?)" +
-                        "\\s+" +
-                        "([^\\)\\]]+)" +
-                        "[\\)\\]]"
-            )
-
-        private val BARE_FEATURE_REGEX =
-            Regex(
-                "(?i)" +
-                        "\\s+" +
-                        "(?:feat(?:uring)?\\.?|ft\\.?)" +
-                        "\\s+" +
-                        "(.+)$"
-            )
-
         private val TRAILING_BRACKET_REGEX =
             Regex(
                 "\\s*[\\(\\[]([^\\)\\]]+)[\\)\\]]\\s*$"
@@ -203,6 +183,7 @@ class TrackMetadataNormalizer(
                 "various artists",
                 "various",
                 "unknown",
+                "unknown artist",
                 "unbekannt",
                 "none",
                 "<unknown>",
@@ -213,6 +194,7 @@ class TrackMetadataNormalizer(
             setOf(
                 "",
                 "unknown",
+                "unknown title",
                 "unbekannt",
                 "none",
                 "<unknown>"
@@ -560,7 +542,7 @@ class TrackMetadataNormalizer(
     ): String {
 
         var result =
-            value
+            MetadataTextRules.cleanMatchingSuffixes(value)
                 .replace(
                     "_",
                     " "
@@ -617,7 +599,7 @@ class TrackMetadataNormalizer(
         while (true) {
 
             val match =
-                BRACKETED_FEATURE_REGEX
+                MetadataTextRules.bracketedFeature
                     .find(
                         workingTitle
                     )
@@ -646,7 +628,7 @@ class TrackMetadataNormalizer(
         }
 
         val bareMatch =
-            BARE_FEATURE_REGEX
+            MetadataTextRules.bareFeature
                 .find(
                     workingTitle
                 )
@@ -923,22 +905,8 @@ class TrackMetadataNormalizer(
         }
 
         val artistPart =
-            versionLabel
-                .replace(
-                    Regex(
-                        "(?i)\\s+" +
-                                "(remix|bootleg|mashup)" +
-                                "\\s*$"
-                    ),
-                    ""
-                )
-                .trim()
-
-        if (
-            artistPart.isBlank()
-        ) {
-            return emptyList()
-        }
+            MetadataTextRules.namedRemixerFromVersion(versionLabel)
+                ?: return emptyList()
 
         return parseArtists(
             artistPart
@@ -967,8 +935,12 @@ class TrackMetadataNormalizer(
         var protected =
             cleaned
 
+        val knownNames = knownAmpersandArtistsProvider()
+        // An exact known GMMP credit must not be split by other separators.
+        if (knownNames.any { MetadataTextRules.same(it, cleaned) }) return listOf(cleaned)
+
         val knownAmpersandArtists =
-            knownAmpersandArtistsProvider()
+            knownNames
                 .sortedByDescending {
                     it.length
                 }

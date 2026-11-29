@@ -118,6 +118,33 @@ class TagAuditPolicyTest {
             TagAuditPolicy.inspect(track(title = "Song (Audio)")).single { it.field == "Title" }.confidence)
     }
 
+    @Test fun matchingUsesSharedDownloadMarkersAndRejectsGenericRemixers() {
+        val normalizer = TrackMetadataNormalizer()
+        val result = normalizer.normalize("Artist", "Song (DubVision Remix) [Official Visualizer]")
+        assertEquals("Song (DubVision Remix)", result.searchTitle)
+        assertEquals(listOf("DubVision"), result.remixArtists)
+        for (label in listOf("Remix", "Club Remix", "Extended Remix", "2025 Remix")) {
+            val generic = normalizer.normalize("Artist", "Song ($label)")
+            assertEquals("Song ($label)", generic.searchTitle)
+            assertTrue(generic.remixArtists.isEmpty())
+        }
+    }
+
+    @Test fun matchingAndAuditShareFeaturedArtistSyntaxButAuditPreservesTitle() {
+        val t = track(title = "Song (feat. Guest) (Extended Mix)")
+        val normalized = TrackMetadataNormalizer().normalize(t.artist, t.title)
+        assertEquals(listOf("Guest"), normalized.featuredArtists)
+        val findings = TagAuditPolicy.inspect(t)
+        assertEquals("Artist; Guest", findings.single { it.field == "Artist" }.proposed)
+        assertFalse(findings.any { it.field == "Title" })
+    }
+
+    @Test fun matchingRecognizesMissingPlaceholderAndPreservesKnownCompound() {
+        val normalizer = TrackMetadataNormalizer { setOf("Earth, Wind & Fire") }
+        assertEquals(listOf("Earth, Wind & Fire"), normalizer.normalize("Earth, Wind & Fire", "Song").artists)
+        assertEquals("Actual Artist", normalizer.normalize("Unknown Artist", "Actual Artist - Song").searchArtist)
+    }
+
     @Test fun suspiciousAlbumIsNotAutomaticallyDeleted() {
         val finding = TagAuditPolicy.inspect(track(album = "Speedy EDM 2026")).single()
         assertEquals(TagAuditConfidence.REVIEW, finding.confidence)

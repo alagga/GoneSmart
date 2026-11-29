@@ -27,24 +27,11 @@ internal data class TagAuditFinding(
 internal object TagAuditPolicy {
     private fun absent(value: String) = TagAuditImportPolicy.missing(value)
     private val suspicious = Regex("""(?i)\b(?:speedy\s*edm|free\s+download|official\s+(?:music\s+video|audio)|(?:https?://|www\.))""")
-    private val versionWord = Regex("""(?i)\b(?:remix|bootleg|mashup|rework)\b""")
-    private val namedRemix = Regex("""(?i)^(.+?)\s+(?:remix|bootleg|rework)$""")
-    private val trailingVersion = Regex("""(?:\(([^()]+)\)|\[([^\[\]]+)\])\s*$""")
-    private val genericRemixer = Regex("""(?i)^(?:original|extended|radio|club|vip|official|unofficial|instrumental|vocal|dub|free|unknown|my|new|old|live|acoustic|remastered|(?:19|20)\d{2})(?:\s+.*)?$""")
     private val ambiguousCredit = Regex("""(?i)[&,/+]|\s+(?:and|vs\.?|x|feat\.?|ft\.?)\s+""")
 
     // Indexed artist entries are semicolon-separated; never split a comma,
     // ampersand or slash inside a real performer name. Raw TPE4 is not read yet.
     private fun artistKey(value: String) = value.trim().lowercase(Locale.ROOT)
-
-    private fun namedRemixer(title: String): String? {
-        val clean = TagAuditImportPolicy.cleanTitle(title)
-        val bracket = trailingVersion.find(clean) ?: return null
-        val label = bracket.groupValues[1].ifBlank { bracket.groupValues[2] }
-        val name = namedRemix.matchEntire(label.trim())?.groupValues?.get(1)?.trim() ?: return null
-        return name.takeIf { it.isNotBlank() && !absent(it) && !genericRemixer.matches(it) &&
-            !suspicious.containsMatchIn(it) && !versionWord.containsMatchIn(it) }
-    }
 
     fun inspect(track: TagAuditTrack, evidence: TagAuditArtistEvidence = TagAuditArtistEvidence()): List<TagAuditFinding> = buildList {
         val local = TagAuditImportPolicy.inspect(track, evidence)
@@ -56,8 +43,8 @@ internal object TagAuditPolicy {
                     TagAuditConfidence.REVIEW))
             }
         }
-        if (versionWord.containsMatchIn(track.title) || versionWord.containsMatchIn(track.filename)) {
-            val remixer = namedRemixer(track.title)
+        if (MetadataTextRules.hasRemixMarker(track.title) || MetadataTextRules.hasRemixMarker(track.filename)) {
+            val remixer = MetadataTextRules.namedRemixerFromTitle(track.title)?.takeUnless(suspicious::containsMatchIn)
             val credits = track.artist.split(';').map(String::trim).filter(String::isNotBlank)
             val known = remixer != null && credits.any { artistKey(it) == artistKey(remixer) }
             // TPE4 may already exist. Do not claim it is missing based on the index.
@@ -73,6 +60,22 @@ internal object TagAuditPolicy {
                 add(TagAuditFinding("Artist", track.artist, proposed,
                     if (proposed == null) "Possible missing remixer; review compound artist credit"
                     else "Possible missing remixer in Artist; preserve existing credits and verify recording",
+                    TagAuditConfidence.REVIEW))
+            }
+        }
+        // Do not remove the feature text from the title or guess a compound
+        // artist. A single bracketed credit can be reviewed independently.
+        if (none { it.field == "Artist" } && !absent(track.artist)) {
+            val feature = MetadataTextRules.bracketedFeature.findAll(track.title).toList().singleOrNull()
+                ?.groupValues?.get(1)?.trim()
+            if (!feature.isNullOrBlank() && !absent(feature) &&
+                track.artist.split(';').none { MetadataTextRules.same(it, feature) }) {
+                val safe = !feature.contains(';') &&
+                    (!ambiguousCredit.containsMatchIn(feature) || evidence.knownElsewhere(feature, track)) &&
+                    !MetadataTextRules.hasRemixMarker(feature)
+                add(TagAuditFinding("Artist", track.artist,
+                    if (safe) track.artist.trimEnd() + "; " + feature else null,
+                    "Possible missing featured artist from title; verify credit and keep recording version",
                     TagAuditConfidence.REVIEW))
             }
         }
