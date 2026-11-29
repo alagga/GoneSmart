@@ -1,7 +1,12 @@
 package io.github.alagga.gonesmart
 
+import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
-import android.os.Bundle
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import java.util.concurrent.CountDownLatch
 import android.util.Log
 import java.io.File
 import java.util.concurrent.ArrayBlockingQueue
@@ -13,12 +18,15 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Explicitly enabled, local-only diagnostic history. No logcat permission,
- * service, polling, network requests or new GMMP hooks. Reuse the existing
- * UID-authenticated companion bridge, independently of its audio state.
+ * service, polling, network requests or new GMMP hooks. Explicit ordered
+ * broadcasts use a private capability distributed via framework preferences.
+ * This avoids relying on provider visibility in the hooked host.
  */
 internal object DetailedMatchHistory {
     const val METHOD_APPEND = "append_match_history"
     const val EXTRA_TRACE = "match_trace"
+    const val ACTION_APPEND = "io.github.alagga.gonesmart.action.APPEND_MATCH_HISTORY"
+    const val TOKEN_KEY = "match_history_transport_token"
     const val MAX_BATCH_BYTES = 128 * 1024
     const val MAX_SEGMENT_BYTES = 8L * 1024 * 1024
     const val MAX_SEGMENTS = 8
@@ -34,16 +42,29 @@ internal object DetailedMatchHistory {
         )
     }
 
-    fun publish(context: Context?, trace: String) {
+    fun publish(context: Context?, trace: String, token: String?) {
         val app = context?.applicationContext ?: return
         if (trace.isBlank() || trace.toByteArray(Charsets.UTF_8).size > MAX_BATCH_BYTES) return
+        if (token.isNullOrBlank()) {
+            if (failed.compareAndSet(false, true)) Log.w(TAG, "MATCH HISTORY | transport credential unavailable")
+            return
+        }
         try {
             publisher.execute {
                 val ok = runCatching {
-                    app.contentResolver.call(
-                        AudioProfileCompanionBridge.URI, METHOD_APPEND, null,
-                        Bundle().apply { putString(EXTRA_TRACE, trace) }
-                    )?.getBoolean(AudioProfileCompanionBridge.EXTRA_OK, false) == true
+                    val completed = CountDownLatch(1)
+                    val saved = AtomicBoolean(false)
+                    val intent = Intent(ACTION_APPEND)
+                        .setClassName(BuildConfig.APPLICATION_ID, GoneSmartEventReceiver::class.java.name)
+                        .putExtra(EXTRA_TRACE, trace)
+                        .putExtra(TOKEN_KEY, token)
+                    app.sendOrderedBroadcast(intent, null, object : BroadcastReceiver() {
+                        override fun onReceive(context: Context, intent: Intent) {
+                            saved.set(resultCode == Activity.RESULT_OK)
+                            completed.countDown()
+                        }
+                    }, Handler(Looper.getMainLooper()), Activity.RESULT_CANCELED, null, null)
+                    completed.await(5, TimeUnit.SECONDS) && saved.get()
                 }.getOrDefault(false)
                 if (!ok && failed.compareAndSet(false, true)) {
                     Log.w(TAG, "MATCH HISTORY | companion write not acknowledged")
@@ -54,6 +75,33 @@ internal object DetailedMatchHistory {
             queueFull.set(false)
         } catch (_: java.util.concurrent.RejectedExecutionException) {
             if (queueFull.compareAndSet(false, true)) Log.w(TAG, "MATCH HISTORY | diagnostic backlog full; batch dropped")
+        }
+    }
+
+    fun receive(context: Context, intent: Intent, pending: BroadcastReceiver.PendingResult) {
+        val app = context.applicationContext
+        val repository = GoneSmartSettingsRepository(app)
+        val token = intent.getStringExtra(TOKEN_KEY)
+        val trace = intent.getStringExtra(EXTRA_TRACE)
+        if (!repository.canAcceptMatchHistory(token) || trace.isNullOrBlank() ||
+            trace.toByteArray(Charsets.UTF_8).size > MAX_BATCH_BYTES) {
+            pending.finish()
+            return
+        }
+        try {
+            publisher.execute {
+                try {
+                    if (repository.canAcceptMatchHistory(token) && append(app, trace)) {
+                        pending.resultCode = Activity.RESULT_OK
+                    }
+                } catch (_: Exception) {
+                    Log.w(TAG, "MATCH HISTORY | companion storage write failed")
+                } finally {
+                    pending.finish()
+                }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            pending.finish()
         }
     }
 

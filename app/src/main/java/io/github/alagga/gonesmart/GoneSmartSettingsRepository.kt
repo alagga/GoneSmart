@@ -8,6 +8,7 @@ class GoneSmartSettingsRepository(
 ) {
     companion object {
         private const val LOCAL_PREFS = "gonesmart_ui_settings"
+        private val TOKEN_LOCK = Any()
     }
 
     private val localPreferences =
@@ -21,6 +22,7 @@ class GoneSmartSettingsRepository(
 
         if (remote.getBoolean(GoneSmartSettingsKeys.KEY_INITIALIZED, false)) {
             copyRemoteToLocal(remote)
+            ensureMatchHistoryToken()
             return
         }
 
@@ -63,6 +65,7 @@ class GoneSmartSettingsRepository(
             .putBoolean(GoneSmartSettingsKeys.KEY_SHOW_STATUS_MESSAGES, local.showStatusMessages)
             .putBoolean(GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY, local.detailedMatchHistory)
             .apply()
+        ensureMatchHistoryToken()
     }
 
     fun read(): GoneSmartOptions {
@@ -85,6 +88,7 @@ class GoneSmartSettingsRepository(
             ?.putBoolean(GoneSmartSettingsKeys.KEY_INITIALIZED, true)
             ?.putBoolean(key, value)
             ?.apply()
+        if (key == GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY && value) ensureMatchHistoryToken()
     }
 
     fun setFloat(key: String, value: Float) {
@@ -116,6 +120,27 @@ class GoneSmartSettingsRepository(
             ?.putBoolean(GoneSmartSettingsKeys.KEY_INITIALIZED, true)
             ?.putString(key, value)
             ?.apply()
+    }
+
+    internal fun ensureMatchHistoryToken() {
+        if (!isDetailedMatchHistoryEnabled()) return
+        val remote = remotePreferences() ?: return
+        // Persist the companion credential before exposing it to the host.
+        val token = synchronized(TOKEN_LOCK) {
+            localPreferences.getString(DetailedMatchHistory.TOKEN_KEY, null)
+                ?: java.util.UUID.randomUUID().toString().also {
+                    if (!localPreferences.edit().putString(DetailedMatchHistory.TOKEN_KEY, it).commit()) return
+                }
+        }
+        if (remote.getString(DetailedMatchHistory.TOKEN_KEY, null) != token) {
+            remote.edit().putString(DetailedMatchHistory.TOKEN_KEY, token).apply()
+        }
+    }
+
+    internal fun canAcceptMatchHistory(token: String?): Boolean {
+        if (!isDetailedMatchHistoryEnabled() || token.isNullOrBlank() || token.length != 36) return false
+        val expected = localPreferences.getString(DetailedMatchHistory.TOKEN_KEY, null) ?: return false
+        return java.security.MessageDigest.isEqual(expected.toByteArray(Charsets.UTF_8), token.toByteArray(Charsets.UTF_8))
     }
 
     internal fun isDetailedMatchHistoryEnabled(): Boolean =

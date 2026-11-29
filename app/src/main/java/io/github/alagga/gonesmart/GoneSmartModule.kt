@@ -8333,7 +8333,8 @@ class GoneSmartModule : XposedModule() {
             if (trace != null && options.detailedMatchHistory) {
                 runCatching {
                     trace.row("END", traceOutcome, System.currentTimeMillis())
-                    DetailedMatchHistory.publish(gmmpAppContext, trace.finish())
+                    DetailedMatchHistory.publish(gmmpAppContext, trace.finish(),
+                        remoteSettingsPreferences?.getString(DetailedMatchHistory.TOKEN_KEY, null))
                 }.onFailure { Log.w(TAG, "MATCH HISTORY | unable to publish diagnostic batch") }
             }
             Log.i(
@@ -9573,7 +9574,8 @@ class GoneSmartModule : XposedModule() {
                     trace.row("QUEUED", item.track.id, item.queueEntryId, item.queuePosition,
                         item.track.artist, item.track.title)
                 }
-                DetailedMatchHistory.publish(gmmpAppContext, trace.finish())
+                DetailedMatchHistory.publish(gmmpAppContext, trace.finish(),
+                        remoteSettingsPreferences?.getString(DetailedMatchHistory.TOKEN_KEY, null))
             }.onFailure { Log.w(TAG, "MATCH HISTORY | unable to publish queue observation") }
         }
 
