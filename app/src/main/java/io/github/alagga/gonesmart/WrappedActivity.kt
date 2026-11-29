@@ -83,7 +83,7 @@ class WrappedActivity : AppCompatActivity() {
         ))
         gap(content, 24)
 
-        val loading = text("Loading local GMMP snapshots…", 15f)
+        val loading = text("Preparing your Wrapped…", 15f)
         content.addView(loading)
         Thread({
             val store = WrappedSnapshotStore(applicationContext)
