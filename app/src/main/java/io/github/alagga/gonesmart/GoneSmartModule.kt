@@ -403,6 +403,7 @@ class GoneSmartModule : XposedModule() {
         }
     private val wrappedCaptureBusy = AtomicBoolean(false)
     @Volatile private var wrappedAttemptMonth: String? = null
+    @Volatile private var wrappedSuccessfulMonth: String? = null
     @Volatile private var wrappedAttemptElapsedMs = 0L
     private val wrappedMonthHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var wrappedBoundaryTask: Runnable? = null
@@ -443,6 +444,7 @@ class GoneSmartModule : XposedModule() {
 
     private fun maybeCaptureWrapped(autoDjInstance: Any) {
         val month = WrappedSnapshotPolicy.monthKey(System.currentTimeMillis())
+        if (wrappedSuccessfulMonth == month) return
         val now = SystemClock.elapsedRealtime()
         if (wrappedAttemptMonth == month &&
             now - wrappedAttemptElapsedMs < 20L * 60L * 1000L
@@ -456,6 +458,9 @@ class GoneSmartModule : XposedModule() {
                 // The native Room DB can still be initializing when qr appears.
                 repeat(5) { attempt ->
                     if (WrappedSnapshotCollector.collect(app, autoDjInstance)) {
+                        wrappedSuccessfulMonth = WrappedSnapshotPolicy.monthKey(
+                            System.currentTimeMillis()
+                        )
                         return@execute
                     }
                     if (attempt < 4) Thread.sleep(1_000L)
