@@ -72,8 +72,26 @@ class WrappedActivity : AppCompatActivity() {
         ))
         gap(content, 24)
 
-        val stored = WrappedSnapshotStore(this)
-        val latest = stored.latest()
+        val loading = text("Loading local GMMP snapshots…", 15f)
+        content.addView(loading)
+        Thread({
+            val store = WrappedSnapshotStore(applicationContext)
+            val latest = store.latest()
+            val monthly = store.monthly()
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    content.removeView(loading)
+                    populateWrapped(content, latest, monthly)
+                }
+            }
+        }, "GoneSmart-Wrapped-Load").apply { isDaemon = true }.start()
+    }
+
+    private fun populateWrapped(
+        content: LinearLayout,
+        latest: WrappedSnapshot?,
+        monthly: List<WrappedSnapshot>
+    ) {
         if (latest == null || latest.tracks.isEmpty()) {
             content.addView(text("No snapshot available yet", 21f, true))
             gap(content, 10)
@@ -92,7 +110,7 @@ class WrappedActivity : AppCompatActivity() {
             return
         }
 
-        val available = WrappedSnapshotPolicy.periods(stored.monthly(), latest)
+        val available = WrappedSnapshotPolicy.periods(monthly, latest)
         val byKey = available.associateBy { it.key }
         val now = YearMonth.now()
         val possible = mutableListOf(Choice("All time", byKey["all"]))
