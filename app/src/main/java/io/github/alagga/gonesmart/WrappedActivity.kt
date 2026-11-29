@@ -52,6 +52,10 @@ class WrappedActivity : AppCompatActivity() {
     }
     private var selectedDesign = WrappedVisualStyle.VIBRANT
     private val designSwatches = linkedMapOf<WrappedVisualStyle, TextView>()
+    private lateinit var designOptions: LinearLayout
+    private lateinit var standardTab: TextView
+    private lateinit var parodyTab: TextView
+    private var designCategory = WrappedVisualStyle.Category.STANDARD
     private var legacyImageToSave: Bitmap? = null
     private val legacySaveRequest = 7109
 
@@ -74,6 +78,7 @@ class WrappedActivity : AppCompatActivity() {
                     ?: WrappedVisualStyle.VIBRANT.name
             )
         }.getOrDefault(WrappedVisualStyle.VIBRANT)
+        designCategory = selectedDesign.category
         supportActionBar?.hide()
         window.statusBarColor = bg
         window.navigationBarColor = bg
@@ -493,14 +498,72 @@ class WrappedActivity : AppCompatActivity() {
     }
 
     private fun addDesignPicker(content: LinearLayout) {
+        // Two real design tabs, not a horizontal strip of seven tiny labels.
+        // The chosen style remains persistent and is reused for preview,
+        // full-screen cards, sharing and saving.
+        val categories = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        fun categoryTab(
+            label: String, category: WrappedVisualStyle.Category
+        ) = text(label, 15f, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(13), dp(8), dp(13))
+            setOnClickListener {
+                designCategory = category
+                showDesignCategory()
+            }
+        }
+        standardTab = categoryTab("Standard", WrappedVisualStyle.Category.STANDARD)
+        parodyTab = categoryTab("Parody", WrappedVisualStyle.Category.PARODY)
+        categories.addView(standardTab, LinearLayout.LayoutParams(0, dp(48), 1f))
+        categories.addView(parodyTab, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            leftMargin = dp(8)
+        })
+        content.addView(categories)
+        gap(content, 9)
+
+        designOptions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        content.addView(designOptions)
+        showDesignCategory()
+    }
+
+    private fun showDesignCategory() {
+        if (!::designOptions.isInitialized) return
+        standardTab.background = rounded(
+            if (designCategory == WrappedVisualStyle.Category.STANDARD)
+                accent else surface, 14f
+        )
+        parodyTab.background = rounded(
+            if (designCategory == WrappedVisualStyle.Category.PARODY)
+                accent else surface, 14f
+        )
+        standardTab.setTextColor(
+            if (designCategory == WrappedVisualStyle.Category.STANDARD) bg else Color.WHITE
+        )
+        parodyTab.setTextColor(
+            if (designCategory == WrappedVisualStyle.Category.PARODY) bg else Color.WHITE
+        )
+        designSwatches.clear()
+        designOptions.removeAllViews()
+        val designs = WrappedVisualStyle.inCategory(designCategory)
+        if (designCategory == WrappedVisualStyle.Category.PARODY) {
+            designOptions.addView(text(
+                "A playful nod to streaming – made for your own music.",
+                12f, color = 0xFFCEC9D6.toInt()
+            ))
+            gap(designOptions, 10)
+        }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        WrappedVisualStyle.values().forEachIndexed { index, design ->
+        designs.forEachIndexed { index, design ->
             val swatch = text(design.label, 12f, true).apply {
                 gravity = Gravity.CENTER
-                setPadding(dp(3), dp(16), dp(3), dp(16))
+                setPadding(dp(3), dp(13), dp(3), dp(13))
                 setOnClickListener {
                     if (selectedDesign == design) return@setOnClickListener
                     selectedDesign = design
@@ -512,12 +575,12 @@ class WrappedActivity : AppCompatActivity() {
                 }
             }
             designSwatches[design] = swatch
-            row.addView(swatch, LinearLayout.LayoutParams(0, dp(62), 1f).apply {
+            row.addView(swatch, LinearLayout.LayoutParams(0, dp(64), 1f).apply {
                 if (index != 0) leftMargin = dp(6)
             })
         }
+        designOptions.addView(row)
         refreshDesignPicker()
-        content.addView(row)
     }
 
     private fun refreshDesignPicker() {
@@ -530,6 +593,7 @@ class WrappedActivity : AppCompatActivity() {
                 setStroke(if (design == selectedDesign) dp(3) else dp(1),
                     if (design == selectedDesign) Color.WHITE else 0x55FFFFFF)
             }
+            view.alpha = if (design == selectedDesign) 1f else 0.90f
         }
     }
 
