@@ -49,6 +49,17 @@ class RecommendationProviderPolicyTest {
     }
 
     @Test
+    fun resetDefaultsMatchSmartWeightsAndCoverAllProviders() {
+        val defaults = RecommendationProviderPolicy.defaultWeightPreferences()
+        val smart = RecommendationProviderPolicy.from(GoneSmartOptions())
+        assertEquals(RecommendationProvider.entries.size, defaults.size)
+        assertEquals(smart.weight(RecommendationProvider.LISTENBRAINZ).toFloat(), defaults.getValue(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT), 0.0001f)
+        assertEquals(smart.weight(RecommendationProvider.LASTFM).toFloat(), defaults.getValue(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT), 0.0001f)
+        assertEquals(smart.weight(RecommendationProvider.LOCAL_PLAYLIST).toFloat(), defaults.getValue(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT), 0.0001f)
+        assertEquals(smart.weight(RecommendationProvider.LOCAL_LIBRARY).toFloat(), defaults.getValue(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT), 0.0001f)
+    }
+
+    @Test
     fun customWeightsAreClamped() {
         val policy = RecommendationProviderPolicy.from(
             GoneSmartOptions(

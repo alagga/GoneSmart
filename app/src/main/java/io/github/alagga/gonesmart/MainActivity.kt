@@ -459,19 +459,19 @@ class MainActivity : AppCompatActivity() {
         if (recommendationOptions.recommendationMode == RecommendationMode.SMART) {
             container.addView(infoCard(
                 title = "Smart weighting",
-                body = "GoneSmart uses all stable sources automatically: Local Playlists ×1.00, ListenBrainz ×1.00, Last.fm ×0.95 and Local Library ×0.55, with balanced down-weighting for very large playlists and balanced controlled variety among near-equal final matches. Network sources run in parallel; GoneSmart can refine these defaults in future updates."
+                body = "GoneSmart automatically balances all recommendation sources to find related music and keep your mix varied."
             ))
         } else {
             container.addView(settingGroup(listOf(
-                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, "P", "Local Playlists", "Use co-occurrence in your normal GMMP playlists as a personal recommendation signal.", COLOR_GREEN),
+                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, "P", "Local Playlists", "Find related music in your regular playlists.", COLOR_GREEN),
                 SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, "A", "Local Library", "Recommendations based on related albums and music folders.", COLOR_GREEN),
-                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED, "L", "ListenBrainz", "Use recording similarity and a lower-confidence similar-artist fallback.", COLOR_ACCENT),
-                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, "F", "Last.fm", "Use similar-track data and the bounded artist/top-track fallback.", COLOR_AMBER)
+                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED, "L", "ListenBrainz", "Find similar songs and artists using ListenBrainz.", COLOR_ACCENT),
+                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, "F", "Last.fm", "Find similar songs and artists using Last.fm.", COLOR_AMBER)
             )))
             container.addView(verticalGap(10))
             container.addView(providerWeightCard(
                 title = "Local Playlist weight",
-                subtitle = "How strongly personal playlist co-occurrence influences the final ranking.",
+                subtitle = "Influence of your regular playlists on recommendations.",
                 key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT,
                 value = recommendationOptions.localPlaylistProviderWeight,
                 enabled = recommendationOptions.localPlaylistProviderEnabled
@@ -479,7 +479,7 @@ class MainActivity : AppCompatActivity() {
             container.addView(verticalGap(10))
             container.addView(providerWeightCard(
                 title = "Local Library weight",
-                subtitle = "How strongly related albums and folders influence the final ranking.",
+                subtitle = "Influence of related albums and music folders.",
                 key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT,
                 value = recommendationOptions.localLibraryProviderWeight,
                 enabled = recommendationOptions.localLibraryProviderEnabled
@@ -487,7 +487,7 @@ class MainActivity : AppCompatActivity() {
             container.addView(verticalGap(10))
             container.addView(providerWeightCard(
                 title = "ListenBrainz weight",
-                subtitle = "How strongly ListenBrainz evidence influences the final ranking.",
+                subtitle = "Influence of ListenBrainz recommendations.",
                 key = GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT,
                 value = recommendationOptions.listenBrainzProviderWeight,
                 enabled = recommendationOptions.listenBrainzProviderEnabled
@@ -495,20 +495,23 @@ class MainActivity : AppCompatActivity() {
             container.addView(verticalGap(10))
             container.addView(providerWeightCard(
                 title = "Last.fm weight",
-                subtitle = "How strongly Last.fm evidence influences the final ranking.",
+                subtitle = "Influence of Last.fm recommendations.",
                 key = GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT,
                 value = recommendationOptions.lastFmProviderWeight,
                 enabled = recommendationOptions.lastFmProviderEnabled
             ))
             container.addView(verticalGap(10))
+            container.addView(outlineButton("Reset weights to defaults") {
+                settingsRepository.resetRecommendationWeights()
+                RecommendationProviderPolicy.defaultWeightPreferences().forEach { (key, value) ->
+                    providerWeightSliders[key]?.value = value
+                }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
+            container.addView(verticalGap(10))
             container.addView(playlistSizeWeightingCard(recommendationOptions))
             container.addView(verticalGap(10))
             container.addView(recommendationVarietyCard(recommendationOptions))
-            container.addView(verticalGap(10))
-            container.addView(infoCard(
-                title = "Provider priority",
-                body = "Weights control recommendation priority. Request order is intentionally not configurable because ListenBrainz and Last.fm run in parallel, avoiding unnecessary waiting for one service before the other can start."
-            ))
+
         }
 
         container.addView(verticalGap(24))
@@ -567,9 +570,9 @@ class MainActivity : AppCompatActivity() {
         content.addView(row)
         content.addView(textView(
             if (options.recommendationMode == RecommendationMode.SMART)
-                "Recommended. GoneSmart chooses stable sources and balanced weights automatically. Tap to customize."
+                "Recommended. GoneSmart automatically balances all recommendation sources. Tap to customize."
             else
-                "Choose providers, their ranking weights and how strongly very large playlists are down-weighted. Tap to return to Smart.",
+                "Choose your recommendation sources and how much they influence your mix.",
             13f,
             COLOR_TEXT_SECONDARY
         ).apply { setPadding(0, dp(5), 0, 0) })
@@ -618,7 +621,8 @@ class MainActivity : AppCompatActivity() {
         val valueText = textView(providerWeightLabel(value), 15f, COLOR_ACCENT, bold = true)
         titleRow.addView(valueText)
         content.addView(titleRow)
-        content.addView(textView(subtitle, 13f, COLOR_TEXT_SECONDARY).apply {
+        val defaultWeight = RecommendationProviderPolicy.defaultWeightPreferences().getValue(key)
+        content.addView(textView("$subtitle\nDefault: ${providerWeightLabel(defaultWeight.toDouble())}", 13f, COLOR_TEXT_SECONDARY).apply {
             setPadding(0, dp(5), 0, dp(8))
         })
 
@@ -1007,7 +1011,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("RECOMMENDATION SOURCES"))
         container.addView(infoCard(
             title = "Local Playlists + Local Library + ListenBrainz + Last.fm",
-            body = "Smart mode combines personal co-occurrence from your normal local playlists and related albums and folders with ListenBrainz and Last.fm. ListenBrainz and Last.fm run in parallel when online; your full GMMP library stays local and is matched on-device. Custom mode lets you disable sources or change their ranking weights. GoneSmart does not stream music from any provider."
+            body = "Smart mode combines your regular playlists, related albums and folders, and online recommendations from ListenBrainz and Last.fm. In Custom mode, choose sources and adjust their weights. Local sources work offline. GoneSmart only plays music already in your library."
         ))
         container.addView(verticalGap(12))
         container.addView(outlineButton("Open ListenBrainz") {

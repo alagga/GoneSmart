@@ -95,6 +95,19 @@ class GoneSmartSettingsRepository(
             ?.apply()
     }
 
+    fun resetRecommendationWeights() {
+        val defaults = RecommendationProviderPolicy.defaultWeightPreferences()
+        val localEditor = localPreferences.edit()
+        defaults.forEach { (key, value) -> localEditor.putFloat(key, value) }
+        localEditor.apply()
+
+        remotePreferences()?.edit()?.let { remoteEditor ->
+            remoteEditor.putBoolean(GoneSmartSettingsKeys.KEY_INITIALIZED, true)
+            defaults.forEach { (key, value) -> remoteEditor.putFloat(key, value) }
+            remoteEditor.apply()
+        }
+    }
+
     fun setString(key: String, value: String) {
         localPreferences.edit().putString(key, value).apply()
         remotePreferences()

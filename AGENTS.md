@@ -10,6 +10,7 @@
 
 - Current explicit maintainer instructions override this file.
 - Communicate with the maintainer in **German**. Public repository documentation and the companion UI remain English.
+- **User-facing copy:** write settings, descriptions, dialogs, status messages and Help for the end user. Explain what a feature does, when it is useful and what changing a setting means in concise, plain language. Do not expose implementation details (internal hooks, request scheduling, scoring internals, storage/cache architecture or compatibility probes) unless the user needs them for an informed choice or a diagnostic action. Put developer detail in Logcat and technical documentation. Keep actual user controls, default values, limitations and actionable error guidance clear. Review new or changed UI copy during every feature audit; preserve GMMP localization rules.
 - Work from the actual GitHub repository; never reconstruct current code from chat snippets alone.
 - Check the current branch head before editing and do not overwrite commits that appeared during the task.
 - **Do not create temporary branches unless the maintainer explicitly asks for one.** Work on the active feature branch. If one-off CI/helper infrastructure is unavoidable, remove it in the same task and leave no release-tree residue.

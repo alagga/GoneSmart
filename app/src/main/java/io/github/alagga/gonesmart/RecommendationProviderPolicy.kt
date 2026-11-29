@@ -83,17 +83,29 @@ data class RecommendationProviderPolicy(
         const val SMART_LOCAL_PLAYLIST_WEIGHT = 1.00
         const val SMART_LOCAL_LIBRARY_WEIGHT = 0.55
 
+        fun defaultWeights(): Map<RecommendationProvider, Double> = mapOf(
+            RecommendationProvider.LISTENBRAINZ to SMART_LISTENBRAINZ_WEIGHT,
+            RecommendationProvider.LASTFM to SMART_LASTFM_WEIGHT,
+            RecommendationProvider.LOCAL_PLAYLIST to SMART_LOCAL_PLAYLIST_WEIGHT,
+            RecommendationProvider.LOCAL_LIBRARY to SMART_LOCAL_LIBRARY_WEIGHT
+        )
+
+        internal fun defaultWeightPreferences(): Map<String, Float> =
+            defaultWeights().mapKeys { (provider, _) ->
+                when (provider) {
+                    RecommendationProvider.LISTENBRAINZ -> GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT
+                    RecommendationProvider.LASTFM -> GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT
+                    RecommendationProvider.LOCAL_PLAYLIST -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT
+                    RecommendationProvider.LOCAL_LIBRARY -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT
+                }
+            }.mapValues { (_, value) -> value.toFloat() }
+
         fun from(options: GoneSmartOptions): RecommendationProviderPolicy {
             if (options.recommendationMode == RecommendationMode.SMART) {
                 return RecommendationProviderPolicy(
                     mode = RecommendationMode.SMART,
                     enabledProviders = RecommendationProvider.entries.toSet(),
-                    providerWeights = mapOf(
-                        RecommendationProvider.LISTENBRAINZ to SMART_LISTENBRAINZ_WEIGHT,
-                        RecommendationProvider.LASTFM to SMART_LASTFM_WEIGHT,
-                        RecommendationProvider.LOCAL_PLAYLIST to SMART_LOCAL_PLAYLIST_WEIGHT,
-                        RecommendationProvider.LOCAL_LIBRARY to SMART_LOCAL_LIBRARY_WEIGHT
-                    ),
+                    providerWeights = defaultWeights(),
                     playlistSizeWeighting = PlaylistSizeWeighting.BALANCED,
                     variety = RecommendationVariety.BALANCED
                 )
