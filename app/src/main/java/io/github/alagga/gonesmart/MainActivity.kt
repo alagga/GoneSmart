@@ -110,6 +110,8 @@ class MainActivity : AppCompatActivity() {
     private val tabButtons = linkedMapOf<Tab, LinearLayout>()
     private val tabIconBackgrounds = linkedMapOf<Tab, FrameLayout>()
     private val tabLabels = linkedMapOf<Tab, TextView>()
+    private var homeWrappedDot: View? = null
+    private var shownWrappedNoticeKey: String? = null
 
     private val diagnosticNotificationRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -167,6 +169,14 @@ class MainActivity : AppCompatActivity() {
         settingsRepository.synchronizeWithFramework()
         refreshSettingsSwitches()
         refreshStatus()
+        val wrappedNotice = WrappedNoticeStore.pending(this)
+        homeWrappedDot?.visibility =
+            if (wrappedNotice != null) View.VISIBLE else View.GONE
+        if (activeTab == Tab.HOME &&
+            wrappedNotice?.key != shownWrappedNoticeKey
+        ) {
+            showTab(Tab.HOME)
+        }
         handler.removeCallbacks(statusTicker)
         handler.post(statusTicker)
     }
@@ -283,6 +293,21 @@ class MainActivity : AppCompatActivity() {
             layoutParams = FrameLayout.LayoutParams(dp(25), dp(25), Gravity.CENTER)
         }
         iconHolder.addView(icon)
+        if (tab == Tab.HOME) {
+            // A tiny dot keeps new monthly/yearly recaps discoverable even
+            // while the user is on Smart DJ, UI, Logs or Help.
+            val dot = View(this).apply {
+                background = rounded(COLOR_AMBER, 8f)
+                visibility = if (WrappedNoticeStore.pending(this@MainActivity) != null)
+                    View.VISIBLE else View.GONE
+            }
+            iconHolder.addView(dot, FrameLayout.LayoutParams(dp(9), dp(9),
+                Gravity.TOP or Gravity.RIGHT).apply {
+                topMargin = dp(3)
+                rightMargin = dp(11)
+            })
+            homeWrappedDot = dot
+        }
         item.addView(iconHolder)
 
         val labelView = textView(label, 13f, COLOR_TEXT_SECONDARY, bold = false).apply {
@@ -428,14 +453,46 @@ class MainActivity : AppCompatActivity() {
             body = "Optional GMMP extensions independent of Smart DJ: playlist and Smart-Playlist folders, multi-selection, Playlist Link, Flip and Track Auto-DJ. Configure them in the UI tab."
         ))
         container.addView(verticalGap(12))
-        container.addView(infoCard(
-            title = "GMMP Wrapped · by GoneSmart",
-            body = "A colorful listening recap from GMMP play counts. All time is available from the first snapshot; completed months and years require saved boundary snapshots. No continuous tracking."
-        ))
-        container.addView(verticalGap(10))
-        container.addView(actionButton("Open GMMP Wrapped") {
-            startActivity(Intent(this, WrappedActivity::class.java))
+        val wrappedNotice = WrappedNoticeStore.pending(this)
+        shownWrappedNoticeKey = wrappedNotice?.key
+        val wrappedCard = card().apply {
+            strokeColor = if (wrappedNotice != null) COLOR_AMBER else COLOR_ACCENT
+            strokeWidth = dp(1)
+            setCardBackgroundColor(COLOR_SURFACE_2)
+            setContentPadding(dp(20), dp(20), dp(20), dp(20))
+        }
+        val wrappedContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val wrappedHeadline = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        wrappedHeadline.addView(
+            textView("GMMP Wrapped", 21f, COLOR_TEXT, bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        if (wrappedNotice != null) {
+            wrappedHeadline.addView(textView("NEW", 12f, COLOR_BG, bold = true).apply {
+                background = rounded(COLOR_AMBER, 12f)
+                setPadding(dp(11), dp(5), dp(11), dp(5))
+                gravity = Gravity.CENTER
+            })
+        }
+        wrappedContent.addView(wrappedHeadline)
+        wrappedContent.addView(textView("by GoneSmart", 13f, COLOR_ACCENT).apply {
+            setPadding(0, dp(4), 0, 0)
         })
+        wrappedContent.addView(textView(
+            wrappedNotice?.label ?: "Your music. Your highlights. Your story.",
+            15f, COLOR_TEXT_SECONDARY
+        ).apply { setPadding(0, dp(14), 0, dp(12)) })
+        wrappedContent.addView(actionButton(
+            if (wrappedNotice != null) "Discover your new Wrapped"
+            else "Explore Wrapped"
+        ) { startActivity(Intent(this, WrappedActivity::class.java)) })
+        wrappedCard.addView(wrappedContent)
+        container.addView(wrappedCard)
         container.addView(verticalGap(24))
         container.addView(sectionTitle("SETTINGS"))
         container.addView(infoCard(
