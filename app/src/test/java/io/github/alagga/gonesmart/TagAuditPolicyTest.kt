@@ -48,6 +48,40 @@ class TagAuditPolicyTest {
         }
     }
 
+    @Test fun youtubeChannelAndCombinedTitleAreReviewOnly() {
+        val t = track(title = "Actual Artist – Song (DubVision Remix) [Official Music Video]",
+            artist = "Upload Channel - Topic", filename = "Actual Artist - Song (DubVision Remix).mp3")
+        val findings = TagAuditPolicy.inspect(t)
+        assertEquals("Actual Artist", findings.single { it.field == "Artist" }.proposed)
+        assertEquals("Song (DubVision Remix)", findings.single { it.field == "Title" }.proposed)
+        assertTrue(findings.all { it.confidence == TagAuditConfidence.REVIEW })
+        assertFalse(TagAuditPolicy.canLookup(t))
+    }
+
+    @Test fun filenameFallbackPreservesRemixAndDoesNotGuessMultipleDashes() {
+        val good = TagAuditPolicy.inspect(track(title = "Unbekannt", artist = "None",
+            filename = "Actual Artist – Song (Extended Mix).mp3"))
+        assertEquals("Song (Extended Mix)", good.single { it.field == "Title" }.proposed)
+        assertEquals("Actual Artist", good.single { it.field == "Artist" }.proposed)
+        val ambiguous = TagAuditPolicy.inspect(track(title = "", artist = "",
+            filename = "Artist - Song - Version.mp3"))
+        assertTrue(ambiguous.filter { it.field in setOf("Artist", "Title") }.all { it.proposed == null })
+    }
+
+    @Test fun taskerDownloadMarkersPreserveVersionAndLegitimateNames() {
+        for (marker in listOf("Offizielles Video", "HQ Audio", "Full Song", "Lyrics Video", "Official", "Audio", "Free", "Out Now!")) {
+            val finding = TagAuditPolicy.inspect(track(title = "Song (Extended Mix) [$marker]"))
+                .single { it.field == "Title" }
+            assertEquals("Song (Extended Mix)", finding.proposed)
+        }
+        assertFalse(TagAuditPolicy.inspect(track(artist = "Above & Beyond",
+            filename = "Above & Beyond - Song.mp3")).any { it.field == "Artist" })
+        assertFalse(TagAuditPolicy.inspect(track(artist = "Earth, Wind & Fire",
+            filename = "Earth, Wind & Fire - Song.mp3")).any { it.field == "Artist" })
+        assertNull(TagAuditPolicy.inspect(track(artist = "Artist feat. Guest",
+            filename = "Artist feat. Guest - Song.mp3")).single { it.field == "Artist" }.proposed)
+    }
+
     @Test fun suspiciousAlbumIsNotAutomaticallyDeleted() {
         val finding = TagAuditPolicy.inspect(track(album = "Speedy EDM 2026")).single()
         assertEquals(TagAuditConfidence.REVIEW, finding.confidence)

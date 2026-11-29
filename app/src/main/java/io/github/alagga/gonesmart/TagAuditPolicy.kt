@@ -25,11 +25,9 @@ internal data class TagAuditFinding(
 )
 
 internal object TagAuditPolicy {
-    private val missing = setOf("", "unknown", "unknown artist", "unknown title", "<unknown>", "unbekannt", "?")
-    private val promoSuffix = Regex("""(?i)\s*(?:\((?:official (?:music video|video|audio)|free (?:download|dl)|out now!?)\)|\[(?:official (?:music video|video|audio)|free (?:download|dl)|out now!?)\])\s*$""")
+    private fun absent(value: String) = TagAuditImportPolicy.missing(value)
     private val suspicious = Regex("""(?i)\b(?:speedy\s*edm|free\s+download|official\s+(?:music\s+video|audio)|(?:https?://|www\.))""")
     private val versionWord = Regex("""(?i)\b(?:remix|bootleg|mashup|rework)\b""")
-    private val normalizer = TrackMetadataNormalizer()
     private val namedRemix = Regex("""(?i)^(.+?)\s+(?:remix|bootleg|rework)$""")
     private val trailingVersion = Regex("""(?:\(([^()]+)\)|\[([^\[\]]+)\])\s*$""")
     private val genericRemixer = Regex("""(?i)^(?:original|extended|radio|club|vip|official|unofficial|instrumental|vocal|dub|free|unknown|my|new|old|live|acoustic|remastered|(?:19|20)\d{2})(?:\s+.*)?$""")
@@ -40,7 +38,7 @@ internal object TagAuditPolicy {
     private fun artistKey(value: String) = value.trim().lowercase(Locale.ROOT)
 
     private fun namedRemixer(title: String): String? {
-        val clean = promoSuffix.replace(title, "").trim()
+        val clean = TagAuditImportPolicy.cleanTitle(title)
         val bracket = trailingVersion.find(clean) ?: return null
         val label = bracket.groupValues[1].ifBlank { bracket.groupValues[2] }
         val name = namedRemix.matchEntire(label.trim())?.groupValues?.get(1)?.trim() ?: return null
@@ -48,37 +46,15 @@ internal object TagAuditPolicy {
             !suspicious.containsMatchIn(it) && !versionWord.containsMatchIn(it) }
     }
 
-    private fun absent(value: String) = value.trim().lowercase(Locale.ROOT) in missing
-
     fun inspect(track: TagAuditTrack): List<TagAuditFinding> = buildList {
-        val normalized = normalizer.normalize(track.artist, track.title, track.filename)
-        if (absent(track.title) || track.title.equals(track.filename, ignoreCase = true)) {
-            add(TagAuditFinding("Title", track.title, normalized.searchTitle.takeIf { it.isNotBlank() && !absent(it) },
-                "Missing or filename-like indexed title; raw tag needs verification", TagAuditConfidence.REVIEW))
-        }
-        if (absent(track.artist)) {
-            add(TagAuditFinding("Artist", track.artist, normalized.searchArtist.takeIf { it.isNotBlank() && !absent(it) },
-                "Missing artist; inferred identity needs verification", TagAuditConfidence.REVIEW))
-        }
+        val local = TagAuditImportPolicy.inspect(track)
+        addAll(local)
         listOf("Title" to track.title, "Artist" to track.artist, "Album" to track.album,
             "Album artist" to track.albumArtist, "Composer" to track.composer).forEach { (field, value) ->
-            if (field == "Title" && !absent(value)) {
-                val clean = promoSuffix.replace(value, "").trim()
-                if (clean.isNotBlank() && clean != value && !promoSuffix.containsMatchIn(clean)) {
-                    add(TagAuditFinding(field, value, clean, "Explicit trailing promotional marker",
-                        TagAuditConfidence.CLEAR_TEXT))
-                    return@forEach
-                }
-            }
-            if (suspicious.containsMatchIn(value)) {
+            if (suspicious.containsMatchIn(value) && local.none { it.field == field }) {
                 add(TagAuditFinding(field, value, null, "Possible promotional or website text",
                     TagAuditConfidence.REVIEW))
             }
-        }
-        if (!absent(track.title) && !absent(track.artist) &&
-            track.title.startsWith(track.artist + " - ", ignoreCase = true)) {
-            add(TagAuditFinding("Title", track.title, track.title.substring(track.artist.length + 3).takeIf { it.isNotBlank() },
-                "Artist may be duplicated in title", TagAuditConfidence.REVIEW))
         }
         if (versionWord.containsMatchIn(track.title) || versionWord.containsMatchIn(track.filename)) {
             val remixer = namedRemixer(track.title)
@@ -89,7 +65,7 @@ internal object TagAuditPolicy {
                 if (remixer == null) "Remixer identity unresolved; raw remixer tag not read"
                 else "Title-derived remixer candidate; raw TPE4 not read",
                 TagAuditConfidence.REVIEW))
-            if (remixer != null && !known && !absent(track.artist)) {
+            if (remixer != null && !known && !absent(track.artist) && local.none { it.field == "Artist" }) {
                 val unambiguousCredit = !ambiguousCredit.containsMatchIn(remixer) && !remixer.contains(';')
                 val proposed = if (unambiguousCredit)
                     (credits + remixer).joinToString("; ") else null
@@ -117,5 +93,6 @@ internal object TagAuditPolicy {
             "Last.fm track community tags; review genre and recording version", TagAuditConfidence.REVIEW)
     }
 
-    fun canLookup(track: TagAuditTrack) = !absent(track.artist) && !absent(track.title)
+    fun canLookup(track: TagAuditTrack) = TagAuditImportPolicy.canLookup(track) &&
+        !suspicious.containsMatchIn(track.artist) && !suspicious.containsMatchIn(track.title)
 }

@@ -149,7 +149,7 @@ class TagAuditActivity : AppCompatActivity() {
                 post(token) {
                     rows = inspected
                     status.text = "Read " + rows.size + " current GMMP tracks. " +
-                        if (genresOnly) "Start online lookup to review all eligible genres." else "Review the selected tag fields."
+                        if (genresOnly) "Start online lookup to review eligible genres. Suspect Artist/Title tags are skipped." else "Review the selected tag fields."
                     report("Tag audit live scan: " + rows.size + " tracks; genreMode=" + genresOnly)
                     finishWork()
                 }
@@ -174,7 +174,7 @@ class TagAuditActivity : AppCompatActivity() {
         val candidates = rows.filter { (selected.isEmpty() || it.track.key in selected) &&
             it.track.key !in lookedUp && TagAuditPolicy.canLookup(it.track) }.take(100)
         if (candidates.isEmpty()) {
-            status.text = "No remaining eligible tracks in this selection."
+            status.text = "No remaining eligible tracks. Resolve local Artist/Title findings and rescan before online lookup."
             return
         }
         androidx.appcompat.app.AlertDialog.Builder(this)
