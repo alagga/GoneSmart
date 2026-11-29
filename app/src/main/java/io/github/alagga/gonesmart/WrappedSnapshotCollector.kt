@@ -32,12 +32,9 @@ internal object WrappedSnapshotCollector {
     """
 
     fun collect(context: Context, autoDj: Any): Boolean {
-        val resolver = context.contentResolver
-        val status = runCatching {
-            resolver.call(WrappedTransfer.URI, WrappedTransfer.STATUS, null, null)
-        }.getOrNull()
+        val status = WrappedTransfer.call(context, WrappedTransfer.STATUS)
         if (status?.getBoolean(WrappedTransfer.KEY_OK) != true) {
-            Log.w(TAG, "Wrapped companion bridge unavailable")
+            Log.w(TAG, "Wrapped companion unavailable (both transports)")
             return false
         }
 
@@ -87,10 +84,8 @@ internal object WrappedSnapshotCollector {
         if (tracks.isEmpty() || tracks.size > 100_000) return false
         val session = UUID.randomUUID().toString()
         fun send(method: String, extras: Bundle): Boolean =
-            runCatching {
-                resolver.call(WrappedTransfer.URI, method, null, extras)
-                    ?.getBoolean(WrappedTransfer.KEY_OK, false) == true
-            }.getOrDefault(false)
+            WrappedTransfer.call(context, method, extras)
+                ?.getBoolean(WrappedTransfer.KEY_OK, false) == true
 
         val begin = Bundle().apply {
             putString(WrappedTransfer.KEY_SESSION, session)
