@@ -89,10 +89,30 @@ class WrappedActivity : AppCompatActivity() {
             val store = WrappedSnapshotStore(applicationContext)
             val latest = store.latest()
             val monthly = store.monthly()
+            if (latest == null) {
+                // Do not depend on a future queue refill or Auto-DJ restart.
+                // The live GMMP module listens for this targeted request.
+                WrappedCaptureRequest.send(applicationContext)
+            }
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
                     content.removeView(loading)
                     populateWrapped(content, latest, monthly)
+                }
+            }
+            if (latest == null) {
+                // Observe for a bounded interval, not a permanent polling
+                // service. A successful capture refreshes the actual story
+                // without requiring the user to close and reopen GoneSmart.
+                repeat(30) {
+                    if (isFinishing || isDestroyed) return@Thread
+                    Thread.sleep(1_000L)
+                    if (store.latest() != null) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) recreate()
+                        }
+                        return@Thread
+                    }
                 }
             }
         }, "GoneSmart-Wrapped-Load").apply { isDaemon = true }.start()
