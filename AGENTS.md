@@ -17,6 +17,10 @@
 - After code changes, the branch is not green until the normal Build workflow succeeds on the **exact head**: unit tests, Debug APK, unsigned Release smoke test and Debug APK upload.
 - Do not merge to `main`, tag or publish a release unless explicitly requested.
 
+### Music-library maintenance continuation
+
+Before working on the ID3 Tag Checker, shared metadata normalization or Date Added Reconstruction, read [the durable implementation contract and open-task checklist](docs/LIBRARY_MAINTENANCE_HANDOFF.md) together with [ID3 Tag Checker](docs/ID3_TAG_CHECKER.md) and [Date Added Reconstruction](docs/DATE_ADDED_RECONSTRUCTION.md). Keep the handoff current when requirements or implementation status change. Preview is not write authority; no Apply without verified native writer and durable undo.
+
 ## 2. Native-first is mandatory
 
 GoneSmart extends GMMP; it does not replace existing GMMP behavior with parallel implementations.

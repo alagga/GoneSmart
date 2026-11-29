@@ -18,10 +18,11 @@ fan rankings, MP4 export or retroactive reconstruction of earlier years
 without data. See [feature design and limitations](GMMP_WRAPPED.md).
 **Not yet shipped**; CI and device acceptance are required.
 
-## Further ideas
+## In development: Music library maintenance
 
-- Explore a **QoL ID3 tag checker and tagger** to find missing/inconsistent
-  metadata and offer user-reviewed tag corrections. Not implemented.
+Read-only ID3 Tag Checker and Date Added Reconstruction previews are implemented on feature/id3-tag-checker and merged into integration/feature-testing. Native writes, durable undo and verified external recording/release identification are still pending. See [the detailed implementation contract and open-task checklist](LIBRARY_MAINTENANCE_HANDOFF.md).
+
+## Further ideas
 - Evaluate SoundCloud as an additional recommendation provider if safe distributed-client authentication is feasible.
 - Explore Local Folder Affinity: use the local music folder structure as an additional recommendation signal for Smart Auto-DJ.
 - Explore Smart Playlist Affinity: optionally include Smart Playlists as a weaker local recommendation signal.

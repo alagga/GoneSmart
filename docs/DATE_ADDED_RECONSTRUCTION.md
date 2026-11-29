@@ -1,5 +1,7 @@
 # Date Added Reconstruction
 
+See [the durable implementation contract and checklist](LIBRARY_MAINTENANCE_HANDOFF.md) for the maintainer's complete scope, personal chronology preference, evidence priority, planned native mutation and undo gates.
+
 Read-only QoL preview, limited to the earliest dense GMMP date-added cohort: at least 30 valid dates, no gap over 15 minutes, maximum 24 hours from the first date. This is a conservative heuristic, not proof of an initial import; later groups are not considered, and ambiguous/sparse earliest cohorts fail closed. A later import within the same dense interval cannot be distinguished from the initial scan without independent evidence. No mutations are available.
 
 Personal mode prioritizes accessible local file modification timestamps (not proven download dates), then an exact album-and-folder cohort with at least two agreeing file times within 31 days, then unambiguous year hints in album/folder names, then optional release-year fallback. Release mode uses indexed release year only, without claiming verification. Year-only estimates use January 1 in the device timezone, explicitly labelled. Candidates must precede the first import time; file/cohort hints must not precede the indexed release year if plausible. Unknown dates remain unchanged. No random date, network requests, file-time modifications, persistent logging, or extra database query; timestamp observation is limited to explicit chronology scans using the existing live GMMP reader.
