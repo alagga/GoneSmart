@@ -117,7 +117,7 @@ class LocalLibraryMatcher(
         ).preparationResult
     }
 
-    fun match(
+    internal fun match(
         recommendations:
         List<RecommendationCandidate>,
 
@@ -125,7 +125,8 @@ class LocalLibraryMatcher(
         List<GmmpLibraryTrack>,
 
         excludedTrackIds:
-        Set<Long>
+        Set<Long>,
+        diagnostic: MatchHistoryTrace? = null
     ): List<LocalRecommendationMatch> {
 
         if (
@@ -231,6 +232,7 @@ class LocalLibraryMatcher(
 
         var exactRecommendationCount =
             0
+        var diagnosticMisses = 0
 
         preparedRecommendations
             .forEach { prepared ->
@@ -248,6 +250,11 @@ class LocalLibraryMatcher(
                         tracks = exactTracks
                     )
 
+                if (diagnostic != null && scored.isEmpty() && diagnosticMisses < 24) {
+                    diagnosticMisses++
+                    diagnostic.row("EXACT_MISS", prepared.recommendation.artist,
+                        prepared.recommendation.title, exactTracks.size)
+                }
                 if (
                     scored.isNotEmpty()
                 ) {

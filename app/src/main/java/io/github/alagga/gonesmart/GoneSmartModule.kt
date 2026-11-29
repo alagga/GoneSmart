@@ -285,6 +285,7 @@ class GoneSmartModule : XposedModule() {
 
             if (
                 key != GoneSmartSettingsKeys.KEY_SHOW_STATUS_MESSAGES &&
+                key != GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY &&
                 key != GoneSmartSettingsKeys.KEY_MULTI_PLAYLIST &&
                 key != GoneSmartSettingsKeys.KEY_PLAYLIST_FOLDERS &&
                 key != GoneSmartSettingsKeys.KEY_SMART_PLAYLIST_FOLDERS &&
@@ -7553,6 +7554,16 @@ class GoneSmartModule : XposedModule() {
         rescueCandidateTarget: Int
     ): List<Long> {
 
+        val trace = if (options.detailedMatchHistory) MatchHistoryTrace(
+            "${android.os.Process.myPid()}-${System.nanoTime()}"
+        ) else null
+        trace?.row("BATCH", System.currentTimeMillis(), BuildConfig.GIT_REVISION,
+            session.sessionId, generation, targetPoolSize)
+        if (trace != null) seeds.forEach {
+            trace.row("SEED", it.track.id, it.type, it.recency, seedWeight(it), it.track.artist, it.track.title)
+        }
+        var traceOutcome = "empty_or_cancelled"
+
         return try {
 
             artistCatalog.ensureLoaded(
@@ -7576,6 +7587,8 @@ class GoneSmartModule : XposedModule() {
 
             val providerPolicy =
                 RecommendationProviderPolicy.from(options)
+            trace?.row("POLICY", providerPolicy.mode, providerPolicy.playlistSizeWeighting,
+                providerPolicy.enabledProviders.joinToString(",") { "${it.name}=${providerPolicy.weight(it)}" })
 
             Log.i(
                 TAG,
@@ -7873,7 +7886,8 @@ class GoneSmartModule : XposedModule() {
                     .match(
                         recommendations = activeRecommendations,
                         library = library,
-                        excludedTrackIds = excludedTrackIds
+                        excludedTrackIds = excludedTrackIds,
+                        diagnostic = trace
                     )
 
             var directLocalTrackCount =
@@ -7903,7 +7917,8 @@ class GoneSmartModule : XposedModule() {
                     directLocalMatches = localLibraryMatcher.match(
                         recommendations = activeRecommendations,
                         library = library,
-                        excludedTrackIds = excludedTrackIds
+                        excludedTrackIds = excludedTrackIds,
+                        diagnostic = trace
                     )
                     directLocalTrackCount = directLocalMatches.map { it.track.id }
                         .distinct().size
@@ -7969,7 +7984,8 @@ class GoneSmartModule : XposedModule() {
                                 .match(
                                     recommendations = activeRecommendations,
                                     library = library,
-                                    excludedTrackIds = excludedTrackIds
+                                    excludedTrackIds = excludedTrackIds,
+                        diagnostic = trace
                                 )
 
                         directLocalTrackCount =
@@ -8100,7 +8116,8 @@ class GoneSmartModule : XposedModule() {
                                 .match(
                                     recommendations = activeRecommendations,
                                     library = library,
-                                    excludedTrackIds = excludedTrackIds
+                                    excludedTrackIds = excludedTrackIds,
+                        diagnostic = trace
                                 )
 
                         artistFallbackMatches =
@@ -8161,6 +8178,13 @@ class GoneSmartModule : XposedModule() {
             val currentOptions =
                 options
 
+            if (trace != null) {
+                trace.row("COUNTS", activeRecommendations.size, directLocalMatches.size,
+                    artistFallbackMatches.size, rawLocalMatches.size, excludedTrackIds.size)
+                // Final output and matched tracks are logged before the larger
+                // provider candidate inventory, so a cap never hides the result.
+            }
+
             val ratingProfile =
                 localPreferenceRanker
                     .ratingThresholdProfile(
@@ -8169,6 +8193,8 @@ class GoneSmartModule : XposedModule() {
                         options = currentOptions
                     )
 
+            trace?.row("RATING", ratingProfile.minimumRatingStars,
+                ratingProfile.smartMedianRatingStars, ratingProfile.effectiveRatingStars)
             val rankedLocalMatches =
                 localPreferenceRanker
                     .rank(
@@ -8176,7 +8202,8 @@ class GoneSmartModule : XposedModule() {
                         library = library,
                         seeds = seeds,
                         duplicateContextTracks = duplicateContextTracks,
-                        options = currentOptions
+                        options = currentOptions,
+                        diagnostic = trace
                     )
 
             var qualityMatches =
@@ -8213,7 +8240,8 @@ class GoneSmartModule : XposedModule() {
                             library = library,
                             seeds = seeds,
                             duplicateContextTracks = duplicateContextTracks,
-                            options = fallbackOptions
+                            options = fallbackOptions,
+                            diagnostic = trace
                         )
 
                 val fallbackQualityMatches =
@@ -8258,6 +8286,30 @@ class GoneSmartModule : XposedModule() {
                 return emptyList()
             }
 
+            traceOutcome = if (qualityMatches.isEmpty()) "no_accepted_matches" else "pool_candidates"
+            if (trace != null) {
+                // Actual pool candidates, not a claim that the track played.
+                qualityMatches.forEachIndexed { index, match ->
+                    trace.match("ACCEPTED", match, index + 1)
+                }
+                rawLocalMatches.forEach { match ->
+                    trace.match("MATCH", match, null)
+                }
+                rankedLocalMatches.forEachIndexed { index, match ->
+                    trace.match("RANKED", match, index + 1)
+                }
+                activeRecommendations.take(120).forEach { recommendation ->
+                    trace.row("CANDIDATE", recommendation.artist, recommendation.title,
+                        recommendation.totalScore, recommendation.localTrackContributions.keys.joinToString(","))
+                    recommendation.contributions.forEach { contribution ->
+                        trace.row("SOURCE", recommendation.artist, recommendation.title,
+                            contribution.provider, contribution.seed.track.id,
+                            contribution.providerSimilarity, contribution.seedWeight,
+                            contribution.identityConfidence, contribution.weightedScore)
+                    }
+                }
+                if (activeRecommendations.size > 120) trace.row("CANDIDATE_LIMIT", activeRecommendations.size, 120)
+            }
             qualityMatches
                 .map {
                     it.track.id
@@ -8266,6 +8318,8 @@ class GoneSmartModule : XposedModule() {
 
         } catch (throwable: Throwable) {
 
+            traceOutcome = "error"
+            trace?.row("ERROR", throwable.javaClass.simpleName)
             Log.e(
                 TAG,
                 "Recommendation aggregation failed",
@@ -8276,6 +8330,12 @@ class GoneSmartModule : XposedModule() {
 
         } finally {
 
+            if (trace != null && options.detailedMatchHistory) {
+                runCatching {
+                    trace.row("END", traceOutcome, System.currentTimeMillis())
+                    DetailedMatchHistory.publish(gmmpAppContext, trace.finish())
+                }.onFailure { Log.w(TAG, "MATCH HISTORY | unable to publish diagnostic batch") }
+            }
             Log.i(
                 TAG,
                 "========== GONESMART AGGREGATION END =========="
@@ -9503,6 +9563,18 @@ class GoneSmartModule : XposedModule() {
             TAG,
             "GMMP added ${addedTracks.size} track(s)"
         )
+
+        if (options.detailedMatchHistory && addedTracks.isNotEmpty()) {
+            runCatching {
+                val trace = MatchHistoryTrace("${android.os.Process.myPid()}-${System.nanoTime()}")
+                trace.row("QUEUE_APPEND", System.currentTimeMillis(), BuildConfig.GIT_REVISION, origin, addedTracks.size)
+                addedTracks.forEach { item ->
+                    trace.row("QUEUED", item.track.id, item.queueEntryId, item.queuePosition,
+                        item.track.artist, item.track.title)
+                }
+                DetailedMatchHistory.publish(gmmpAppContext, trace.finish())
+            }.onFailure { Log.w(TAG, "MATCH HISTORY | unable to publish queue observation") }
+        }
 
         addedTracks.forEach { item ->
 
