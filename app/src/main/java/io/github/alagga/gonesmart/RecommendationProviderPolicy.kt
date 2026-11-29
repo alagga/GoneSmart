@@ -55,6 +55,7 @@ object RecommendationSourceSelectionPolicy {
         RecommendationProvider.LISTENBRAINZ -> options.listenBrainzProviderEnabled
         RecommendationProvider.LASTFM -> options.lastFmProviderEnabled
         RecommendationProvider.LOCAL_PLAYLIST -> options.localPlaylistProviderEnabled
+        RecommendationProvider.LOCAL_LIBRARY -> options.localLibraryProviderEnabled
     }
 }
 
@@ -80,6 +81,7 @@ data class RecommendationProviderPolicy(
         const val SMART_LISTENBRAINZ_WEIGHT = 1.00
         const val SMART_LASTFM_WEIGHT = 0.95
         const val SMART_LOCAL_PLAYLIST_WEIGHT = 1.00
+        const val SMART_LOCAL_LIBRARY_WEIGHT = 0.55
 
         fun from(options: GoneSmartOptions): RecommendationProviderPolicy {
             if (options.recommendationMode == RecommendationMode.SMART) {
@@ -89,7 +91,8 @@ data class RecommendationProviderPolicy(
                     providerWeights = mapOf(
                         RecommendationProvider.LISTENBRAINZ to SMART_LISTENBRAINZ_WEIGHT,
                         RecommendationProvider.LASTFM to SMART_LASTFM_WEIGHT,
-                        RecommendationProvider.LOCAL_PLAYLIST to SMART_LOCAL_PLAYLIST_WEIGHT
+                        RecommendationProvider.LOCAL_PLAYLIST to SMART_LOCAL_PLAYLIST_WEIGHT,
+                        RecommendationProvider.LOCAL_LIBRARY to SMART_LOCAL_LIBRARY_WEIGHT
                     ),
                     playlistSizeWeighting = PlaylistSizeWeighting.BALANCED,
                     variety = RecommendationVariety.BALANCED
@@ -100,6 +103,7 @@ data class RecommendationProviderPolicy(
                 if (options.listenBrainzProviderEnabled) add(RecommendationProvider.LISTENBRAINZ)
                 if (options.lastFmProviderEnabled) add(RecommendationProvider.LASTFM)
                 if (options.localPlaylistProviderEnabled) add(RecommendationProvider.LOCAL_PLAYLIST)
+                if (options.localLibraryProviderEnabled) add(RecommendationProvider.LOCAL_LIBRARY)
             }
 
             return RecommendationProviderPolicy(
@@ -108,7 +112,8 @@ data class RecommendationProviderPolicy(
                 providerWeights = mapOf(
                     RecommendationProvider.LISTENBRAINZ to options.listenBrainzProviderWeight,
                     RecommendationProvider.LASTFM to options.lastFmProviderWeight,
-                    RecommendationProvider.LOCAL_PLAYLIST to options.localPlaylistProviderWeight
+                    RecommendationProvider.LOCAL_PLAYLIST to options.localPlaylistProviderWeight,
+                    RecommendationProvider.LOCAL_LIBRARY to options.localLibraryProviderWeight
                 ),
                 playlistSizeWeighting = options.playlistSizeWeighting,
                 variety = options.recommendationVariety

@@ -3,7 +3,8 @@ package io.github.alagga.gonesmart
 enum class RecommendationProvider {
     LISTENBRAINZ,
     LASTFM,
-    LOCAL_PLAYLIST
+    LOCAL_PLAYLIST,
+    LOCAL_LIBRARY
 }
 
 data class RecommendationContribution(

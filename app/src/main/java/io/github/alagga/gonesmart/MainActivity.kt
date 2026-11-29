@@ -459,11 +459,12 @@ class MainActivity : AppCompatActivity() {
         if (recommendationOptions.recommendationMode == RecommendationMode.SMART) {
             container.addView(infoCard(
                 title = "Smart weighting",
-                body = "GoneSmart uses all stable sources automatically: Local Playlists ×1.00, ListenBrainz ×1.00 and Last.fm ×0.95, with balanced down-weighting for very large playlists and balanced controlled variety among near-equal final matches. Network sources run in parallel; GoneSmart can refine these defaults in future updates."
+                body = "GoneSmart uses all stable sources automatically: Local Playlists ×1.00, ListenBrainz ×1.00, Last.fm ×0.95 and Local Library ×0.55, with balanced down-weighting for very large playlists and balanced controlled variety among near-equal final matches. Network sources run in parallel; GoneSmart can refine these defaults in future updates."
             ))
         } else {
             container.addView(settingGroup(listOf(
                 SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, "P", "Local Playlists", "Use co-occurrence in your normal GMMP playlists as a personal recommendation signal.", COLOR_GREEN),
+                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, "A", "Local Library", "Recommendations based on related albums and music folders.", COLOR_GREEN),
                 SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED, "L", "ListenBrainz", "Use recording similarity and a lower-confidence similar-artist fallback.", COLOR_ACCENT),
                 SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, "F", "Last.fm", "Use similar-track data and the bounded artist/top-track fallback.", COLOR_AMBER)
             )))
@@ -474,6 +475,14 @@ class MainActivity : AppCompatActivity() {
                 key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT,
                 value = recommendationOptions.localPlaylistProviderWeight,
                 enabled = recommendationOptions.localPlaylistProviderEnabled
+            ))
+            container.addView(verticalGap(10))
+            container.addView(providerWeightCard(
+                title = "Local Library weight",
+                subtitle = "How strongly related albums and folders influence the final ranking.",
+                key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT,
+                value = recommendationOptions.localLibraryProviderWeight,
+                enabled = recommendationOptions.localLibraryProviderEnabled
             ))
             container.addView(verticalGap(10))
             container.addView(providerWeightCard(
@@ -961,7 +970,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("HOW IT WORKS"))
         container.addView(infoCard(
             title = "How are tracks selected?",
-            body = "GoneSmart keeps GMMP's playback and queue handling, but replaces Auto-DJ track selection. It builds a session-aware context from the current and recent user-selected tracks, combines relationships from your normal GMMP playlists with ListenBrainz and Last.fm recommendations, and matches everything against your local GMMP library. Only tracks that actually exist in your library can be selected; broader artist-level provider work is used only when direct local coverage is too small."
+            body = "GoneSmart keeps GMMP's playback and queue handling, but replaces Auto-DJ track selection. It builds a session-aware context from the current and recent user-selected tracks, combines relationships from your normal GMMP playlists, related albums and music folders with ListenBrainz and Last.fm recommendations, and matches everything against your local GMMP library. Only tracks that actually exist in your library can be selected; broader artist-level provider work is used only when direct local coverage is too small."
         ))
         container.addView(verticalGap(12))
         container.addView(infoCard(
@@ -997,8 +1006,8 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(22))
         container.addView(sectionTitle("RECOMMENDATION SOURCES"))
         container.addView(infoCard(
-            title = "Local Playlists + ListenBrainz + Last.fm",
-            body = "Smart mode combines personal co-occurrence from your normal local playlists with ListenBrainz and Last.fm. ListenBrainz and Last.fm run in parallel when online; your full GMMP library stays local and is matched on-device. Custom mode lets you disable sources or change their ranking weights. GoneSmart does not stream music from any provider."
+            title = "Local Playlists + Local Library + ListenBrainz + Last.fm",
+            body = "Smart mode combines personal co-occurrence from your normal local playlists and related albums and folders with ListenBrainz and Last.fm. ListenBrainz and Last.fm run in parallel when online; your full GMMP library stays local and is matched on-device. Custom mode lets you disable sources or change their ranking weights. GoneSmart does not stream music from any provider."
         ))
         container.addView(verticalGap(12))
         container.addView(outlineButton("Open ListenBrainz") {
@@ -1240,6 +1249,7 @@ class MainActivity : AppCompatActivity() {
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED, options.listenBrainzProviderEnabled)
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, options.lastFmProviderEnabled)
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, options.localPlaylistProviderEnabled)
+        setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, options.localLibraryProviderEnabled)
         refreshProviderWeightAvailability(options)
         refreshPlaylistSizeWeightingAvailability(options)
         setSwitch(GoneSmartSettingsKeys.KEY_PREFER_HIGHER_RATED, options.preferHigherRatedMatches)
@@ -1268,6 +1278,7 @@ class MainActivity : AppCompatActivity() {
     private fun refreshProviderWeightAvailability(options: GoneSmartOptions = settingsRepository.read()) {
         val availability = mapOf(
             GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT to options.localPlaylistProviderEnabled,
+            GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT to options.localLibraryProviderEnabled,
             GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT to options.listenBrainzProviderEnabled,
             GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT to options.lastFmProviderEnabled
         )
@@ -1320,6 +1331,8 @@ class MainActivity : AppCompatActivity() {
     ): RecommendationProvider? = when (key) {
         GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED ->
             RecommendationProvider.LOCAL_PLAYLIST
+        GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED ->
+            RecommendationProvider.LOCAL_LIBRARY
         GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED ->
             RecommendationProvider.LISTENBRAINZ
         GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED ->
@@ -1358,6 +1371,7 @@ class MainActivity : AppCompatActivity() {
         if (key == GoneSmartSettingsKeys.KEY_SMART_PLAYLIST_FOLDERS) refreshSmartPlaylistFolderAvailability()
         if (
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED ||
+            key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED ||
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED ||
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED
         ) {

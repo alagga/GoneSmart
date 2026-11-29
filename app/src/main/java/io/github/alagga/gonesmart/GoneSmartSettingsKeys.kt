@@ -20,9 +20,11 @@ object GoneSmartSettingsKeys {
     const val KEY_PROVIDER_LISTENBRAINZ_ENABLED = "provider_listenbrainz_enabled"
     const val KEY_PROVIDER_LASTFM_ENABLED = "provider_lastfm_enabled"
     const val KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED = "provider_local_playlist_enabled"
+    const val KEY_PROVIDER_LOCAL_LIBRARY_ENABLED = "provider_local_library_enabled"
     const val KEY_PROVIDER_LISTENBRAINZ_WEIGHT = "provider_listenbrainz_weight"
     const val KEY_PROVIDER_LASTFM_WEIGHT = "provider_lastfm_weight"
     const val KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT = "provider_local_playlist_weight"
+    const val KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT = "provider_local_library_weight"
     const val KEY_PLAYLIST_SIZE_WEIGHTING = "playlist_size_weighting"
     // Custom-mode near-tie rotation; Smart mode deliberately owns its balanced default.
     const val KEY_RECOMMENDATION_VARIETY = "recommendation_variety"

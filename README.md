@@ -67,7 +67,7 @@ This section is the short overview. Each major feature links directly to a more 
 | Feature | What it does |
 |---|---|
 | Session-aware recommendations | Uses the current and recent user-selected tracks as musical context |
-| Multiple sources | Combines Local Playlist Affinity, ListenBrainz and Last.fm recommendation signals |
+| Multiple sources | Combines Local Playlist Affinity, Local Library, ListenBrainz and Last.fm recommendation signals |
 | Local-library matching | Only selects tracks that actually exist in your GMMP library |
 | Recommendation pool | Prepares future candidates asynchronously; coalesces overlapping refill requests to reduce waits and duplicate additions |
 | Staged artist rescue | Expands to lower-confidence artist evidence only when direct local coverage is too small |
@@ -119,6 +119,7 @@ This section is the short overview. Each major feature links directly to a more 
 #### Recommendation providers
 
 - **Local Playlists** — read-only co-occurrence in your normal GMMP playlists; this personal signal also works offline.
+- **Local Library** — related albums and music folders, including numbered series; works offline and uses a conservative, size-aware score.
 - **[ListenBrainz](https://listenbrainz.org/)** — recording similarity plus a lower-confidence similar-artist rescue when needed.
 - **[Last.fm](https://www.last.fm/)** — similar-track data plus a bounded related-artist/top-track rescue when needed.
 
@@ -143,7 +144,7 @@ Smart Auto-DJ is GoneSmart's recommendation system for local music libraries. It
 | Setting | Effect |
 |---|---|
 | Recommendation mode | Smart uses GoneSmart-owned defaults; Custom exposes provider switches/weights, playlist weighting and variety |
-| Provider weights | Tune the ranking influence of Local Playlists, ListenBrainz and Last.fm in Custom mode |
+| Provider weights | Tune the ranking influence of Local Playlists, Local Library, ListenBrainz and Last.fm in Custom mode |
 | Large-playlist weighting | Reduces the influence of very large catch-all normal playlists |
 | Recommendation variety | Rotates only among near-equal final matches; Off/Balanced/High in Custom mode |
 | Minimum rating | Requires a configurable minimum rating |
@@ -327,7 +328,7 @@ A major stability and usability update: faster asynchronous Auto-DJ, more reliab
 ### Outlook
 
 - **GMMP Wrapped (working title)** — explore a Spotify Wrapped-inspired annual listening recap based on available listening data.
-- **Local Folder Affinity** — explore using local music folders as an additional Smart Auto-DJ recommendation signal.
+- **Library tagging assistance** — explore ways to improve incomplete music metadata (future evaluation).
 - **Smart Playlist Affinity** — explore optional Smart Playlist-based recommendations.
 - Evaluate additional recommendation sources and continue improving semantic GMMP compatibility.
 

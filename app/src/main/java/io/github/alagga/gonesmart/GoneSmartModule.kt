@@ -398,6 +398,8 @@ class GoneSmartModule : XposedModule() {
     private val localPlaylistAffinityProvider =
         LocalPlaylistAffinityProvider()
 
+    private val localLibraryAffinityProvider = LocalLibraryAffinityProvider()
+
     private val localArtistSignalExpander =
         LocalArtistSignalExpander()
 
@@ -7581,7 +7583,8 @@ class GoneSmartModule : XposedModule() {
                     "enabled=${providerPolicy.enabledProviders.sortedBy { it.name }} | " +
                     "weights=LB:${formatScore(providerPolicy.weight(RecommendationProvider.LISTENBRAINZ))}," +
                     "LASTFM:${formatScore(providerPolicy.weight(RecommendationProvider.LASTFM))}," +
-                    "PLAYLIST:${formatScore(providerPolicy.weight(RecommendationProvider.LOCAL_PLAYLIST))} | " +
+                    "PLAYLIST:${formatScore(providerPolicy.weight(RecommendationProvider.LOCAL_PLAYLIST))}," +
+                    "LIBRARY:${formatScore(providerPolicy.weight(RecommendationProvider.LOCAL_LIBRARY))} | " +
                     "playlistSize=${providerPolicy.playlistSizeWeighting}"
             )
 
@@ -7621,6 +7624,38 @@ class GoneSmartModule : XposedModule() {
                         )
                     }
                 }
+
+            if (providerPolicy.isEnabled(RecommendationProvider.LOCAL_LIBRARY)) {
+                // Worker-side only; no queue or playback ownership changes.
+                val librarySignals = runCatching {
+                    localLibraryAffinityProvider.collect(
+                        autoDjInstance = autoDjInstance,
+                        seeds = seeds,
+                        library = library,
+                        maxResultsPerSeed = (targetPoolSize * 3).coerceIn(24, 80)
+                    )
+                }.getOrElse {
+                    Log.w(TAG, "LOCAL LIBRARY AFFINITY | source unavailable", it)
+                    emptyList()
+                }
+                rawContributions += librarySignals.mapNotNull { signal ->
+                    val artist = signal.libraryTrack.track.artist?.trim().orEmpty()
+                    val title = signal.libraryTrack.track.title?.trim().orEmpty()
+                    if (artist.isBlank() || title.isBlank()) null else RawRecommendationContribution(
+                        provider = RecommendationProvider.LOCAL_LIBRARY,
+                        seed = signal.seed,
+                        artist = artist,
+                        title = title,
+                        mbid = null,
+                        providerSimilarity = signal.score,
+                        seedWeight = seedWeight(signal.seed),
+                        identityConfidence = 1.0,
+                        providerWeight = providerPolicy.weight(RecommendationProvider.LOCAL_LIBRARY)
+                    )
+                }
+            } else {
+                localLibraryAffinityProvider.clear()
+            }
 
             seeds.forEachIndexed { seedIndex, seed ->
 
