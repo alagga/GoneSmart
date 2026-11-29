@@ -3,6 +3,7 @@ package io.github.alagga.gonesmart
 object GoneSmartSettingsKeys {
     const val GROUP = "settings"
     const val KEY_INITIALIZED = "initialized"
+    const val KEY_DETAILED_MATCH_HISTORY = "detailed_match_history"
     const val KEY_ENABLED = "enabled"
     const val KEY_MULTI_PLAYLIST = "multi_playlist_selection"
     const val KEY_PLAYLIST_FOLDERS = "playlist_folders_enabled"

@@ -36,7 +36,8 @@ data class GoneSmartOptions(
     val preventBaseVersionDuplicates: Boolean = true,
     val preventRemixDuplicates: Boolean = false,
     val fallbackToNativeAutoDjWhenNoSuitableTracks: Boolean = true,
-    val showStatusMessages: Boolean = true
+    val showStatusMessages: Boolean = true,
+    val detailedMatchHistory: Boolean = false
 ) {
     companion object {
         fun fromPreferences(
@@ -201,6 +202,9 @@ data class GoneSmartOptions(
                 showStatusMessages = preferences.getBoolean(
                     GoneSmartSettingsKeys.KEY_SHOW_STATUS_MESSAGES,
                     true
+                ),
+                detailedMatchHistory = preferences.getBoolean(
+                    GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY, false
                 )
             )
         }

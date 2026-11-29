@@ -61,6 +61,7 @@ class GoneSmartSettingsRepository(
             .putBoolean(GoneSmartSettingsKeys.KEY_PREVENT_REMIX_DUPLICATES, local.preventRemixDuplicates)
             .putBoolean(GoneSmartSettingsKeys.KEY_FALLBACK_WHEN_NO_MATCHES, local.fallbackToNativeAutoDjWhenNoSuitableTracks)
             .putBoolean(GoneSmartSettingsKeys.KEY_SHOW_STATUS_MESSAGES, local.showStatusMessages)
+            .putBoolean(GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY, local.detailedMatchHistory)
             .apply()
     }
 
@@ -117,6 +118,9 @@ class GoneSmartSettingsRepository(
             ?.apply()
     }
 
+    internal fun isDetailedMatchHistoryEnabled(): Boolean =
+        localPreferences.getBoolean(GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY, false)
+
     private fun readLocal(): GoneSmartOptions =
         GoneSmartOptions.fromPreferences(localPreferences)
 
@@ -164,6 +168,7 @@ class GoneSmartSettingsRepository(
             .putBoolean(GoneSmartSettingsKeys.KEY_PREVENT_REMIX_DUPLICATES, options.preventRemixDuplicates)
             .putBoolean(GoneSmartSettingsKeys.KEY_FALLBACK_WHEN_NO_MATCHES, options.fallbackToNativeAutoDjWhenNoSuitableTracks)
             .putBoolean(GoneSmartSettingsKeys.KEY_SHOW_STATUS_MESSAGES, options.showStatusMessages)
+            .putBoolean(GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY, options.detailedMatchHistory)
             .apply()
     }
 }
