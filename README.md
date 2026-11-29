@@ -327,6 +327,8 @@ A major stability and usability update: faster asynchronous Auto-DJ, more reliab
 ### Outlook
 
 - **GMMP Wrapped (working title)** — explore a Spotify Wrapped-inspired annual listening recap based on available listening data.
+- **Local Folder Affinity** — explore using local music folders as an additional Smart Auto-DJ recommendation signal.
+- **Smart Playlist Affinity** — explore optional Smart Playlist-based recommendations.
 - Evaluate additional recommendation sources and continue improving semantic GMMP compatibility.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the current roadmap.

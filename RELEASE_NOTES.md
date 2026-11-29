@@ -18,7 +18,11 @@ A major stability, performance and usability update for GoneMAD Music Player, in
 
 ## What's next
 
-- **GMMP Wrapped (working title):** a Spotify Wrapped-inspired annual listening recap. Planned exploration, not included in this release.
+- **GMMP Wrapped (working title):** a Spotify Wrapped-inspired annual listening recap.
+- **Local Folder Affinity:** use the local music folder structure as an additional Smart Auto-DJ recommendation signal.
+- **Smart Playlist Affinity:** optionally include Smart Playlists in Smart Auto-DJ recommendations.
+
+These are planned explorations, not included in this release.
 
 ## Installation
 
