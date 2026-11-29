@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.BroadcastReceiver
 import android.content.SharedPreferences
 import android.media.AudioManager
 import android.os.SystemClock
@@ -408,6 +410,51 @@ class GoneSmartModule : XposedModule() {
     private val wrappedMonthHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var wrappedBoundaryTask: Runnable? = null
     private var wrappedBoundaryKey: String? = null
+    private val wrappedRequestAction =
+        "io.github.alagga.gonesmart.action.REQUEST_WRAPPED_SNAPSHOT"
+    private val wrappedRequestRegistered = AtomicBoolean(false)
+
+    /*
+     * The companion must be able to request a missing initial snapshot even
+     * when GMMP's qr constructor ran long before the Wrapped screen opened.
+     * This observer is only registered inside the running GMMP process; it
+     * has no playback hook, polling loop or background Android service.
+     * Incoming requests never mutate GMMP or return its library to callers.
+     */
+    private val wrappedRequestReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != wrappedRequestAction) return
+            val autoDj = trackMixAutoDj?.get()
+            if (autoDj != null) {
+                Log.i("GoneSmartWrapped", "Wrapped on-demand request | native reader available")
+                maybeCaptureWrapped(autoDj, userRequested = true)
+            } else {
+                Log.w("GoneSmartWrapped", "Wrapped on-demand request deferred | native reader not ready")
+                wrappedCaptureRequested = true
+            }
+        }
+    }
+
+    @Volatile private var wrappedCaptureRequested = false
+
+    private fun ensureWrappedRequestReceiver(context: Context) {
+        if (!wrappedRequestRegistered.compareAndSet(false, true)) return
+        runCatching {
+            val filter = IntentFilter(wrappedRequestAction)
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                context.registerReceiver(
+                    wrappedRequestReceiver, filter, Context.RECEIVER_EXPORTED
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.registerReceiver(wrappedRequestReceiver, filter)
+            }
+            Log.i("GoneSmartWrapped", "Wrapped request receiver ready")
+        }.onFailure {
+            wrappedRequestRegistered.set(false)
+            Log.w("GoneSmartWrapped", "Wrapped request receiver unavailable", it)
+        }
+    }
 
     /**
      * Runs only while the existing GMMP process is alive. This is not an
@@ -442,16 +489,25 @@ class GoneSmartModule : XposedModule() {
         }
     }
 
-    private fun maybeCaptureWrapped(autoDjInstance: Any) {
+    private fun maybeCaptureWrapped(
+        autoDjInstance: Any,
+        userRequested: Boolean = false
+    ) {
         val month = WrappedSnapshotPolicy.monthKey(System.currentTimeMillis())
         if (wrappedSuccessfulMonth == month) return
         val now = SystemClock.elapsedRealtime()
+        // Manual recap opens must not be blocked by the old 20-minute
+        // startup-failure gate; debounce repeated opens for 12 seconds.
+        val cooldown = if (userRequested) 12_000L else 5L * 60_000L
         if (wrappedAttemptMonth == month &&
-            now - wrappedAttemptElapsedMs < 20L * 60L * 1000L
+            now - wrappedAttemptElapsedMs < cooldown
         ) return
         if (!wrappedCaptureBusy.compareAndSet(false, true)) return
+        wrappedCaptureRequested = false
         wrappedAttemptMonth = month
         wrappedAttemptElapsedMs = now
+        Log.i("GoneSmartWrapped", "Wrapped collection started | reason=" +
+            if (userRequested) "recap-open" else "monthly")
         wrappedCaptureExecutor.execute {
             try {
                 val app = gmmpAppContext ?: return@execute
@@ -4825,6 +4881,7 @@ class GoneSmartModule : XposedModule() {
                 // The base Context is already attached; Application's
                 // applicationContext can still be null at this lifecycle step.
                 gmmpAppContext = base
+                ensureWrappedRequestReceiver(base)
                 Log.i(TAG, "GMMP APP CONTEXT | source=Application.attach" +
                     " | available=true")
             }
@@ -4866,6 +4923,10 @@ class GoneSmartModule : XposedModule() {
             ) {
 
                 gmmpAppContext = activity.applicationContext
+                ensureWrappedRequestReceiver(activity.applicationContext)
+                trackMixAutoDj?.get()?.let { autoDj ->
+                    maybeCaptureWrapped(autoDj, userRequested = wrappedCaptureRequested)
+                }
                 statusNotifier.attachHostActivity(activity)
                 playerBadgeController
                     .attach(
@@ -4933,7 +4994,9 @@ class GoneSmartModule : XposedModule() {
                     startStartupPrewarm(
                         autoDjInstance
                     )
-                    maybeCaptureWrapped(autoDjInstance)
+                    maybeCaptureWrapped(
+                        autoDjInstance, userRequested = wrappedCaptureRequested
+                    )
                     scheduleWrappedBoundary(autoDjInstance)
                 }
 
@@ -5737,7 +5800,9 @@ class GoneSmartModule : XposedModule() {
                 trackMixAutoDj = WeakReference(autoDjInstance)
                 trackMixController.captureNativeAutoDj(autoDjInstance)
                 queueFlipController.captureNativeAutoDj(autoDjInstance)
-                maybeCaptureWrapped(autoDjInstance)
+                maybeCaptureWrapped(
+                    autoDjInstance, userRequested = wrappedCaptureRequested
+                )
                 scheduleWrappedBoundary(autoDjInstance)
                 scheduleCompatibilityRuntimeInstance(
                     marker = "GMMP AUTO DJ RUNTIME",
