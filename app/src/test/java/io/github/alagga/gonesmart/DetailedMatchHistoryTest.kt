@@ -38,6 +38,16 @@ class DetailedMatchHistoryTest {
     }
 
     @Test
+    fun onlyAnEnabledReceiverWithMatchingCapabilityAcceptsHistory() {
+        val token = java.util.UUID.randomUUID().toString()
+        assertTrue(MatchHistoryTransportPolicy.accepts(true, token, token))
+        assertFalse(MatchHistoryTransportPolicy.accepts(false, token, token))
+        assertFalse(MatchHistoryTransportPolicy.accepts(true, null, token))
+        assertFalse(MatchHistoryTransportPolicy.accepts(true, token, null))
+        assertFalse(MatchHistoryTransportPolicy.accepts(true, token, "x".repeat(36)))
+    }
+
+    @Test
     fun disabledByDefault() {
         assertFalse(GoneSmartOptions().detailedMatchHistory)
     }

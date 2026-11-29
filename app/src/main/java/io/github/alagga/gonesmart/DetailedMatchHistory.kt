@@ -23,7 +23,6 @@ import java.util.zip.ZipOutputStream
  * This avoids relying on provider visibility in the hooked host.
  */
 internal object DetailedMatchHistory {
-    const val METHOD_APPEND = "append_match_history"
     const val EXTRA_TRACE = "match_trace"
     const val ACTION_APPEND = "io.github.alagga.gonesmart.action.APPEND_MATCH_HISTORY"
     const val TOKEN_KEY = "match_history_transport_token"
@@ -191,4 +190,16 @@ internal class MatchHistoryTrace(private val batchId: String, private val byteLi
 
     fun finish(): String = buffer.toString() +
         if (omitted == 0) "" else "TRUNCATED\t$batchId\t$omitted\n"
+}
+
+
+/** A private framework-distributed capability authenticates Android 13 broadcasts. */
+internal object MatchHistoryTransportPolicy {
+    fun accepts(enabled: Boolean, expected: String?, supplied: String?): Boolean {
+        if (!enabled || expected == null || supplied == null ||
+            expected.length != 36 || supplied.length != 36) return false
+        return java.security.MessageDigest.isEqual(
+            expected.toByteArray(Charsets.UTF_8), supplied.toByteArray(Charsets.UTF_8)
+        )
+    }
 }

@@ -57,16 +57,6 @@ class AudioProfileBridgeProvider : ContentProvider() {
         val appContext = context?.applicationContext ?: return result(false)
         if (!trustedCaller(appContext)) return result(false)
         val payload = extras ?: return result(false)
-        // Keep diagnostic persistence independent of audio profile state.
-        if (method == DetailedMatchHistory.METHOD_APPEND) {
-            return result(runCatching {
-                val trace = payload.getString(DetailedMatchHistory.EXTRA_TRACE) ?: return result(false)
-                if (!GoneSmartSettingsRepository(appContext).isDetailedMatchHistoryEnabled()) {
-                    return result(false)
-                }
-                DetailedMatchHistory.append(appContext, trace)
-            }.getOrDefault(false))
-        }
         val repository = GoneSmartAudioProfileRepository(appContext)
 
         return when (method) {

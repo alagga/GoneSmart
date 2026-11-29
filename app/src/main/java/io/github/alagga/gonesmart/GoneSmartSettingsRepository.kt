@@ -126,22 +126,26 @@ class GoneSmartSettingsRepository(
         if (!isDetailedMatchHistoryEnabled()) return
         val remote = remotePreferences() ?: return
         // Persist the companion credential before exposing it to the host.
-        val token = synchronized(TOKEN_LOCK) {
-            localPreferences.getString(DetailedMatchHistory.TOKEN_KEY, null)
-                ?: java.util.UUID.randomUUID().toString().also {
-                    if (!localPreferences.edit().putString(DetailedMatchHistory.TOKEN_KEY, it).commit()) return
-                }
-        }
-        if (remote.getString(DetailedMatchHistory.TOKEN_KEY, null) != token) {
-            remote.edit().putString(DetailedMatchHistory.TOKEN_KEY, token).apply()
+        // A disconnected framework must never disrupt other settings or audio profiles.
+        runCatching {
+            val token = synchronized(TOKEN_LOCK) {
+                localPreferences.getString(DetailedMatchHistory.TOKEN_KEY, null)
+                    ?: java.util.UUID.randomUUID().toString().also {
+                        if (!localPreferences.edit().putString(DetailedMatchHistory.TOKEN_KEY, it).commit()) return
+                    }
+            }
+            if (remote.getString(DetailedMatchHistory.TOKEN_KEY, null) != token) {
+                remote.edit().putString(DetailedMatchHistory.TOKEN_KEY, token).apply()
+            }
         }
     }
 
-    internal fun canAcceptMatchHistory(token: String?): Boolean {
-        if (!isDetailedMatchHistoryEnabled() || token.isNullOrBlank() || token.length != 36) return false
-        val expected = localPreferences.getString(DetailedMatchHistory.TOKEN_KEY, null) ?: return false
-        return java.security.MessageDigest.isEqual(expected.toByteArray(Charsets.UTF_8), token.toByteArray(Charsets.UTF_8))
-    }
+    internal fun canAcceptMatchHistory(token: String?): Boolean =
+        MatchHistoryTransportPolicy.accepts(
+            isDetailedMatchHistoryEnabled(),
+            localPreferences.getString(DetailedMatchHistory.TOKEN_KEY, null),
+            token
+        )
 
     internal fun isDetailedMatchHistoryEnabled(): Boolean =
         localPreferences.getBoolean(GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY, false)
