@@ -325,7 +325,7 @@ class WrappedSnapshotReceiver : BroadcastReceiver() {
                 async.resultCode = if (response.getBoolean(WrappedTransfer.KEY_OK)) {
                     Activity.RESULT_OK
                 } else Activity.RESULT_CANCELED
-                async.resultExtras = response
+                async.setResultExtras(response)
             } catch (error: Throwable) {
                 Log.w("GoneSmartWrapped", "Wrapped fallback receiver failed", error)
                 async.resultCode = Activity.RESULT_CANCELED
