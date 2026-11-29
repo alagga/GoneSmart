@@ -19,6 +19,35 @@ class TagAuditPolicyTest {
         assertTrue(findings.any { it.field == "Remixer" && it.confidence == TagAuditConfidence.REVIEW })
     }
 
+    @Test fun missingRemixerIsAppendedToArtistForReviewOnly() {
+        val findings = TagAuditPolicy.inspect(track(title = "Song (DubVision Remix)", artist = "Original; Featured"))
+        val artist = findings.single { it.field == "Artist" }
+        assertEquals("Original; Featured; DubVision", artist.proposed)
+        assertEquals(TagAuditConfidence.REVIEW, artist.confidence)
+        assertEquals("DubVision", findings.single { it.field == "Remixer" }.proposed)
+    }
+
+    @Test fun existingRemixerIsNotDuplicated() {
+        val findings = TagAuditPolicy.inspect(track(title = "Song (DubVision Remix)", artist = "Original; dubvision"))
+        assertFalse(findings.any { it.field == "Artist" })
+    }
+
+    @Test fun compoundRemixerIsNotSplitOrAppendedWithoutReview() {
+        val findings = TagAuditPolicy.inspect(track(title = "Song (Matisse & Sadko Remix)", artist = "Original"))
+        assertNull(findings.single { it.field == "Artist" }.proposed)
+        assertEquals("Matisse & Sadko", findings.single { it.field == "Remixer" }.proposed)
+        assertFalse(TagAuditPolicy.inspect(track(title = "Song (Matisse & Sadko Remix)",
+            artist = "Original; Matisse & Sadko")).any { it.field == "Artist" })
+    }
+
+    @Test fun genericRemixHasNoInventedArtist() {
+        for (title in listOf("Song (Remix)", "Song (Club Remix)", "Song (2025 Remix)")) {
+            val findings = TagAuditPolicy.inspect(track(title = title))
+            assertFalse(findings.any { it.field == "Artist" })
+            assertNull(findings.single { it.field == "Remixer" }.proposed)
+        }
+    }
+
     @Test fun suspiciousAlbumIsNotAutomaticallyDeleted() {
         val finding = TagAuditPolicy.inspect(track(album = "Speedy EDM 2026")).single()
         assertEquals(TagAuditConfidence.REVIEW, finding.confidence)

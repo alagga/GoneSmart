@@ -149,7 +149,7 @@ internal object TagAuditLiveLibrary {
                     batch = JSONArray()
                     chars = 2
                 }
-                GmmpReadOnlySql.query(owner, GmmpLibraryReader.LIBRARY_QUERY.trimIndent()) { cursor ->
+                GmmpReadOnlySql.query(owner, GmmpLibraryReader.TAG_AUDIT_LIBRARY_QUERY.trimIndent()) { cursor ->
                     val fields = listOf("song_id", "track_uri", "track_name", "artist", "album",
                         "genre", "albumartist", "composer").map(cursor::getColumnIndexOrThrow)
                     while (cursor.moveToNext()) {
