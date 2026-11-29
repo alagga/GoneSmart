@@ -25,6 +25,9 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.content.res.AppCompatResources
+import com.google.android.material.appbar.MaterialToolbar
+import kotlin.random.Random
 import androidx.core.content.FileProvider
 import java.io.File
 import java.time.YearMonth
@@ -51,6 +54,7 @@ class WrappedActivity : AppCompatActivity() {
         getSharedPreferences("gonesmart_wrapped_design", MODE_PRIVATE)
     }
     private var selectedDesign = WrappedVisualStyle.VIBRANT
+    private var selectedParodyTagline: String? = null
     private val designSwatches = linkedMapOf<WrappedVisualStyle, TextView>()
     private lateinit var designOptions: LinearLayout
     private lateinit var standardTab: TextView
@@ -79,6 +83,13 @@ class WrappedActivity : AppCompatActivity() {
             )
         }.getOrDefault(WrappedVisualStyle.VIBRANT)
         designCategory = selectedDesign.category
+        selectedParodyTagline = if (
+            selectedDesign.category == WrappedVisualStyle.Category.PARODY
+        ) {
+            designPrefs.getString("parody_tagline", null)
+                ?.takeIf { it in WrappedVisualStyle.parodyTaglines }
+                ?: pickNewParodyTagline()
+        } else null
         supportActionBar?.hide()
         window.statusBarColor = bg
         window.navigationBarColor = bg
@@ -87,6 +98,22 @@ class WrappedActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bg)
         }
+        // Match the native companion navigation in AudioProfilesActivity:
+        // a proper MaterialToolbar with the same back arrow and finish action.
+        val toolbar = MaterialToolbar(this).apply {
+            setBackgroundColor(bg)
+            title = "GMMP Wrapped"
+            setTitleTextColor(Color.WHITE)
+            navigationIcon = AppCompatResources.getDrawable(
+                this@WrappedActivity, R.drawable.ic_arrow_back_24
+            )
+            navigationIcon?.setTint(Color.WHITE)
+            navigationContentDescription = "Back"
+            setNavigationOnClickListener { finish() }
+        }
+        root.addView(toolbar, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(64)
+        ))
         val scroll = ScrollView(this).apply { isFillViewport = true }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -96,7 +123,6 @@ class WrappedActivity : AppCompatActivity() {
         root.addView(scroll)
         setContentView(root)
 
-        content.addView(text("GMMP Wrapped", 30f, true))
         content.addView(text("by GoneSmart", 16f, false, accent))
         gap(content, 16)
         content.addView(text(
@@ -272,7 +298,7 @@ class WrappedActivity : AppCompatActivity() {
     private fun showSummary(period: WrappedPeriod, stats: WrappedSummary) {
         summaryPanel.removeAllViews()
         val previous = previewBitmap
-        previewBitmap = WrappedStoryRenderer.render(period, stats, 0, selectedDesign)
+        previewBitmap = WrappedStoryRenderer.render(period, stats, 0, selectedDesign, selectedParodyTagline)
         storyPreview.setImageBitmap(previewBitmap)
         // Do not recycle bitmaps still referenced by the widget.
         previous?.let { /* eligible for GC after setImageBitmap */ }
@@ -336,7 +362,7 @@ class WrappedActivity : AppCompatActivity() {
         canvas.addView(picture, FrameLayout.LayoutParams(-1, -1))
 
         fun redraw() {
-            val bitmap = WrappedStoryRenderer.render(period, stats, page, selectedDesign)
+            val bitmap = WrappedStoryRenderer.render(period, stats, page, selectedDesign, selectedParodyTagline)
             current = bitmap
             picture.setImageBitmap(bitmap)
             picture.alpha = 0.3f
@@ -565,8 +591,12 @@ class WrappedActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
                 setPadding(dp(3), dp(13), dp(3), dp(13))
                 setOnClickListener {
-                    if (selectedDesign == design) return@setOnClickListener
+                    // Selecting a parody again also draws a fresh tagline.
+                    // Switching the category alone does not reroll it.
                     selectedDesign = design
+                    selectedParodyTagline = if (
+                        design.category == WrappedVisualStyle.Category.PARODY
+                    ) pickNewParodyTagline() else null
                     designPrefs.edit().putString("design", design.name).apply()
                     refreshDesignPicker()
                     val period = chosen
@@ -581,6 +611,14 @@ class WrappedActivity : AppCompatActivity() {
         }
         designOptions.addView(row)
         refreshDesignPicker()
+    }
+
+    private fun pickNewParodyTagline(): String {
+        val selected = WrappedVisualStyle.chooseTagline(
+            Random.nextInt(WrappedVisualStyle.parodyTaglines.size)
+        )
+        designPrefs.edit().putString("parody_tagline", selected).apply()
+        return selected
     }
 
     private fun refreshDesignPicker() {
