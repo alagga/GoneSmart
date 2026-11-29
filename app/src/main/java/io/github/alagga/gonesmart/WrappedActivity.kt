@@ -132,6 +132,10 @@ class WrappedActivity : AppCompatActivity() {
                 16f
             ))
             gap(content, 20)
+            content.addView(button("Check again") {
+                recreate()
+            })
+            gap(content, 10)
             content.addView(button("Open GoneMAD Music Player") {
                 val launch = packageManager.getLaunchIntentForPackage("gonemad.gmmp")
                 if (launch == null) {
