@@ -482,43 +482,59 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("GMMP WRAPPED"))
         val wrappedNotice = WrappedNoticeStore.pending(this)
         shownQoLNoticeKey = wrappedNotice?.key
+        // Match the native GoneSmart setting-group rows instead of drawing a
+        // separate accented card around Wrapped. A single entire-row click
+        // target is also easier to use than the old nested purple button.
         val wrappedCard = card().apply {
-            strokeColor = if (wrappedNotice != null) COLOR_AMBER else COLOR_ACCENT
-            strokeWidth = dp(1)
-            setCardBackgroundColor(COLOR_SURFACE_2)
-            setContentPadding(dp(20), dp(20), dp(20), dp(20))
+            setContentPadding(0, dp(4), 0, dp(4))
         }
-        val wrappedContent = LinearLayout(this).apply {
+        val wrappedRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(13), dp(14), dp(13))
+            minimumHeight = dp(76)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, WrappedActivity::class.java))
+            }
+        }
+        val glyph = textView("✦", 22f, COLOR_ACCENT, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(withAlpha(COLOR_ACCENT, 0.18f), 14f)
+        }
+        wrappedRow.addView(glyph, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val labels = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), 0, dp(8), 0)
         }
-        val wrappedHeadline = LinearLayout(this).apply {
+        val headline = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        wrappedHeadline.addView(
-            textView("GMMP Wrapped", 21f, COLOR_TEXT, bold = true),
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        )
+        headline.addView(textView("GMMP Wrapped", 16f, COLOR_TEXT, bold = true))
         if (wrappedNotice != null) {
-            wrappedHeadline.addView(textView("NEW", 12f, COLOR_BG, bold = true).apply {
+            headline.addView(textView("NEW", 11f, COLOR_BG, bold = true).apply {
                 background = rounded(COLOR_AMBER, 12f)
-                setPadding(dp(11), dp(5), dp(11), dp(5))
+                setPadding(dp(8), dp(3), dp(8), dp(3))
                 gravity = Gravity.CENTER
-            })
+            }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(9) })
         }
-        wrappedContent.addView(wrappedHeadline)
-        wrappedContent.addView(textView("by GoneSmart", 13f, COLOR_ACCENT).apply {
-            setPadding(0, dp(4), 0, 0)
-        })
-        wrappedContent.addView(textView(
+        labels.addView(headline)
+        labels.addView(textView(
             wrappedNotice?.label ?: "Your music. Your highlights. Your story.",
-            15f, COLOR_TEXT_SECONDARY
-        ).apply { setPadding(0, dp(14), 0, dp(12)) })
-        wrappedContent.addView(actionButton(
-            if (wrappedNotice != null) "Discover your new Wrapped"
-            else "Explore Wrapped"
-        ) { startActivity(Intent(this, WrappedActivity::class.java)) })
-        wrappedCard.addView(wrappedContent)
+            13f, COLOR_TEXT_SECONDARY
+        ).apply { setPadding(0, dp(3), 0, 0) })
+        wrappedRow.addView(labels, LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        ))
+        wrappedRow.addView(textView("›", 26f, COLOR_TEXT_SECONDARY).apply {
+            gravity = Gravity.CENTER
+        })
+        wrappedCard.addView(wrappedRow)
         container.addView(wrappedCard)
         container.addView(verticalGap(28))
         container.addView(sectionTitle("PLANNED"))
