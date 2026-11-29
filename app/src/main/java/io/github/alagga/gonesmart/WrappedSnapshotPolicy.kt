@@ -49,8 +49,20 @@ internal object WrappedSnapshotPolicy {
     fun monthKey(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         YearMonth.from(Instant.ofEpochMilli(epochMs).atZone(zone)).toString()
 
-    // A snapshot taken hours/days late cannot substantiate a whole calendar month.
+    // Users rarely open GMMP at midnight. A first-week snapshot is a
+    // reasonable, explicitly approximate monthly boundary. A late snapshot
+    // near the end of the month is never treated as its beginning.
+    private const val APPROXIMATE_START_WINDOW_DAYS = 7L
+
     fun nearMonthBoundary(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+        val observed = Instant.ofEpochMilli(epochMs).atZone(zone)
+        val boundary = observed.toLocalDate().withDayOfMonth(1).atStartOfDay(zone)
+        return !observed.isBefore(boundary) &&
+            ChronoUnit.MINUTES.between(boundary, observed) <
+                APPROXIMATE_START_WINDOW_DAYS * 24L * 60L
+    }
+
+    private fun exactMonthBoundary(epochMs: Long, zone: ZoneId): Boolean {
         val observed = Instant.ofEpochMilli(epochMs).atZone(zone)
         val boundary = observed.toLocalDate().withDayOfMonth(1).atStartOfDay(zone)
         return !observed.isBefore(boundary) &&
@@ -85,7 +97,9 @@ internal object WrappedSnapshotPolicy {
                 nearMonthBoundary(end.capturedAt, zone)
             ) {
                 result += WrappedPeriod(
-                    "month:$month", month.toString(), start, end, true
+                    "month:$month", month.toString(), start, end,
+                    exactMonthBoundary(start.capturedAt, zone) &&
+                        exactMonthBoundary(end.capturedAt, zone)
                 )
             }
             if (month.monthValue == 1) {
@@ -94,7 +108,9 @@ internal object WrappedSnapshotPolicy {
                     nearMonthBoundary(nextYear.capturedAt, zone)
                 ) {
                     result += WrappedPeriod(
-                        "year:${month.year}", "${month.year}", start, nextYear, true
+                        "year:${month.year}", "${month.year}", start, nextYear,
+                        exactMonthBoundary(start.capturedAt, zone) &&
+                            exactMonthBoundary(nextYear.capturedAt, zone)
                     )
                 }
             }
