@@ -17,7 +17,7 @@ import java.util.concurrent.Future
 
 /** User-started, companion-only metadata preview. No file or database writes. */
 class TagAuditActivity : AppCompatActivity() {
-    private data class Row(val track: TagAuditTrack, val findings: List<TagAuditFinding>)
+    private data class Row(val track: TagAuditTrack, val findings: List<TagAuditFinding>, val canLookup: Boolean)
     private val worker = Executors.newSingleThreadExecutor()
     private var task: Future<*>? = null
     private var generation = 0
@@ -160,9 +160,10 @@ class TagAuditActivity : AppCompatActivity() {
     }
 
     private fun inspect(tracks: List<TagAuditTrack>): List<Row> {
+        val evidence = TagAuditArtistEvidence(tracks)
         return tracks.map { track ->
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
-            Row(track, TagAuditPolicy.inspect(track))
+            Row(track, TagAuditPolicy.inspect(track, evidence), TagAuditPolicy.canLookup(track, evidence))
         }
     }
 
@@ -172,7 +173,7 @@ class TagAuditActivity : AppCompatActivity() {
             return
         }
         val candidates = rows.filter { (selected.isEmpty() || it.track.key in selected) &&
-            it.track.key !in lookedUp && TagAuditPolicy.canLookup(it.track) }.take(100)
+            it.track.key !in lookedUp && it.canLookup }.take(100)
         if (candidates.isEmpty()) {
             status.text = "No remaining eligible tracks. Resolve local Artist/Title findings and rescan before online lookup."
             return

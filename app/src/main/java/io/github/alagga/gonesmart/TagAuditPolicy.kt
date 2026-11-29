@@ -46,8 +46,8 @@ internal object TagAuditPolicy {
             !suspicious.containsMatchIn(it) && !versionWord.containsMatchIn(it) }
     }
 
-    fun inspect(track: TagAuditTrack): List<TagAuditFinding> = buildList {
-        val local = TagAuditImportPolicy.inspect(track)
+    fun inspect(track: TagAuditTrack, evidence: TagAuditArtistEvidence = TagAuditArtistEvidence()): List<TagAuditFinding> = buildList {
+        val local = TagAuditImportPolicy.inspect(track, evidence)
         addAll(local)
         listOf("Title" to track.title, "Artist" to track.artist, "Album" to track.album,
             "Album artist" to track.albumArtist, "Composer" to track.composer).forEach { (field, value) ->
@@ -66,7 +66,8 @@ internal object TagAuditPolicy {
                 else "Title-derived remixer candidate; raw TPE4 not read",
                 TagAuditConfidence.REVIEW))
             if (remixer != null && !known && !absent(track.artist) && local.none { it.field == "Artist" }) {
-                val unambiguousCredit = !ambiguousCredit.containsMatchIn(remixer) && !remixer.contains(';')
+                val unambiguousCredit = !remixer.contains(';') &&
+                    (!ambiguousCredit.containsMatchIn(remixer) || evidence.knownElsewhere(remixer, track))
                 val proposed = if (unambiguousCredit)
                     (credits + remixer).joinToString("; ") else null
                 add(TagAuditFinding("Artist", track.artist, proposed,
@@ -93,6 +94,6 @@ internal object TagAuditPolicy {
             "Last.fm track community tags; review genre and recording version", TagAuditConfidence.REVIEW)
     }
 
-    fun canLookup(track: TagAuditTrack) = TagAuditImportPolicy.canLookup(track) &&
+    fun canLookup(track: TagAuditTrack, evidence: TagAuditArtistEvidence = TagAuditArtistEvidence()) = TagAuditImportPolicy.canLookup(track, evidence) &&
         !suspicious.containsMatchIn(track.artist) && !suspicious.containsMatchIn(track.title)
 }
