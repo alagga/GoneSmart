@@ -125,7 +125,14 @@ Unavailable auxiliary observation does not disable unrelated GoneSmart features.
 
 ### Same-name Bluetooth devices
 
-Route identity is stabilized primarily by normalized product name. Two distinct devices exposing exactly the same product name currently share one GoneSmart audio-profile identity.
+A follow-up 0.5.0 RC fix makes the exposed Android Bluetooth address the first-choice route identity, so two same-name devices can have separate profiles; a hidden address retains the name-based fallback. The companion route selection and repository persistence retain the observer's ID rather than regenerating a name hash. The maintainer device-tested and confirmed that the two Esinkin adapters are now recognized separately. Previously saved name-based entries remain to protect user overrides. A subsequent RC fix adds explicit deletion for **disconnected** saved Bluetooth routes, including route metadata and overrides, with Standard and current active route protected. Deletion is synchronized to framework preferences through atomic local tombstones and has JVM regression coverage. **Device acceptance confirmed by the maintainer on 2026-10-18:** the separate Esinkin identities and the saved-profile deletion/duplicate cleanup work correctly on the device. Both follow-up fixes are accepted; no further device fixes are currently known for this feature.
+
+### 2026-10-18 follow-up regression acceptance
+
+- **Status:** PASS — maintainer tested separate same-name Esinkin Bluetooth receivers and removal of legacy/duplicate profiles; confirmed both fixes work.
+- **Accepted feature branch:** `fix/audio-profiles-device-identity` (implementation/documentation head `6aa7a92d24be49aeb4759e2df0d901db160711db` before this acceptance-only update).
+- **Exact implementation-head CI:** [Build #1426](https://github.com/alagga/GoneSmart/actions/runs/39139257967) succeeded: generated forum copy, JVM unit tests, Debug APK, unsigned Release APK smoke test and Debug APK upload.
+- **Release handling:** Device acceptance does not itself merge the fix branch into `main` or publish a new pre-release; carry it into the next planned `0.5.0-rc.2` integration.
 
 ### Multiple simultaneous Bluetooth sinks
 
@@ -173,3 +180,7 @@ Normal release diagnostics remain event-driven and bounded. Detailed support Log
 ### Combined release gate
 
 Feature-level device acceptance is complete. Promotion of this integrated candidate still requires the repository-wide exact-head release gate: generated forum copy current, normal Build green on the exact RC head, temporary integration helpers removed, merged `main` green, then prerelease publication and maintainer testing before stable `0.5.0`.
+
+## 2026-11-29 stable release preparation
+
+The integrated stable 0.5.0 preparation includes the accepted same-name device identity and saved-profile deletion follow-ups; the earlier 0.5.0 RC gates are historical. No new audio writer or EQ-layout contract. See [RELEASE_050_STABLE_AUDIT.md](RELEASE_050_STABLE_AUDIT.md) for the current combined audit and remaining release gates.

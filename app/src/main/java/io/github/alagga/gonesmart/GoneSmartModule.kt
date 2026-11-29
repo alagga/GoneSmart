@@ -1,14 +1,20 @@
 package io.github.alagga.gonesmart
 
 import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
+import android.media.AudioManager
 import android.os.SystemClock
 import android.util.Log
+import android.view.View
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import java.lang.reflect.Field
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.io.File
 import java.lang.ref.WeakReference
 import java.util.ArrayList
@@ -447,7 +453,7 @@ class GoneSmartModule : XposedModule() {
         PlaylistNavigationBadgeController()
 
     private val smartPlaylistFolderController =
-        SmartPlaylistFolderController(playlistController)
+        SmartPlaylistFolderController(playlistController, playlistFolderPreview)
 
     private val smartPlaylistSaveRedirectDepth =
         ThreadLocal.withInitial { 0 }
@@ -479,8 +485,7 @@ class GoneSmartModule : XposedModule() {
     private val playlistBridgeRuleBindHookKeys =
         java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
-    private val queueFlipController =
-        QueueFlipController()
+    private val queueFlipController = QueueFlipController()
 
     // Track Mix is always available from single-song context menus,
     // even while Smart DJ is disabled. Clicking it explicitly enables
@@ -505,6 +510,15 @@ class GoneSmartModule : XposedModule() {
         preparePrePlaySmartPool = { autoDj, track, count ->
             prepareTrackMixPrePlaySmartPool(autoDj, track, count)
         },
+        adoptNativeRefillSession = { autoDj, preparedSession, seedId, entryId ->
+            adoptTrackMixNativeRefillSession(autoDj, preparedSession, seedId, entryId)
+        },
+        refreshInitialNextSource = { autoDj, service, expectedEntry ->
+            refreshTrackMixNativeNextSource(autoDj, service, expectedEntry)
+        },
+        allowNativeFallback = {
+            options.fallbackToNativeAutoDjWhenNoSuitableTracks
+        },
         ensureZeroPoolSourceBatchHooks = { autoDj ->
             installZeroPoolSourceBatchHooks(autoDj)
         },
@@ -516,6 +530,39 @@ class GoneSmartModule : XposedModule() {
             )
         }
     )
+
+    private fun adoptTrackMixNativeRefillSession(
+        autoDj: Any,
+        preparedSessionId: Long,
+        seedTrackId: Long,
+        seedEntryId: Long
+    ): Long? = runCatching {
+        // PLAY_FILE / manual queue updates can leave GMMP 4.2.1's
+        // structural CURRENT marker ambiguous. Use the verified hint.
+        val context = readQueueContext(autoDj)
+            ?: error("Native file Track Mix has no verified queue")
+        check(context.items.any { it.track.id == seedTrackId &&
+            it.queueEntryId == seedEntryId }) {
+            "Native file Track Mix lost its original queue entry"
+        }
+        val session = queueSessionTracker.forceNewSession(
+            context, "native-file Track Mix seed"
+        )
+        val sizing = gmmpAutoDjSettingsReader.calculatePoolSizing(
+            gmmpAutoDjSettingsReader.read()
+        )
+        check(recommendationPool.rebindPreparedSession(
+            expectedSessionId = preparedSessionId,
+            newSessionId = session.sessionId,
+            newTargetSize = sizing.targetSize
+        )) { "Native file Track Mix prepared recommendation pool changed" }
+        Log.i(TAG, "MIX NATIVE FILE SESSION | prepared=$preparedSessionId | " +
+            "session=${session.sessionId} | retained=true | " +
+            "currentResolver=${context.currentResolutionSource}")
+        session.sessionId
+    }.onFailure {
+        Log.e(TAG, "MIX NATIVE FILE SESSION | verified=false", it)
+    }.getOrNull()
 
     private fun resetTrackMixRecommendationSession(
         autoDjInstance: Any,
@@ -649,6 +696,12 @@ class GoneSmartModule : XposedModule() {
     private val autoDjSelectionWindow =
         ThreadLocal<SelectionWindowContext?>()
 
+    private val autoDjRefillSingleFlight =
+        AutoDjRefillSingleFlight()
+
+    // A missing host Context always disables synthetic playback continuation.
+    @Volatile private var gmmpAppContext: Context? = null
+
     /*
      * Keep one overall pool-fill pipeline per session so queue state and
      * recommendation aggregation stay deterministic. Independent network
@@ -657,6 +710,68 @@ class GoneSmartModule : XposedModule() {
      */
     private val pipelineExecutor =
         Executors.newSingleThreadExecutor()
+
+    // Native refill may occur inside the playback transition. Do not wait
+    // for a cold recommendation pool on that GMMP call stack.
+    private val deferredAutoDjExecutor =
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "GoneSmart-DeferredAutoDJ").apply { isDaemon = true }
+        }
+
+    // Passive playback diagnostics only at a verified queue-tail transition.
+    // Never poll providers, seek, skip, start audio or alter native queue.
+    private val audioTransitionProbeExecutor =
+        Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "GoneSmart-AudioProbe").apply { isDaemon = true }
+        }
+    private val audioTransitionProbeLock = Any()
+    private var lastAudioTransitionProbeKey: String? = null
+
+    private data class DeferredAutoDjRefill(
+        val autoDj: Any,
+        val sessionId: Long,
+        val currentEntryId: Long,
+        val originalEntryIds: Set<Long>,
+        val hadNoUpcomingAtRequest: Boolean,
+        val poolFill: Future<Boolean>,
+        val scheduledAt: Long,
+        var requestedTracks: Int,
+        var waiter: Future<*>? = null,
+        var replayNextPresses: Int = 0,
+        var nextCommandContext: Context? = null,
+        val endedQueueCurrentEntryId: Long? = null,
+        var nativeRefillStarted: Boolean = false,
+        var observedNullNextSource: Boolean = false,
+        var nativeNextSourceRecovered: Boolean = false,
+        var nativeSourceService: WeakReference<Any>? = null
+    )
+
+    private val deferredAutoDjLock = Any()
+    private var pendingDeferredAutoDjRefill: DeferredAutoDjRefill? = null
+    private val nativeNextCommandScope = ThreadLocal.withInitial { false }
+    private val nativeNextCommandAtQueueEnd = ThreadLocal.withInitial { false }
+    private val performingDeferredAutoDjRefill = ThreadLocal.withInitial { false }
+    private val performingNextSourceRefresh = ThreadLocal.withInitial { false }
+    private data class NativeNextSourceWindow(
+        val refill: DeferredAutoDjRefill?,
+        val phase: String,
+        var nullSourceObserved: Boolean = false,
+        var nonNullSourceObserved: Boolean = false
+    )
+    private data class NextSourceRefreshCapture(
+        val sawNull: Boolean,
+        val nativeRecovered: Boolean,
+        val service: Any?,
+        val pendingManualNext: Int
+    )
+    private val nativeNextSourceWindow = ThreadLocal<NativeNextSourceWindow?>()
+    @Volatile private var verifiedNativeNextSourceRefresh: Method? = null
+    // Shape discovery alone is not authority for source mutation.
+    // Learn the exact setter relationship from a natural GMMP callback.
+    @Volatile private var nativeNextSourceBoundaryObserved = false
+    // Captured only after the accepted GMMP native refill boundary is hooked.
+    // The delayed worker must never resolve a second, independently guessed writer.
+    @Volatile private var verifiedNativeAutoDjRefill: Method? = null
 
     private val providerExecutor =
         Executors.newFixedThreadPool(2) { runnable ->
@@ -735,6 +850,16 @@ class GoneSmartModule : XposedModule() {
         ) {
 
             return
+        }
+
+        // PackageReady runs during GMMP's ClassLoader creation, before its
+        // Application is attached. Capture the process Context even if the
+        // player service starts and plays music without opening MainActivity.
+        // The older onResume-only capture missed that headless case (R85).
+        runCatching {
+            installGmmpApplicationContextHook()
+        }.onFailure { error ->
+            Log.w(TAG, "GMMP APP CONTEXT | Application.attach hook unavailable", error)
         }
 
         initializeRemoteSettings()
@@ -820,6 +945,18 @@ class GoneSmartModule : XposedModule() {
                     message = "GoneSmart Smart DJ selection hook is unavailable for this GMMP build. Independent UI features can still load.",
                     appendEvent = true
                 )
+            }
+
+            runCatching {
+                installDeferredAutoDjNextHook(param)
+            }.onFailure { error ->
+                Log.w(TAG, "SMART DJ DEFERRED NEXT | native click observer unavailable", error)
+            }
+
+            runCatching {
+                installNativeNextSourceRefreshHook(param)
+            }.onFailure { error ->
+                Log.w(TAG, "SMART DJ NEXT SOURCE REFRESH | native source hook unavailable", error)
             }
 
             try {
@@ -1149,6 +1286,43 @@ class GoneSmartModule : XposedModule() {
     }
 
     private fun installQueueFlipHooks(param: PackageReadyParam) {
+        // GMMP 4.2.1: ActionMenuView.showOverflowMenu delegates to the
+        // ActionMenuPresenter's boolean showOverflowMenu(). The presenter
+        // reads its own mMenu.getNonActionItems() immediately. Reconcile the
+        // exact menu just before that read, including native menu rebuilds.
+        runCatching {
+            val presenter = param.classLoader.loadClass(
+                "androidx.appcompat.widget.ActionMenuPresenter"
+            )
+            val base = param.classLoader.loadClass(
+                "androidx.appcompat.view.menu.BaseMenuPresenter"
+            )
+            require(base.isAssignableFrom(presenter))
+            val method = presenter.getDeclaredMethod("showOverflowMenu")
+            require(method.returnType == Boolean::class.javaPrimitiveType)
+            val menuField = base.getDeclaredField("mMenu").apply { isAccessible = true }
+            val viewField = base.getDeclaredField("mMenuView").apply { isAccessible = true }
+            require(android.view.Menu::class.java.isAssignableFrom(menuField.type))
+            val actionMenuView = param.classLoader.loadClass(
+                "androidx.appcompat.widget.ActionMenuView"
+            )
+            require(viewField.type.isAssignableFrom(actionMenuView))
+            hook(method).intercept { chain ->
+                runCatching {
+                    val owner = chain.getThisObject()
+                    val menu = menuField.get(owner) as? android.view.Menu
+                    val view = viewField.get(owner) as? android.view.View
+                    if (menu != null && view != null && actionMenuView.isInstance(view)) {
+                        playlistFolderPreview.onNativePlaylistOverflowOpening(menu, view)
+                    }
+                }.onFailure {
+                    Log.w("GoneSmartPlaylist", "FOLDER CREATE MENU | overflow reconciliation unavailable", it)
+                }
+                chain.proceed()
+            }
+        }.onFailure {
+            Log.w("GoneSmartPlaylist", "FOLDER CREATE MENU | native overflow boundary unavailable", it)
+        }
         val menuInflaterClasses = listOf(
             android.view.MenuInflater::class.java,
             param.classLoader.loadClass(
@@ -1924,16 +2098,8 @@ class GoneSmartModule : XposedModule() {
         }
 
         checks["liveAccent"] = result {
-            val utility = loader.loadClass("oy0")
-            val candidates = utility.declaredMethods.filter {
-                val p = it.parameterTypes
-                java.lang.reflect.Modifier.isStatic(it.modifiers) &&
-                    p.size == 3 &&
-                    p[1] == String::class.java &&
-                    it.returnType != java.lang.Void.TYPE
-            }
-            require(candidates.isNotEmpty())
-            "RUNTIME_THEME_BINDING"
+            require(NativeGmmpAccent.hasVerifiedDynamicResolver(loader))
+            "VERIFIED_RESOLVER_SHAPE"
         }
 
         Log.i(
@@ -2565,6 +2731,116 @@ class GoneSmartModule : XposedModule() {
     }
 
     /**
+     * GMMP 4.2.1: native op3 is the main Playlist page, native ls4 is the
+     * Smart Playlist page. Both inherit the AndroidX Fragment's ORIGINAL
+     * performCreateView(LayoutInflater,ViewGroup,Bundle):void boundary.
+     *
+     * IMPORTANT: performCreateView returns void on the verified GMMP 4.2.1
+     * APK. The native Fragment stores its result as mView, exposed by its
+     * concrete getView(): View method. Returning View was a real regression
+     * which prevented the first-frame hook from installing.
+     *
+     * RecyclerView.setAdapter and onAttachedToWindow are sometimes TOO LATE
+     * to prevent the very first raw native tab frame. Observe the created
+     * root from getView() of the verified native tab fragment *before*
+     * FragmentManager attaches it to the window. Only locate its exact
+     * native RecyclerView resource; never suppress drawing for other tabs
+     * or run a view-tree walk on every frame.
+     */
+    private fun installNativePlaylistFragmentFirstFrameHook(
+        param: PackageReadyParam
+    ) {
+        val loader = param.classLoader
+        val playlistFragment = loader.loadClass("op3")
+        val smartFragment = loader.loadClass("ls4")
+        val candidates = generateSequence<Class<*>>(smartFragment) {
+            it.superclass
+        }.mapNotNull { owner ->
+            runCatching {
+                owner.getDeclaredMethod(
+                    "performCreateView",
+                    android.view.LayoutInflater::class.java,
+                    android.view.ViewGroup::class.java,
+                    android.os.Bundle::class.java
+                )
+            }.getOrNull()
+        }.toList()
+        val createView = candidates.singleOrNull()
+            ?: error("GMMP native Fragment.performCreateView is ambiguous")
+        // Both signatures are independently verified in the actual host
+        // APK: androidx.fragment.app.f.performCreateView(...): void and
+        // androidx.fragment.app.f.getView(): android.view.View.
+        val getView = createView.declaringClass.getDeclaredMethod("getView")
+        require(
+            NativeFragmentViewLifecyclePolicy.accepts(
+                createView.returnType,
+                getView.returnType,
+                android.view.View::class.java
+            )
+        ) {
+            "GMMP native Fragment lifecycle method signature unavailable"
+        }
+        createView.isAccessible = true
+        getView.isAccessible = true
+        hook(createView).intercept { chain ->
+            val result = chain.proceed()
+            runCatching {
+                val fragment = chain.getThisObject()
+                val tab = when {
+                    playlistFragment.isInstance(fragment) -> "playlist"
+                    smartFragment.isInstance(fragment) -> "smart"
+                    else -> null
+                } ?: return@runCatching
+                val root = getView.invoke(fragment) as? android.view.View
+                if (root == null) {
+                    Log.w(
+                        "GoneSmartPlaylist",
+                        "FOLDER FRAGMENT MASK | $tab root not created yet; " +
+                            "native RecyclerView fallback retained"
+                    )
+                    return@runCatching
+                }
+                val list = NativePlaylistFragmentList.find(
+                    root,
+                    if (tab == "playlist") "playlistListRecyclerView"
+                    else "smartListRecyclerView"
+                )
+                if (list == null) {
+                    Log.w(
+                        "GoneSmartPlaylist",
+                        "FOLDER FRAGMENT MASK | $tab native RecyclerView " +
+                            "not in fragment root; fallback retained"
+                    )
+                    return@runCatching
+                }
+                if (tab == "playlist") {
+                    playlistFolderPreview.onNativePlaylistFragmentInflated(list)
+                } else {
+                    smartPlaylistFolderController.onNativeSmartFragmentInflated(list)
+                }
+                if (BuildConfig.DEBUG) {
+                    Log.i(
+                        "GoneSmartPlaylist",
+                        "FOLDER FRAGMENT MASK | verified $tab surface " +
+                            "at native view creation | alpha=" + list.alpha
+                    )
+                }
+            }.onFailure {
+                Log.w(
+                    "GoneSmartPlaylist",
+                    "FOLDER FRAGMENT MASK | native pre-attach unavailable",
+                    it
+                )
+            }
+            result
+        }
+        Log.i(
+            "GoneSmartPlaylist",
+            "FOLDER FRAGMENT MASK | native Playlist/Smart before first attach ready"
+        )
+    }
+
+    /**
      * Observe the host RecyclerView lifecycle used by both folder surfaces.
      * The original native methods always run; GoneSmart only attaches its
      * already-verified folder chrome to the matching visible surface.
@@ -2572,6 +2848,15 @@ class GoneSmartModule : XposedModule() {
     private fun installPlaylistSurfaceHooks(
         param: PackageReadyParam
     ) {
+        runCatching {
+            installNativePlaylistFragmentFirstFrameHook(param)
+        }.onFailure {
+            Log.w(
+                "GoneSmartPlaylist",
+                "FOLDER FRAGMENT MASK | install unavailable; RecyclerView fallback retained",
+                it
+            )
+        }
         val recycler = param.classLoader.loadClass(
             "androidx.recyclerview.widget.RecyclerView"
         )
@@ -2580,6 +2865,18 @@ class GoneSmartModule : XposedModule() {
         } ?: throw NoSuchMethodException("RecyclerView.setAdapter")
         setAdapter.isAccessible = true
         hook(setAdapter).intercept { chain ->
+            runCatching {
+                playlistFolderPreview.onNativePlaylistRecyclerPreparing(
+                    chain.getThisObject() as? android.view.View,
+                    chain.getArg(0)
+                )
+                smartPlaylistFolderController.onNativeSmartRecyclerPreparing(
+                    chain.getThisObject() as? android.view.View,
+                    chain.getArg(0)
+                )
+            }.onFailure {
+                Log.w("GoneSmartSmartFolders", "SMART EARLY MASK | preparation unavailable", it)
+            }
             val result = chain.proceed()
             runCatching {
                 val list = chain.getThisObject() as? android.view.View
@@ -2601,6 +2898,19 @@ class GoneSmartModule : XposedModule() {
         } ?: throw NoSuchMethodException("RecyclerView.onAttachedToWindow")
         attach.isAccessible = true
         hook(attach).intercept { chain ->
+            runCatching {
+                playlistFolderPreview.onNativePlaylistRecyclerPreparing(
+                    chain.getThisObject() as? android.view.View
+                )
+                smartPlaylistFolderController.onNativeSmartRecyclerAttaching(
+                    chain.getThisObject() as? android.view.View
+                )
+            }.onFailure {
+                Log.w(
+                    "GoneSmartSmartFolders",
+                    "SMART EARLY MASK | attach preparation unavailable", it
+                )
+            }
             val result = chain.proceed()
             runCatching {
                 val list = chain.getThisObject() as? android.view.View
@@ -2792,6 +3102,18 @@ class GoneSmartModule : XposedModule() {
                             it
                         )
                     }
+                } else if (BuildConfig.DEBUG &&
+                    (instance.javaClass.simpleName == "pg1" ||
+                        instance.javaClass.simpleName == "qg1")
+                ) {
+                    runCatching {
+                        playlistFolderPreview.onNativeQuickNavAdapterEvent(
+                            instance, name,
+                            if (argCount >= 1) chain.getArg(0) as? Int else null,
+                            if (argCount >= 2) chain.getArg(1) as? Int else
+                                if (argCount == 1) 1 else null
+                        )
+                    }
                 }
                 result
             }
@@ -2813,16 +3135,18 @@ class GoneSmartModule : XposedModule() {
     }
 
     /**
-     * This GMMP version's vp3.F lazy delegate resolves the configured
-     * playlist_saveLocation via va4.getValue(). Unlike changing the global
+     * GMMP's verified vp3 lazy delegate resolves the configured
+     * playlist_saveLocation via the version's preference getValue().
+     * Unlike changing the global
      * setting or moving a newly-written M3U, a targeted thread-local
      * override affects ONLY the original create lambda's File(parent,name).
      * File writing (hp3.d) and GMMP's own rescan (t6.f) run untouched.
      */
     private fun aroundNativePhysicalCreation(
-        param: PackageReadyParam,
         surface: String,
         nativeLambda: Any,
+        layout: NativePlaylistCreateBinding.Layout,
+        nativeUnit: Any,
         proceed: () -> Any?
     ): Any? {
         val picker = surface == "picker"
@@ -2830,47 +3154,21 @@ class GoneSmartModule : XposedModule() {
             ?: return proceed()
         fun cancel(): Any? {
             playlistFolderPreview.blockUnsafeNativeCreation(picker)
-            return runCatching {
-                param.classLoader.loadClass("uf5")
-                    .getDeclaredField("a").apply { isAccessible = true }
-                    .get(null)
-            }.getOrNull()
+            return nativeUnit
         }
         if (!playlistFolderPreview.nativeCreateRedirectReady(picker) ||
             !File(target.destination).isDirectory
         ) return cancel()
 
-        val delegate = runCatching {
-            val owner = nativeLambda.javaClass.getDeclaredField("o")
-                .apply { isAccessible = true }
-                .get(nativeLambda) ?: return@runCatching null
-            var holder: Class<*>? = owner.javaClass
-            var state: Any? = null
-            while (holder != null && state == null) {
-                val type = holder
-                state = runCatching {
-                    type.getDeclaredField("x")
-                        .apply { isAccessible = true }
-                        .get(owner)
-                }.getOrNull()
-                holder = type.superclass
-            }
-            if (state?.javaClass?.name != "vp3") {
-                return@runCatching null
-            }
-            val lazy = state.javaClass.getDeclaredField("F")
-                .apply { isAccessible = true }.get(state)
-                ?: return@runCatching null
-            val nativeRootDelegate = lazy.javaClass.getDeclaredMethod("getValue")
-                .apply { isAccessible = true }.invoke(lazy)
-            nativeRootDelegate?.takeIf { it.javaClass.name == "va4" }
-        }.onFailure {
+        val delegate = NativePlaylistCreateBinding.resolveDelegate(
+            nativeLambda, layout
+        ) ?: run {
             Log.w(
                 "GoneSmartPlaylist",
-                "FOLDER CREATE | configured root delegate unavailable",
-                it
+                "FOLDER CREATE | configured root delegate unavailable | layout=$layout"
             )
-        }.getOrNull() ?: return cancel()
+            return cancel()
+        }
 
         val originalRoot = runCatching {
             delegate.javaClass.getDeclaredMethod("getValue")
@@ -2922,14 +3220,32 @@ class GoneSmartModule : XposedModule() {
     }
 
     /**
-     * Version-checked GMMP 4.2.0 native create hooks. The two presenters each construct
-     * a separate File(parent, name + ".m3u") inside this lambda. Do not
+     * APK-verified GMMP 4.2.0/4.2.1 native create hooks. Both presenters each
+     * construct File(parent, name + ".m3u") inside the original lambda. Do not
      * redirect either destination before both native transactions are known.
      * No user-entered name, path or playlist contents are logged.
      */
     private fun installNativePlaylistCreationHooks(
         param: PackageReadyParam
     ) {
+        val layout = NativePlaylistCreateBinding.resolveLayout(param.classLoader)
+        if (layout == null) {
+            Log.w(
+                "GoneSmartPlaylist",
+                "NATIVE CREATE | no APK-verified playlist writer/getter layout; " +
+                    "native root creation remains untouched"
+            )
+            playlistFolderPreview.setNativeCreateRedirectReady(false, false)
+            return
+        }
+        val kotlinUnit = NativePlaylistCreateBinding.nativeUnit(
+            param.classLoader, layout
+        ) ?: run {
+            Log.w("GoneSmartPlaylist", "NATIVE CREATE | Unit mapping unavailable")
+            playlistFolderPreview.setNativeCreateRedirectReady(false, false)
+            return
+        }
+
         runCatching {
             val presenterType = param.classLoader.loadClass("tp3")
             val constructors = presenterType.declaredConstructors
@@ -2973,26 +3289,8 @@ class GoneSmartModule : XposedModule() {
             )
         }
 
-        val kotlinUnit = runCatching {
-            val unitType = param.classLoader.loadClass("uf5")
-            val field = unitType.declaredFields.filter {
-                java.lang.reflect.Modifier.isStatic(it.modifiers) &&
-                    unitType.isAssignableFrom(it.type)
-            }.singleOrNull() ?: error(
-                "Kotlin Unit singleton field is not structurally unique"
-            )
-            field.isAccessible = true
-            field.get(null) ?: error("Kotlin Unit singleton is null")
-        }.onFailure {
-            Log.w(
-                "GoneSmartPlaylist",
-                "NATIVE CREATE | Kotlin Unit singleton unavailable",
-                it
-            )
-        }.getOrNull()
-
         val getterReady = runCatching {
-            val nativeGetter = param.classLoader.loadClass("va4")
+            val nativeGetter = param.classLoader.loadClass(layout.preferenceGetter)
                 .getDeclaredMethod("getValue").apply { isAccessible = true }
             hook(nativeGetter).intercept { chain ->
                 nativePlaylistDestinationScope.overrideNativeGetter(
@@ -3012,12 +3310,12 @@ class GoneSmartModule : XposedModule() {
             )
         }.getOrDefault(false)
         val installedSurfaces = mutableSetOf<String>()
-        listOf("sp3" to "main", "fo3" to "picker").forEach { (name, surface) ->
+        listOf("sp3" to "main", layout.pickerCallback to "picker")
+            .forEach { (name, surface) ->
             runCatching {
                 val native = param.classLoader.loadClass(name)
-                // DEX confirms Kotlin Function2: two Object arguments,
-                // one Object return. The earlier three-argument lookup
-                // could never install either probe on GMMP 4.2.0.
+                // Both APK-verified versions' create callbacks are Kotlin
+                // Function2, with two Object arguments and one Object return.
                 val invoke = native.getDeclaredMethod(
                     "invoke",
                     Any::class.java,
@@ -3030,7 +3328,6 @@ class GoneSmartModule : XposedModule() {
                     )
                     try {
                         if (surface == "main" &&
-                            kotlinUnit != null &&
                             NativeGmmpFolderCreator
                                 .interceptNativeMainPlaylistCreate(
                                     chain.getThisObject(),
@@ -3049,52 +3346,30 @@ class GoneSmartModule : XposedModule() {
                         val createOnly = surface == "picker" &&
                             playlistController.canCreatePlaylistWithoutAdding()
                         val result = aroundNativePhysicalCreation(
-                            param, surface, chain.getThisObject()
+                            surface, chain.getThisObject(), layout, kotlinUnit
                         ) {
                         if (!createOnly) {
                             chain.proceed()
                         } else {
-                            // fo3.invoke ALWAYS copies ho3.a into hp3.r,
-                            // regardless of go3.z. Temporarily substitute an
+                            // Both accepted picker callbacks copy their
+                            // source selection into the native playlist writer.
+                            // Temporarily substitute an
                             // empty source-list for THIS synchronous original
                             // GMMP create transaction and restore in finally.
                             // This preserves hp3.d, t6.f and GMMP's own
                             // filename validation / DB registration.
-                            val target = runCatching {
-                                val owner = chain.getThisObject().javaClass
-                                    .getDeclaredField("o")
-                                    .apply { isAccessible = true }
-                                    .get(chain.getThisObject())
-                                if (owner?.javaClass?.name != "go3") {
-                                    return@runCatching null
-                                }
-                                val source = owner.javaClass
-                                    .getDeclaredField("A")
-                                    .apply { isAccessible = true }
-                                    .get(owner)
-                                if (source?.javaClass?.name != "ho3") {
-                                    return@runCatching null
-                                }
-                                val field = source.javaClass
-                                    .getDeclaredField("a")
-                                    .apply { isAccessible = true }
-                                val original = field.get(source) as? List<*>
-                                    ?: return@runCatching null
-                                Triple(source, field, original)
-                            }.onFailure {
-                                Log.w(
-                                    "GoneSmartPlaylist",
-                                    "PICKER CREATE ONLY | native source unavailable",
-                                    it
+                            val target =
+                                NativePlaylistCreateBinding.resolvePickerSelectedList(
+                                    chain.getThisObject(), layout
                                 )
-                            }.getOrNull()
 
                             if (target == null) {
                                 Log.w(
                                     "GoneSmartPlaylist",
-                                    "PICKER CREATE ONLY | retaining native fallback"
+                                    "PICKER CREATE ONLY | selected-source unresolved; " +
+                                        "create-only cancelled safely"
                                 )
-                                chain.proceed()
+                                kotlinUnit
                             } else {
                                 val (source, field, original) = target
                                 val substituted = runCatching {
@@ -3110,7 +3385,12 @@ class GoneSmartModule : XposedModule() {
                                 }
                                 if (!substituted) {
                                     runCatching { field.set(source, original) }
-                                    chain.proceed()
+                                    Log.w(
+                                        "GoneSmartPlaylist",
+                                        "PICKER CREATE ONLY | source substitution rejected; " +
+                                            "create-only cancelled safely"
+                                    )
+                                    kotlinUnit
                                 } else {
                                     Log.i(
                                         "GoneSmartPlaylist",
@@ -3933,69 +4213,77 @@ class GoneSmartModule : XposedModule() {
                 )
             }.getOrDefault(false)
 
-        // GMMP io3.r() builds one jd(mode=4) completion callback per
-        // playlist. Each successful callback posts j83 to the activity,
-        // whose onEvent(j83) navigates back once. Scope ONLY callbacks
-        // created by our multi-add and forward that event once per batch.
-        // Regular one-playlist adds and unrelated back actions are unchanged.
+        // 4.2.1: the native completion-callback constructor was remapped.
+        // Install the j83 event-bus guard independently. Otherwise one
+        // changed callback ABI silently disables the ENTIRE navigation
+        // guard, letting a multi-add navigate back multiple times and
+        // corrupt the visible Playlist toolbar/page stack.
         runCatching {
-            val callbackClass = param.classLoader.loadClass("jd")
-            val nativeCallbackConstructor =
-                callbackClass.declaredConstructors.first {
-                    it.parameterTypes.size == 3 &&
-                        it.parameterTypes[0] == Int::class.javaPrimitiveType
-                }.apply { isAccessible = true }
-
-            hook(nativeCallbackConstructor).intercept { chain ->
-                val result = chain.proceed()
-                playlistController.onNativeResultCallbackConstructed(
-                    chain.getThisObject(),
-                    chain.getArg(0)
-                )
-                result
-            }
-
-            val invoke = callbackClass.getDeclaredMethod(
-                "invoke",
-                Any::class.java
-            ).apply { isAccessible = true }
-
-            hook(invoke).intercept { chain ->
-                playlistController.aroundNativeResultCallback(
-                    chain.getThisObject()
-                ) {
-                    chain.proceed()
-                }
-            }
-
             val eventBusClass = param.classLoader.loadClass("f2")
             val emitEvent = eventBusClass.getDeclaredMethod(
-                "b",
-                Any::class.java
+                "b", Any::class.java
             ).apply { isAccessible = true }
-
             hook(emitEvent).intercept { chain ->
                 val event = chain.getArg(0)
-                if (
-                    playlistController.shouldSuppressPickerCreateCloseEvent(event) ||
+                if (playlistController.shouldSuppressPickerCreateCloseEvent(event) ||
                     playlistController.shouldSuppressNativeCloseEvent(event)
-                ) {
-                    null
-                } else {
-                    chain.proceed()
-                }
+                ) null else chain.proceed()
             }
             playlistController.setPickerCloseGuardReady(true)
-
             Log.i(
                 "GoneSmartPlaylist",
-                "MULTI NAV READY | one native j83 close event per batch"
+                "MULTI NAV READY | bounded native j83 close-event guard"
             )
         }.onFailure { error ->
-            Log.e(
-                TAG,
-                "Playlist native navigation guard unavailable",
-                error
+            playlistController.setPickerCloseGuardReady(false)
+            Log.e(TAG, "Playlist native close-event guard unavailable", error)
+        }
+
+        // Optional historical per-callback proof. If GMMP renamed the
+        // constructor, the bounded active multi-add event guard above still
+        // protects the UI, while native Toast identity remains the authority
+        // for the completed destination count.
+        runCatching {
+            val callbackClass = param.classLoader.loadClass("jd")
+            val constructor = callbackClass.declaredConstructors.singleOrNull {
+                it.parameterTypes.size == 3 &&
+                    it.parameterTypes[0] == Int::class.javaPrimitiveType
+            }
+            val invoke = callbackClass.declaredMethods.singleOrNull {
+                it.name == "invoke" && it.parameterTypes.contentEquals(
+                    arrayOf(Any::class.java)
+                )
+            }
+            if (constructor == null || invoke == null) {
+                Log.i(
+                    "GoneSmartPlaylist",
+                    "MULTI NAV | old callback ABI unavailable; " +
+                        "event-bus guard and native-toast verification retained"
+                )
+            } else {
+                constructor.isAccessible = true
+                invoke.isAccessible = true
+                hook(constructor).intercept { chain ->
+                    val result = chain.proceed()
+                    playlistController.onNativeResultCallbackConstructed(
+                        chain.getThisObject(), chain.getArg(0)
+                    )
+                    result
+                }
+                hook(invoke).intercept { chain ->
+                    playlistController.aroundNativeResultCallback(
+                        chain.getThisObject()
+                    ) { chain.proceed() }
+                }
+                Log.i(
+                    "GoneSmartPlaylist",
+                    "MULTI NAV | native callback evidence active"
+                )
+            }
+        }.onFailure {
+            Log.i(
+                "GoneSmartPlaylist",
+                "MULTI NAV | optional native callback observer unavailable"
             )
         }
 
@@ -4447,6 +4735,25 @@ class GoneSmartModule : XposedModule() {
         )
     }
 
+    private fun installGmmpApplicationContextHook() {
+        val attach = Application::class.java.getDeclaredMethod(
+            "attach", Context::class.java
+        ).apply { isAccessible = true }
+        hook(attach).intercept { chain ->
+            val base = (chain.getArg(0) as? Context)
+                ?.takeIf { it.packageName == GMMP_PACKAGE }
+            val result = chain.proceed()
+            if (base != null) {
+                // The base Context is already attached; Application's
+                // applicationContext can still be null at this lifecycle step.
+                gmmpAppContext = base
+                Log.i(TAG, "GMMP APP CONTEXT | source=Application.attach" +
+                    " | available=true")
+            }
+            result
+        }
+    }
+
     private fun installPlayerBadgeHook(
         param: PackageReadyParam
     ) {
@@ -4480,6 +4787,7 @@ class GoneSmartModule : XposedModule() {
                 activity != null
             ) {
 
+                gmmpAppContext = activity.applicationContext
                 statusNotifier.attachHostActivity(activity)
                 playerBadgeController
                     .attach(
@@ -4730,7 +5038,8 @@ class GoneSmartModule : XposedModule() {
         autoDjInstance: Any
     ) {
         if (!options.enabled) return
-        // Local Playlist Affinity can prewarm a useful pool without network.
+        // Prewarm only during the existing once-per-startup cache phase.
+        // A natural queue position change must never launch new provider calls.
 
         startupExecutor.execute {
             val startedAt = SystemClock.elapsedRealtime()
@@ -4819,6 +5128,140 @@ class GoneSmartModule : XposedModule() {
         return queueReader.read(autoDjInstance, verifiedPosition)
     }
 
+    /**
+     * Observes a real GMMP fallback without modifying any of its choices.
+     * Failure/partial insertion is logged, never silently treated as success.
+     */
+    private fun auditNativeFallbackQueue(
+        before: QueueContext?,
+        after: QueueContext?,
+        requested: Int,
+        reason: String
+    ) {
+        fun rows(queue: QueueContext?) = queue?.items?.map {
+            AutoDjNativeFallbackAuditPolicy.Row(
+                entryId = it.queueEntryId,
+                trackId = it.track.id,
+                position = it.queuePosition
+            )
+        }
+        val audit = AutoDjNativeFallbackAuditPolicy.audit(
+            before = rows(before),
+            after = rows(after),
+            beforeCurrentEntryId = before?.currentItem?.queueEntryId,
+            afterCurrentEntryId = after?.currentItem?.queueEntryId,
+            requested = requested
+        )
+        Log.i(TAG, "SMART DJ NATIVE FALLBACK VERIFY | " +
+            "trigger=$reason | verified=${audit.verified}" +
+            " | status=${audit.status} | requested=$requested" +
+            " | added=${audit.addedTrackIds.size}" +
+            " | trackIds=${audit.addedTrackIds.joinToString(",")}" +
+            " | beforeSize=${before?.items?.size ?: -1}" +
+            " | afterSize=${after?.items?.size ?: -1}" +
+            " | currentBefore=${before?.currentItem?.queueEntryId ?: -1L}" +
+            " | currentAfter=${after?.currentItem?.queueEntryId ?: -1L}")
+        if (!audit.verified) {
+            Log.w(TAG, "SMART DJ NATIVE FALLBACK | native queue not verified" +
+                " | reason=${audit.status} | trigger=$reason")
+        }
+    }
+
+    /**
+     * Bounded, passive check after a real queue-tail CURRENT transition.
+     * The R86 device log proved that GMMP appended the correct next track
+     * and returned a non-null AudioSource, but not that audio started.
+     *
+     * Probe once after 1.8 s; only if music is inactive and CURRENT is
+     * unchanged, confirm once more after another 2.5 s. Neither probe
+     * changes playback or causes a provider/queue request.
+     */
+    private fun scheduleAutoDjAudioTransitionProbe(
+        autoDj: Any,
+        currentPosition: Int,
+        currentEntryId: Long
+    ) {
+        if (!options.enabled || currentPosition <= 0 || currentEntryId <= 0L) return
+        val key = "${System.identityHashCode(autoDj)}:$currentEntryId"
+        synchronized(audioTransitionProbeLock) {
+            if (lastAudioTransitionProbeKey == key) return
+            lastAudioTransitionProbeKey = key
+        }
+        val startedAt = SystemClock.elapsedRealtime()
+        fun measureMainLoop(phase: String) {
+            // A non-blocking main-looper acknowledgement distinguishes an
+            // unresponsive UI thread from an internally stalled player.
+            // No queue read or native API call runs on the main thread.
+            val postedAt = SystemClock.elapsedRealtime()
+            val acknowledged = AtomicBoolean(false)
+            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+            val posted = mainHandler.post {
+                acknowledged.set(true)
+                Log.i(TAG, "SMART DJ UI LOOP PROBE | phase=$phase" +
+                    " | acknowledged=true" +
+                    " | latencyMs=${SystemClock.elapsedRealtime() - postedAt}")
+            }
+            if (!posted) {
+                Log.w(TAG, "SMART DJ UI LOOP PROBE | phase=$phase" +
+                    " | post-rejected=true")
+                return
+            }
+            audioTransitionProbeExecutor.schedule({
+                if (!acknowledged.get()) {
+                    Log.w(TAG, "SMART DJ UI LOOP PROBE | phase=$phase" +
+                        " | acknowledged=false | thresholdMs=1500" +
+                        " | possible-main-loop-stall=true")
+                }
+            }, 1_500L, TimeUnit.MILLISECONDS)
+        }
+        fun snapshot(phase: String): Boolean {
+            measureMainLoop(phase)
+            val queue = readQueueContext(autoDj)
+            val liveCurrent = queue?.currentItem
+            val sameCurrent = liveCurrent?.queueEntryId == currentEntryId &&
+                queue?.currentQueuePosition == currentPosition
+            val audioActive = gmmpAppContext
+                ?.let { isAudioInactive(it)?.not() }
+            val status = AutoDjPlaybackTransitionProbePolicy.status(
+                currentStillPlaying = sameCurrent,
+                audioActive = audioActive
+            )
+            Log.i(TAG, "SMART DJ AUDIO TRANSITION PROBE | phase=$phase" +
+                " | elapsedMs=${SystemClock.elapsedRealtime() - startedAt}" +
+                " | currentExpected=$currentEntryId" +
+                " | currentActual=${liveCurrent?.queueEntryId ?: -1L}" +
+                " | trackId=${liveCurrent?.track?.id ?: -1L}" +
+                " | queuePosition=${queue?.currentQueuePosition ?: -1}" +
+                " | upcoming=${queue?.upcomingItems?.size ?: -1}" +
+                " | audioActive=$audioActive | status=$status")
+            return AutoDjPlaybackTransitionProbePolicy.shouldRecheck(
+                currentStillPlaying = sameCurrent,
+                audioActive = audioActive
+            )
+        }
+        audioTransitionProbeExecutor.schedule({
+            try {
+                if (snapshot("initial-1800ms")) {
+                    audioTransitionProbeExecutor.schedule({
+                        runCatching { snapshot("confirm-4300ms") }
+                            .onFailure {
+                                Log.w(TAG, "SMART DJ AUDIO TRANSITION PROBE | " +
+                                    "confirmation unavailable", it)
+                            }
+                    }, 2_500L, TimeUnit.MILLISECONDS)
+                }
+            } catch (failure: Throwable) {
+                Log.w(TAG, "SMART DJ AUDIO TRANSITION PROBE | unavailable", failure)
+            }
+        }, 1_800L, TimeUnit.MILLISECONDS)
+    }
+
+    private fun isAudioInactive(context: Context): Boolean? = runCatching {
+        (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+            ?.isMusicActive
+            ?.not()
+    }.getOrNull()
+
     private fun proceedNativeRefill(
         autoDjInstance: Any,
         proceed: () -> Any?
@@ -4826,6 +5269,334 @@ class GoneSmartModule : XposedModule() {
         val result = proceed()
         trackMixController.normalizeManagedQueueAfterNativeRefill(autoDjInstance)
         return result
+    }
+
+    /**
+     * GMMP 4.2.1 APK inspection proves that MusicService.E2(service) computes
+     * CURRENT+1 and passes its AudioSource to hn3.h0(sq,z). During a deferred
+     * cold refill the original call can pass null before native insertion.
+     * Observe that exact null assignment without delaying the native call.
+     */
+    private fun installNativeNextSourceRefreshHook(param: PackageReadyParam) {
+        val serviceType = param.classLoader.loadClass(
+            "gonemad.gmmp.playback.service.MusicService"
+        )
+        val playerType = param.classLoader.loadClass("hn3")
+        val nativeBinding = NativeNextSourceBoundary.resolve(
+            serviceType, playerType
+        ) ?: error("No unique GMMP native next-source method shape")
+        val nativeSourceSetter = nativeBinding.setter
+        val nativeSourceRefresh = nativeBinding.refresh
+        nativeNextSourceBoundaryObserved = false
+
+        hook(nativeSourceSetter).intercept { chain ->
+            nativeNextSourceWindow.get()?.let { window ->
+                if (chain.getArg(0) == null) window.nullSourceObserved = true
+                else window.nonNullSourceObserved = true
+                if (!performingNextSourceRefresh.get() &&
+                    !nativeNextSourceBoundaryObserved
+                ) {
+                    nativeNextSourceBoundaryObserved = true
+                    Log.i(TAG, "SMART DJ NEXT SOURCE | natural setter correlation proven")
+                }
+            }
+            chain.proceed()
+        }
+        hook(nativeSourceRefresh).intercept { chain ->
+            val service = chain.getArg(0) ?: return@intercept chain.proceed()
+            val sourceWindow = if (performingNextSourceRefresh.get()) {
+                nativeNextSourceWindow.get()?.takeIf {
+                    it.phase == "track-mix-refresh"
+                } ?: NativeNextSourceWindow(refill = null, phase = "after-native-append")
+            } else if (trackMixController.isWaitingForNativeFileNextSource() &&
+                serviceType.isInstance(service)
+            ) {
+                // The first PLAY_FILE source calculation can happen before
+                // the selected-seed provider search finishes. Observe its
+                // real native null/nonnull result without holding playback.
+                NativeNextSourceWindow(refill = null, phase = "track-mix-initial")
+            } else {
+                val observed = synchronized(deferredAutoDjLock) {
+                    pendingDeferredAutoDjRefill?.takeIf {
+                        options.enabled && it.hadNoUpcomingAtRequest
+                    }?.let { it to it.nativeRefillStarted }
+                }
+                if (observed != null && serviceType.isInstance(service)) {
+                    NativeNextSourceWindow(
+                        refill = observed.first,
+                        phase = if (observed.second) {
+                            "native-after-cold-refill"
+                        } else "initial-native-lookup"
+                    )
+                } else null
+            }
+            if (sourceWindow == null) return@intercept chain.proceed()
+            val prior = nativeNextSourceWindow.get()
+            nativeNextSourceWindow.set(sourceWindow)
+            try {
+                chain.proceed()
+            } finally {
+                nativeNextSourceWindow.set(prior)
+                if (sourceWindow.phase == "track-mix-initial") {
+                    trackMixController.observeNativeFileNextSource(
+                        service,
+                        wasNull = sourceWindow.nullSourceObserved,
+                        wasNonNull = sourceWindow.nonNullSourceObserved
+                    )
+                } else if (sourceWindow.phase == "after-native-append") {
+                    Log.i(TAG, "SMART DJ NEXT SOURCE REFRESH | " +
+                        "nativeSourceNonNull=${sourceWindow.nonNullSourceObserved}" +
+                        " | nativeSourceNull=${sourceWindow.nullSourceObserved}")
+                } else if (sourceWindow.phase == "native-after-cold-refill" &&
+                    sourceWindow.nonNullSourceObserved
+                ) {
+                    val pending = sourceWindow.refill
+                    synchronized(deferredAutoDjLock) {
+                        if (pending != null && pendingDeferredAutoDjRefill === pending) {
+                            pending.nativeNextSourceRecovered = true
+                        }
+                    }
+                } else if (sourceWindow.nullSourceObserved &&
+                    sourceWindow.phase == "initial-native-lookup"
+                ) {
+                    val pending = sourceWindow.refill
+                    synchronized(deferredAutoDjLock) {
+                        if (pending != null &&
+                            pendingDeferredAutoDjRefill === pending &&
+                            !pending.nativeRefillStarted
+                        ) {
+                            pending.observedNullNextSource = true
+                            pending.nativeSourceService = WeakReference(service)
+                            Log.i(TAG, "SMART DJ NEXT SOURCE NULL OBSERVED | " +
+                                "session=${pending.sessionId} | current=${pending.currentEntryId}")
+                        }
+                    }
+                }
+            }
+        }
+        verifiedNativeNextSourceRefresh = nativeSourceRefresh
+        Log.i(TAG, "SMART DJ NEXT SOURCE REFRESH OBSERVING | " +
+            "boundary=${nativeSourceRefresh.name}->${nativeSourceSetter.name}" +
+            " | strategy=natural-callback-proof")
+    }
+
+    /** Refresh only CURRENT+1 after real GMMP insertion; never block Next. */
+    private fun refreshNativeNextSourceAfterAppend(
+        refill: DeferredAutoDjRefill,
+        queueVerified: Boolean,
+        afterNative: QueueContext?
+    ) {
+        val callback = verifiedNativeNextSourceRefresh
+        val captured = synchronized(deferredAutoDjLock) {
+            if (pendingDeferredAutoDjRefill !== refill) return
+            NextSourceRefreshCapture(
+                sawNull = refill.observedNullNextSource,
+                nativeRecovered = refill.nativeNextSourceRecovered,
+                service = refill.nativeSourceService?.get(),
+                pendingManualNext = refill.replayNextPresses
+            )
+        }
+        val context = gmmpAppContext
+        val boundaryProven = nativeNextSourceBoundaryObserved
+        val audioActive = context?.let { isAudioInactive(it)?.not() }
+        val eligible = AutoDjNextSourceRefreshPolicy.shouldRefresh(
+            hadNoUpcomingAtRequest = refill.hadNoUpcomingAtRequest,
+            nativeNullSourceObserved = captured.sawNull,
+            nativeSourceAlreadyRecovered = captured.nativeRecovered,
+            nativeAppendVerified = queueVerified,
+            originalCurrentEntryId = refill.currentEntryId,
+            liveCurrentEntryId = afterNative?.currentItem?.queueEntryId,
+            liveUpcomingCount = afterNative?.upcomingItems?.size ?: 0,
+            audioActive = audioActive,
+            pendingManualNextPresses = captured.pendingManualNext,
+            sourceCallbackAvailable = callback != null && captured.service != null &&
+                callback.parameterTypes[0].isInstance(captured.service),
+            verifiedNativeSourceBoundary = boundaryProven
+        )
+        if (!eligible) {
+            if (captured.sawNull) {
+                Log.i(TAG, "SMART DJ NEXT SOURCE REFRESH | skipped=true" +
+                    " | verified=$queueVerified | sameCurrent=" +
+                    (afterNative?.currentItem?.queueEntryId == refill.currentEntryId) +
+                    " | upcoming=${afterNative?.upcomingItems?.size ?: 0}" +
+                    " | audioActive=$audioActive | manualNext=${captured.pendingManualNext}" +
+                    " | sourceAvailable=${captured.service != null}" +
+                    " | nativeRecovered=${captured.nativeRecovered}" +
+                    " | nativeBoundaryProven=$boundaryProven")
+            }
+            return
+        }
+        try {
+            performingNextSourceRefresh.set(true)
+            Log.i(TAG, "SMART DJ NEXT SOURCE REFRESH | requested=true" +
+                " | session=${refill.sessionId} | current=${refill.currentEntryId}")
+            callback!!.invoke(null, captured.service)
+        } catch (failure: Throwable) {
+            Log.w(TAG, "SMART DJ NEXT SOURCE REFRESH | native calculation failed", failure)
+        } finally {
+            performingNextSourceRefresh.remove()
+        }
+    }
+
+    /**
+     * Resume only GMMP's *already proven* E2 next-source calculation after
+     * qr.z has materialized a verified initial Track Mix follower. Nothing
+     * blocks native Play or invokes a second provider/refill/play command.
+     */
+    private fun refreshTrackMixNativeNextSource(
+        autoDj: Any,
+        service: Any,
+        currentEntryId: Long
+    ): Boolean {
+        val callback = verifiedNativeNextSourceRefresh
+        val before = readQueueContext(autoDj)
+        val appContext = gmmpAppContext
+        val audioActive = appContext?.let { isAudioInactive(it)?.not() }
+        val boundaryProven = nativeNextSourceBoundaryObserved
+        val eligible = AutoDjNextSourceRefreshPolicy.shouldRefresh(
+            hadNoUpcomingAtRequest = true,
+            nativeNullSourceObserved = true,
+            nativeSourceAlreadyRecovered = false,
+            nativeAppendVerified = before?.currentItem?.queueEntryId == currentEntryId,
+            originalCurrentEntryId = currentEntryId,
+            liveCurrentEntryId = before?.currentItem?.queueEntryId,
+            liveUpcomingCount = before?.upcomingItems?.size ?: 0,
+            audioActive = audioActive,
+            pendingManualNextPresses = 0,
+            sourceCallbackAvailable = callback != null &&
+                callback.parameterTypes.singleOrNull()?.isInstance(service) == true,
+            verifiedNativeSourceBoundary = boundaryProven
+        )
+        if (!eligible) {
+            Log.w(TAG, "MIX NATIVE FILE SOURCE REFRESH | eligible=false" +
+                " | sameCurrent=${before?.currentItem?.queueEntryId == currentEntryId}" +
+                " | upcoming=${before?.upcomingItems?.size ?: 0}" +
+                " | audioActive=$audioActive | callback=${callback != null}" +
+                " | nativeBoundaryProven=$boundaryProven")
+            return false
+        }
+        val sourceWindow = NativeNextSourceWindow(
+            refill = null, phase = "track-mix-refresh"
+        )
+        val previous = nativeNextSourceWindow.get()
+        nativeNextSourceWindow.set(sourceWindow)
+        performingNextSourceRefresh.set(true)
+        return try {
+            callback!!.invoke(null, service)
+            val after = readQueueContext(autoDj)
+            val queueUnchanged = after?.currentItem?.queueEntryId == currentEntryId &&
+                before?.items?.map { it.queueEntryId to it.track.id } ==
+                    after?.items?.map { it.queueEntryId to it.track.id }
+            val verified = sourceWindow.nonNullSourceObserved &&
+                !sourceWindow.nullSourceObserved && queueUnchanged
+            Log.i(TAG, "MIX NATIVE FILE SOURCE REFRESH | verified=$verified" +
+                " | nativeSourceNonNull=${sourceWindow.nonNullSourceObserved}" +
+                " | nativeSourceNull=${sourceWindow.nullSourceObserved}" +
+                " | queueUnchanged=$queueUnchanged")
+            verified
+        } catch (failure: Throwable) {
+            Log.w(TAG, "MIX NATIVE FILE SOURCE REFRESH | native E2 failed", failure)
+            false
+        } finally {
+            performingNextSourceRefresh.remove()
+            nativeNextSourceWindow.set(previous)
+        }
+    }
+
+    /**
+     * One user Next intent per cold refill. The original GMMP event is never
+     * held or replaced. Both the confirmed native command and any verified UI
+     * click use this same coalescing boundary; the toast is posted to main.
+     */
+    private fun rememberDeferredAutoDjNext(context: Context?, source: String) {
+        if (context == null) return
+        val showNotice = synchronized(deferredAutoDjLock) {
+            val pending = pendingDeferredAutoDjRefill?.takeIf {
+                options.enabled && it.hadNoUpcomingAtRequest && !it.nativeRefillStarted
+            } ?: return
+            val first = pending.replayNextPresses == 0
+            pending.replayNextPresses = DeferredAutoDjNextPolicy.increment(
+                pending.replayNextPresses
+            )
+            pending.nextCommandContext = context.applicationContext
+            Log.i(TAG, "SMART DJ DEFERRED NEXT | queued=${pending.replayNextPresses}" +
+                " | coalesced=${!first} | source=$source | session=${pending.sessionId}")
+            first
+        }
+        if (showNotice && options.showStatusMessages) {
+            statusNotifier.showNative("searching-next")
+        }
+    }
+
+    /**
+     * GMMP 4.2.1 APK: its native command handler MusicService.l1(m63)
+     * invokes MusicService.B1(boolean) for the end-of-queue Next path.
+     * The device trace corroborates this command's `End of queue reached`
+     * log followed by qr.z. Observe that path passively, and remember the
+     * command only if qr.z then actually defers a cold empty-tail refill.
+     * The View.performClick observer remains a harmless fallback for other
+     * native player controls; neither path delays or replays a command here.
+     */
+    private fun installDeferredAutoDjNextHook(param: PackageReadyParam) {
+        runCatching {
+            val serviceType = param.classLoader.loadClass(
+                "gonemad.gmmp.playback.service.MusicService"
+            )
+            val commandType = param.classLoader.loadClass("m63")
+            val nativeCommand = serviceType.getDeclaredMethod("l1", commandType)
+            val nativeQueueEnd = serviceType.getDeclaredMethod("B1", java.lang.Boolean.TYPE)
+            require(nativeCommand.returnType == Void.TYPE &&
+                nativeQueueEnd.returnType == java.lang.Boolean.TYPE &&
+                !Modifier.isStatic(nativeCommand.modifiers) &&
+                !Modifier.isStatic(nativeQueueEnd.modifiers)
+            ) { "Native GMMP 4.2.1 Next command shape not verified" }
+            nativeCommand.isAccessible = true
+            nativeQueueEnd.isAccessible = true
+            hook(nativeCommand).intercept { chain ->
+                val priorScope = nativeNextCommandScope.get()
+                val priorQueueEnd = nativeNextCommandAtQueueEnd.get()
+                nativeNextCommandScope.set(true)
+                nativeNextCommandAtQueueEnd.set(false)
+                try {
+                    chain.proceed()
+                } finally {
+                    nativeNextCommandScope.set(priorScope)
+                    nativeNextCommandAtQueueEnd.set(priorQueueEnd)
+                }
+            }
+            hook(nativeQueueEnd).intercept { chain ->
+                if (nativeNextCommandScope.get()) nativeNextCommandAtQueueEnd.set(true)
+                chain.proceed()
+            }
+        }.onFailure {
+            Log.w(TAG, "SMART DJ DEFERRED NEXT | native command observer unavailable", it)
+        }
+
+        val click = View::class.java.getDeclaredMethod("performClick")
+        hook(click).intercept { chain ->
+            val pending = synchronized(deferredAutoDjLock) {
+                pendingDeferredAutoDjRefill?.takeIf { options.enabled }
+            }
+            if (pending == null) return@intercept chain.proceed()
+
+            val view = chain.getThisObject() as? View
+                ?: return@intercept chain.proceed()
+            if (view.context.packageName != GMMP_PACKAGE || !view.isShown) {
+                return@intercept chain.proceed()
+            }
+            val entryName = runCatching {
+                view.resources.getResourceEntryName(view.id)
+            }.getOrNull()
+            if (!DeferredAutoDjNextPolicy.isNativeNextButton(entryName)) {
+                return@intercept chain.proceed()
+            }
+
+            val clicked = chain.proceed()
+            if (clicked == true) {
+                rememberDeferredAutoDjNext(view.context, "nativeButton=$entryName")
+            }
+            clicked
+        }
     }
 
     private fun installAutoDjRefillHook(
@@ -4842,6 +5613,12 @@ class GoneSmartModule : XposedModule() {
                 "z",
                 Integer.TYPE
             )
+
+        // The accepted R8 alias is evidence only. A remapped method with
+        // the same name/argument but a different contract is not a refill.
+        require(AutoDjNativeMethodShapePolicy.isRefill(refillMethod)) {
+            "GMMP native Auto-DJ refill method shape is unverified"
+        }
 
         refillMethod.isAccessible =
             true
@@ -4953,6 +5730,11 @@ class GoneSmartModule : XposedModule() {
                                 QueueEntryOrigin.NATIVE_AUTO_DJ
                             }
                         )
+                        logNewAutoDjQueueDuplicates(
+                            beforeBootstrap, afterBootstrap,
+                            if (applied.isNotEmpty()) QueueEntryOrigin.GONESMART
+                            else QueueEntryOrigin.NATIVE_AUTO_DJ
+                        )
                     }
                     Log.i(
                         "GoneSmartTrackMix",
@@ -4979,13 +5761,48 @@ class GoneSmartModule : XposedModule() {
                     TrackMixInitialFillPolicy.NativeRefillAction.SUPPRESS -> {
                         return@intercept null
                     }
-                    TrackMixInitialFillPolicy.NativeRefillAction.NORMAL -> {
-                        trackMixController.onNativeAutoDjRefillRequested(
-                            requestedTracks
-                        )
-                    }
+                    TrackMixInitialFillPolicy.NativeRefillAction.NORMAL -> Unit
                 }
             }
+
+            // The deferred cold-pool request itself coalesces while waiting.
+            // Once a pool is available, this separate native single-flight
+            // guard still protects against two simultaneous qr.z callers
+            // selecting the same pending Track ID before either commits it.
+            // Special Track Mix continuity/bootstrap paths have returned above.
+            val guardSmartRefill = autoDjInstance != null && options.enabled
+            if (guardSmartRefill && !autoDjRefillSingleFlight.tryEnter()) {
+                // Another *native writer*, not a provider lookup, already
+                // owns the refill. On a GMMP playback worker wait for its
+                // actual completion, with a bounded fail-closed liveness wait.
+                // The main thread must never wait for a competing worker.
+                val joinResult = if (android.os.Looper.myLooper() ==
+                    android.os.Looper.getMainLooper()
+                ) null else autoDjRefillSingleFlight.joinActive()
+                Log.i(
+                    TAG,
+                    "SMART DJ REFILL COALESCED | requested=$requestedTracks | " +
+                        "another native refill already pending" +
+                        " | join=${joinResult?.name ?: "main-thread-skipped"}"
+                )
+                return@intercept null
+            }
+
+            try {
+                if (autoDjInstance != null &&
+                    trackMixController.isNativeFileFallbackInitialRefill(autoDjInstance)
+                ) {
+                    Log.i(TAG, "SMART DJ NATIVE FILE FALLBACK PREFILL | " +
+                        "direct-native=true | requested=$requestedTracks")
+                    // No second provider search and no cold deferred refill:
+                    // only GMMP's real fallback selections are appended.
+                    return@intercept proceedNativeRefill(autoDjInstance) {
+                        chain.proceed()
+                    }
+                }
+                if (guardSmartRefill) {
+                    trackMixController.onNativeAutoDjRefillRequested(requestedTracks)
+                }
 
             Log.i(
                 TAG,
@@ -5088,6 +5905,12 @@ class GoneSmartModule : XposedModule() {
                         appendEvent = true
                     )
                     val result = proceedNativeRefill(autoDjInstance) { chain.proceed() }
+                    auditNativeFallbackQueue(
+                        before = null,
+                        after = readQueueContext(autoDjInstance),
+                        requested = requestedTracks,
+                        reason = "queue-unavailable-$reason"
+                    )
                     Log.i(
                         TAG,
                         "========================================"
@@ -5148,6 +5971,22 @@ class GoneSmartModule : XposedModule() {
                         expectedSessionId = session.sessionId,
                         newTargetSize = poolSizing.targetSize
                     )
+            }
+
+            if (trackMixController.shouldDeferInitialSmartShortfall(
+                    autoDj = autoDjInstance,
+                    sessionId = session.sessionId,
+                    queue = beforeContext
+                )
+            ) {
+                // An accepted partial Track Mix is not a zero-match start.
+                // Let its verified smart followers play before GMMP tries to
+                // fill the remaining initial-size slot with native random
+                // tracks. The next genuine Current change releases this gate.
+                Log.i(TAG, "SMART DJ INITIAL SHORTFALL | " +
+                    "native-padding=suppressed | session=${session.sessionId}" +
+                    " | upcoming=${beforeContext.upcomingItems.size}")
+                return@intercept null
             }
 
             Log.i(
@@ -5251,7 +6090,40 @@ class GoneSmartModule : XposedModule() {
 
                     true
 
+                } else if (performingDeferredAutoDjRefill.get()) {
+                    // Already waited off-thread: use the completed pool or
+                    // the normal native fallback/stop rule, without a repeat.
+                    false
+
                 } else {
+
+                    if (deferColdAutoDjRefill(
+                            autoDjInstance = autoDjInstance,
+                            requestedTracks = requestedTracks,
+                            seeds = seeds,
+                            queueContext = beforeContext,
+                            session = session,
+                            sizing = poolSizing
+                        )) {
+                        if (DeferredAutoDjNextPolicy.shouldRememberNativeNext(
+                                commandReachedQueueEnd = nativeNextCommandAtQueueEnd.get(),
+                                hadNoUpcomingAtRequest = beforeContext.upcomingItems.isEmpty(),
+                                nativeRefillStarted = synchronized(deferredAutoDjLock) {
+                                    pendingDeferredAutoDjRefill?.nativeRefillStarted == true
+                                }
+                            )) {
+                            rememberDeferredAutoDjNext(
+                                gmmpAppContext, "native-MusicService-command"
+                            )
+                        }
+                        logRefillTiming("cold-pool-deferred")
+                        // The source/transport callback must return now. A
+                        // synchronous hold here delayed real Next commands
+                        // by 14-17 s in the R86 device recording.
+                        Log.i(TAG, "SMART DJ DEFERRED REFILL | " +
+                            "native transition released immediately")
+                        return@intercept null
+                    }
 
                     ensureRecommendationPoolReady(
                         seeds = seeds,
@@ -5339,6 +6211,13 @@ class GoneSmartModule : XposedModule() {
                     val afterContext =
                         readQueueContext(autoDjInstance)
 
+                    auditNativeFallbackQueue(
+                        before = beforeContext,
+                        after = afterContext,
+                        requested = requestedTracks,
+                        reason = if (offline) "offline" else "confirmed-no-matches"
+                    )
+
                     if (
                         afterContext != null
                     ) {
@@ -5352,7 +6231,8 @@ class GoneSmartModule : XposedModule() {
 
                         logAddedTracks(
                             beforeContext = beforeContext,
-                            afterContext = afterContext
+                            afterContext = afterContext,
+                            origin = QueueEntryOrigin.NATIVE_AUTO_DJ
                         )
                     }
 
@@ -5396,15 +6276,14 @@ class GoneSmartModule : XposedModule() {
                 return@intercept null
             }
 
+            val selectionWindow = SelectionWindowContext(
+                sessionId = session.sessionId,
+                excludedTrackIds = queueTrackIds
+            )
             val result =
                 try {
 
-                    autoDjSelectionWindow.set(
-                        SelectionWindowContext(
-                            sessionId = session.sessionId,
-                            excludedTrackIds = queueTrackIds
-                        )
-                    )
+                    autoDjSelectionWindow.set(selectionWindow)
 
                     proceedNativeRefill(autoDjInstance) { chain.proceed() }
 
@@ -5423,6 +6302,20 @@ class GoneSmartModule : XposedModule() {
             if (
                 afterContext != null
             ) {
+                val previousEntryIds = beforeContext.items.mapTo(hashSetOf()) {
+                    it.queueEntryId
+                }
+                val materialized = afterContext.items
+                    .filter { it.queueEntryId !in previousEntryIds }
+                    .sortedBy { it.queuePosition }
+                    .map { it.track.id }
+                if (selectionWindow.selectedTrackIds.isNotEmpty()) {
+                    Log.i(TAG, "SMART DJ SELECT QUEUE VERIFY | " +
+                        "matched=${materialized == selectionWindow.selectedTrackIds}" +
+                        " | selected=${selectionWindow.selectedTrackIds}" +
+                        " | appended=$materialized" +
+                        " | session=${session.sessionId}")
+                }
 
                 queueSessionTracker
                     .commitGeneratedAdditions(
@@ -5433,8 +6326,34 @@ class GoneSmartModule : XposedModule() {
 
                 logAddedTracks(
                     beforeContext = beforeContext,
-                    afterContext = afterContext
+                    afterContext = afterContext,
+                    origin = QueueEntryOrigin.GONESMART
                 )
+
+                // Observe a real GMMP-owned last-song refill, not a
+                // synthetic early qr.z() invocation. This is read-only and
+                // can diagnose the decoder without changing playback.
+                val lastCurrent = beforeContext.currentItem
+                if (beforeContext.upcomingItems.isEmpty() &&
+                    lastCurrent != null &&
+                    AutoDjQueueAppendPolicy.confirmed(
+                        before = beforeContext.items.map {
+                            it.queueEntryId to it.queuePosition
+                        },
+                        after = afterContext.items.map {
+                            it.queueEntryId to it.queuePosition
+                        },
+                        currentEntryId = lastCurrent.queueEntryId,
+                        afterCurrentEntryId = afterContext.currentItem?.queueEntryId,
+                        requested = requestedTracks
+                    )
+                ) {
+                    scheduleAutoDjAudioTransitionProbe(
+                        autoDj = autoDjInstance,
+                        currentPosition = lastCurrent.queuePosition,
+                        currentEntryId = lastCurrent.queueEntryId
+                    )
+                }
 
                 val updatedSession =
                     queueSessionTracker
@@ -5464,13 +6383,19 @@ class GoneSmartModule : XposedModule() {
                 "========================================"
             )
 
-            result
+                result
+            } finally {
+                if (guardSmartRefill) {
+                    autoDjRefillSingleFlight.leave()
+                }
+            }
         }
 
         Log.i(
             TAG,
             "Auto-DJ refill hook installed successfully"
         )
+        verifiedNativeAutoDjRefill = refillMethod
     }
 
     /**
@@ -5488,7 +6413,9 @@ class GoneSmartModule : XposedModule() {
                 "F1",
                 Integer.TYPE
             )
-        }.getOrNull()?.let {
+        }.getOrNull()?.takeIf {
+            AutoDjNativeMethodShapePolicy.isSelection(it)
+        }?.let {
             return it
         }
 
@@ -5593,6 +6520,15 @@ class GoneSmartModule : XposedModule() {
                 } else {
                     bootstrapRows.size
                 }
+                if (AutoDjSelectionIdentityPolicy.uniqueRows(bootstrapRows.take(desired)).size != desired) {
+                    // This path must return GMMP's original list. Mutating an
+                    // aliased object would corrupt more than one native slot.
+                    Log.w(
+                        "GoneSmartTrackMix",
+                        "SMART DJ TRACK MIX BOOTSTRAP | aliased native rows; skipping smart retarget"
+                    )
+                    return@intercept nativeResult
+                }
                 val ids = bootstrapWindow.trackIds.take(desired)
                 var applied = 0
                 ids.forEachIndexed { index, trackId ->
@@ -5679,11 +6615,21 @@ class GoneSmartModule : XposedModule() {
                     rows.size
                 }
 
+            val uniqueNativeRows =
+                AutoDjSelectionIdentityPolicy.uniqueRows(rows.take(desiredCount))
+            if (uniqueNativeRows.size != desiredCount) {
+                Log.w(
+                    TAG,
+                    "SMART DJ NATIVE ROW ALIAS | requested=$desiredCount | " +
+                        "distinct=${uniqueNativeRows.size} | avoiding repeated Track-ID mutation"
+                )
+            }
+
             val smartTrackIds =
                 recommendationPool
                     .peek(
                         expectedSessionId = selectionContext.sessionId,
-                        count = desiredCount,
+                        count = uniqueNativeRows.size,
                         excludedTrackIds = selectionContext.excludedTrackIds
                     )
 
@@ -5715,7 +6661,7 @@ class GoneSmartModule : XposedModule() {
                 .forEachIndexed { index, trackId ->
 
                     val row =
-                        rows.getOrNull(index)
+                        uniqueNativeRows.getOrNull(index)
                             ?: return@forEachIndexed
 
                     try {
@@ -5766,6 +6712,7 @@ class GoneSmartModule : XposedModule() {
                 return@intercept ArrayList<Any>()
             }
 
+            selectionContext.selectedTrackIds.addAll(appliedTrackIds)
             recommendationPool
                 .commitSelected(
                     expectedSessionId = selectionContext.sessionId,
@@ -5926,9 +6873,19 @@ class GoneSmartModule : XposedModule() {
         autoDjInstance: Any,
         roots: List<Any>
     ): TrackMixPrePlayTargetResolution? {
+        val startedAt = SystemClock.elapsedRealtime()
         val library = gmmpLibraryReader.read(autoDjInstance)
             .map { it.track }
-        return trackMixPrePlayTargetResolver.resolve(roots, library)
+        val libraryMs = SystemClock.elapsedRealtime() - startedAt
+        val result = trackMixPrePlayTargetResolver.resolve(roots, library)
+        Log.i(
+            TAG,
+            "SMART DJ TRACK MIX TARGET | library=${library.size} | " +
+                "libraryMs=$libraryMs | " +
+                "resolverMs=${SystemClock.elapsedRealtime() - startedAt - libraryMs} | " +
+                "resolved=${result != null}"
+        )
+        return result
     }
 
     private fun prepareTrackMixPrePlaySmartPool(
@@ -6026,6 +6983,292 @@ class GoneSmartModule : XposedModule() {
             )
         }
         return TrackMixPreparedInitialPool(sessionId, preparedIds)
+    }
+
+    /**
+     * Let the native transition finish immediately. Later invoke the exact
+     * same GMMP refill boundary, only for the still-current queue session.
+     */
+    private fun deferColdAutoDjRefill(
+        autoDjInstance: Any,
+        requestedTracks: Int,
+        seeds: List<RecommendationSeed>,
+        queueContext: QueueContext,
+        session: QueueSessionSnapshot,
+        sizing: SmartPoolSizing
+    ): Boolean {
+        if (trackMixController.isExplicitInitialRefill()) return false
+        val originalIds = queueContext.items.map { it.queueEntryId }.toSet()
+        if (originalIds.isEmpty()) return false
+        val currentEntryId = queueContext.currentItem?.queueEntryId ?: return false
+
+        // Only an already-inactive final track can require continuation:
+        // an actively playing last song must never be skipped by an async fill.
+        val appContext = gmmpAppContext
+        val idleTailCurrentId = queueContext.currentItem
+            ?.takeIf { queueContext.upcomingItems.isEmpty() &&
+                appContext != null && isAudioInactive(appContext) == true }
+            ?.queueEntryId
+
+        return synchronized(deferredAutoDjLock) {
+            val pending = pendingDeferredAutoDjRefill
+            if (pending != null && pending.autoDj === autoDjInstance &&
+                pending.sessionId == session.sessionId
+            ) {
+                pending.requestedTracks = maxOf(pending.requestedTracks, requestedTracks)
+                Log.i(TAG, "SMART DJ DEFERRED REFILL | coalesced=true | " +
+                    "session=${session.sessionId} | requested=${pending.requestedTracks}")
+                true
+            } else {
+                pending?.waiter?.cancel(true)
+                val poolFill = startPoolFill(
+                    seeds = seeds, autoDjInstance = autoDjInstance,
+                    queueContext = queueContext, session = session,
+                    sizing = sizing, background = true
+                )
+                val refill = DeferredAutoDjRefill(
+                    autoDj = autoDjInstance,
+                    sessionId = session.sessionId,
+                    currentEntryId = currentEntryId,
+                    originalEntryIds = originalIds,
+                    hadNoUpcomingAtRequest = queueContext.upcomingItems.isEmpty(),
+                    poolFill = poolFill,
+                    scheduledAt = SystemClock.elapsedRealtime(),
+                    requestedTracks = requestedTracks,
+                    nextCommandContext = if (idleTailCurrentId != null) appContext else null,
+                    endedQueueCurrentEntryId = idleTailCurrentId
+                )
+                if (idleTailCurrentId != null) {
+                    Log.i(TAG, "SMART DJ DEFERRED EOF | candidate=true | " +
+                        "session=${session.sessionId} | current=$idleTailCurrentId")
+                } else if (queueContext.upcomingItems.isEmpty()) {
+                    Log.i(TAG, "SMART DJ DEFERRED EOF | candidate=false | " +
+                        "context=${appContext != null} | " +
+                        "audioInactive=${appContext?.let(::isAudioInactive)} | " +
+                        "current=${queueContext.currentItem?.queueEntryId}")
+                }
+                pendingDeferredAutoDjRefill = refill
+                refill.waiter = deferredAutoDjExecutor.submit {
+                    resumeDeferredAutoDjRefill(refill)
+                }
+                Log.i(TAG, "SMART DJ DEFERRED REFILL | scheduled=true | " +
+                    "session=${session.sessionId} | requested=$requestedTracks")
+                true
+            }
+        }
+    }
+
+    private fun resumeDeferredAutoDjRefill(refill: DeferredAutoDjRefill) {
+        try {
+            try {
+                // This worker is already off GMMP's playback thread. A slow
+                // provider search is not a zero-match result: never turn a
+                // pending GoneSmart search into a random native fallback.
+                // A newer queue session cancels this waiter, so stale results
+                // cannot be applied to the next playback session.
+                refill.poolFill.get()
+                Log.i(TAG, "SMART DJ DEFERRED REFILL | pool completed" +
+                    " | waitedMs=" +
+                    (SystemClock.elapsedRealtime() - refill.scheduledAt))
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            } catch (failure: Exception) {
+                // An interrupted/failed pipeline is not evidence that the
+                // user's library lacks smart matches.
+                Log.w(TAG, "SMART DJ DEFERRED REFILL | " +
+                    "pool failed; refusing unverified native fallback", failure)
+                return
+            }
+
+            val currentQueue = readQueueContext(refill.autoDj)
+            if (currentQueue == null) {
+                Log.i(TAG, "SMART DJ DEFERRED REFILL | cancelled=queue-unavailable")
+                return
+            }
+            val observedSession = queueSessionTracker.observe(currentQueue)
+            val stillValid = DeferredAutoDjRefillPolicy.canResume(
+                expectedSessionId = refill.sessionId,
+                observedSessionId = observedSession.sessionId,
+                originalEntryIds = refill.originalEntryIds,
+                observedEntryIds = currentQueue.items.map { it.queueEntryId }.toSet(),
+                recommendationSessionIsCurrent = recommendationPool.isForSession(refill.sessionId),
+                smartDjEnabled = options.enabled
+            )
+            if (!stillValid || trackMixController.nativeRefillAction() !=
+                TrackMixInitialFillPolicy.NativeRefillAction.NORMAL
+            ) {
+                Log.i(TAG, "SMART DJ DEFERRED REFILL | cancelled=stale-session-or-track-mix")
+                return
+            }
+            val beforeNativeEntryIds = currentQueue.items.map { it.queueEntryId }.toSet()
+
+            // Serialize ownership/lease checks only. Invoking GMMP native
+            // refill under deferredAutoDjLock could deadlock its own UI Next
+            // callback if GMMP waits for that thread while it needs our lock.
+            val nativeRequest = synchronized(deferredAutoDjLock) {
+                if (pendingDeferredAutoDjRefill !== refill) return
+                val nativeRefill = verifiedNativeAutoDjRefill
+                    ?.takeIf { it.declaringClass.isInstance(refill.autoDj) }
+                if (nativeRefill == null) {
+                    Log.w(TAG, "SMART DJ DEFERRED REFILL | cancelled=native-method-unverified")
+                    return
+                }
+                refill.nativeRefillStarted = true
+                val requested = refill.requestedTracks
+                Log.i(TAG, "SMART DJ DEFERRED REFILL | resuming-native=true | " +
+                    "requested=$requested | waitMs=" +
+                    (SystemClock.elapsedRealtime() - refill.scheduledAt))
+                nativeRefill to requested
+            }
+            performingDeferredAutoDjRefill.set(true)
+            try {
+                nativeRequest.first.invoke(refill.autoDj, nativeRequest.second)
+            } finally {
+                performingDeferredAutoDjRefill.remove()
+            }
+            val afterNative = readQueueContext(refill.autoDj)
+            val queueVerified = AutoDjQueueAppendPolicy.confirmed(
+                before = currentQueue.items.map { it.queueEntryId to it.queuePosition },
+                after = afterNative?.items?.map {
+                    it.queueEntryId to it.queuePosition
+                } ?: emptyList(),
+                currentEntryId = refill.currentEntryId,
+                afterCurrentEntryId = afterNative?.currentItem?.queueEntryId,
+                requested = nativeRequest.second
+            )
+            Log.i(TAG, "SMART DJ DEFERRED QUEUE VERIFY | verified=$queueVerified" +
+                " | requested=${nativeRequest.second}" +
+                " | current=${refill.currentEntryId}" +
+                " | beforeSize=${currentQueue.items.size}" +
+                " | afterSize=${afterNative?.items?.size ?: -1}")
+            refreshNativeNextSourceAfterAppend(
+                refill = refill,
+                queueVerified = queueVerified,
+                afterNative = afterNative
+            )
+            val replayRequest = synchronized(deferredAutoDjLock) {
+                if (pendingDeferredAutoDjRefill !== refill) return
+                refill.nextCommandContext?.let { context ->
+                    context to refill.replayNextPresses
+                }
+            }
+            if (replayRequest != null && replayRequest.second > 0) {
+                replayDeferredAutoDjNext(
+                    refill = refill,
+                    context = replayRequest.first,
+                    count = replayRequest.second,
+                    beforeNativeEntryIds = beforeNativeEntryIds
+                )
+            } else if (refill.endedQueueCurrentEntryId != null &&
+                replayRequest != null
+            ) {
+                // Allow GMMP a short grace period to resume on its own.
+                SystemClock.sleep(250L)
+                val liveQueue = readQueueContext(refill.autoDj)
+                val audioInactive = isAudioInactive(replayRequest.first) == true
+                if (DeferredAutoDjNextPolicy.shouldResumeEndedQueue(
+                        hadNoUpcoming = true,
+                        audioInactiveAtRequest = true,
+                        audioInactiveAfterRefill = audioInactive,
+                        originalCurrentEntryId = refill.endedQueueCurrentEntryId,
+                        liveCurrentEntryId = liveQueue?.currentItem?.queueEntryId,
+                        pendingManualNextPresses = replayRequest.second
+                    )
+                ) {
+                    Log.i(TAG, "SMART DJ DEFERRED EOF | resume=one-native-next | " +
+                        "session=${refill.sessionId}")
+                    replayDeferredAutoDjNext(
+                        refill = refill,
+                        context = replayRequest.first,
+                        count = 1,
+                        beforeNativeEntryIds = beforeNativeEntryIds
+                    )
+                    // Observe native acknowledgement; never replay twice.
+                    SystemClock.sleep(800L)
+                    val observedCurrent = readQueueContext(refill.autoDj)
+                        ?.currentItem?.queueEntryId
+                    Log.i(TAG, "SMART DJ DEFERRED EOF | " +
+                        "currentAdvanced=${observedCurrent != null &&
+                            observedCurrent != refill.endedQueueCurrentEntryId} | " +
+                        "audioActive=${isAudioInactive(replayRequest.first) == false}")
+                } else {
+                    Log.i(TAG, "SMART DJ DEFERRED EOF | cancelled=playback-or-current-changed")
+                }
+            }
+        } catch (failure: Throwable) {
+            Log.e(TAG, "SMART DJ DEFERRED REFILL | native retry failed", failure)
+        } finally {
+            synchronized(deferredAutoDjLock) {
+                if (pendingDeferredAutoDjRefill === refill) {
+                    pendingDeferredAutoDjRefill = null
+                }
+            }
+        }
+    }
+
+    /**
+     * A real GMMP Next click while the last song is playing can return at the
+     * end of the queue, before the asynchronously selected native rows exist.
+     * Replay only those extra UI clicks, through GMMP's public NEXT command,
+     * after a fresh queue snapshot proves the same session still owns playback.
+     * Each observed transition is bounded; a new playback session aborts replay.
+     */
+    private fun replayDeferredAutoDjNext(
+        refill: DeferredAutoDjRefill,
+        context: Context,
+        count: Int,
+        beforeNativeEntryIds: Set<Long>
+    ) {
+        for (index in 0 until count.coerceAtMost(DeferredAutoDjNextPolicy.MAX_PENDING_SKIPS)) {
+            if (Thread.currentThread().isInterrupted ||
+                synchronized(deferredAutoDjLock) { pendingDeferredAutoDjRefill !== refill }
+            ) break
+            val queue = readQueueContext(refill.autoDj) ?: break
+            val currentId = queue.currentItem?.queueEntryId ?: break
+            val sessionId = queueSessionTracker.observe(queue).sessionId
+            val entryIds = queue.items.map { it.queueEntryId }.toSet()
+            if (!DeferredAutoDjNextPolicy.canReplay(
+                    initialSessionId = refill.sessionId,
+                    liveSessionId = sessionId,
+                    originalEntryIds = refill.originalEntryIds,
+                    liveEntryIds = entryIds,
+                    hasNext = queue.upcomingItems.isNotEmpty(),
+                    enabled = options.enabled
+                ) || (index == 0 && (currentId !in refill.originalEntryIds ||
+                    !DeferredAutoDjNextPolicy.hasNativeQueueAddition(
+                        beforeNativeEntryIds, entryIds
+                    )))
+            ) {
+                Log.i(TAG, "SMART DJ DEFERRED NEXT | cancelled=queue-changed | step=${index + 1}")
+                break
+            }
+
+            Log.i(TAG, "SMART DJ DEFERRED NEXT | replay=${index + 1}/$count | " +
+                "session=${refill.sessionId}")
+            context.sendBroadcast(
+                Intent("gonemad.gmmp.command.NEXT").setPackage(GMMP_PACKAGE)
+            )
+
+            // Only another explicitly queued click may be replayed. Require
+            // GMMP to acknowledge the preceding one via native CURRENT state.
+            if (index + 1 < count) {
+                var advanced = false
+                for (delayMs in listOf(350L, 850L)) {
+                    if (Thread.currentThread().isInterrupted) break
+                    SystemClock.sleep(delayMs)
+                    val nextQueue = readQueueContext(refill.autoDj) ?: break
+                    val nextId = nextQueue.currentItem?.queueEntryId
+                    advanced = nextId != null && nextId != currentId &&
+                        queueSessionTracker.observe(nextQueue).sessionId == refill.sessionId
+                    if (advanced) break
+                }
+                if (!advanced) {
+                    Log.i(TAG, "SMART DJ DEFERRED NEXT | stopped=no-native-advance")
+                    break
+                }
+            }
+        }
     }
 
     private fun ensureRecommendationPoolReady(
@@ -6535,6 +7778,8 @@ class GoneSmartModule : XposedModule() {
                     return emptyList()
                 }
 
+                rawContributions += broadContributions
+
                 merged =
                     recommendationAggregator
                         .aggregate(
@@ -6599,6 +7844,34 @@ class GoneSmartModule : XposedModule() {
                     .map { it.track.id }
                     .distinct()
                     .size
+
+            // A versioned remix may have plenty of *local* genre peers even
+            // when Last.fm returns only one recording available on device.
+            // Expand the remixer's external genre artist chart into local
+            // tracks before admitting generic artist-only fallbacks. This is
+            // independent of whether the broad provider round already ran.
+            if (directLocalTrackCount < rescueCandidateTarget &&
+                networkStateReader.getState() == GoneSmartNetworkState.ONLINE
+            ) {
+                val remixGenreContributions = collectRemixGenreLibraryContributions(
+                    seeds = seeds,
+                    library = library,
+                    excludedTrackIds = excludedTrackIds,
+                    providerPolicy = providerPolicy
+                )
+                if (generation != pipelineGeneration.get()) return emptyList()
+                if (remixGenreContributions.isNotEmpty()) {
+                    rawContributions += remixGenreContributions
+                    activeRecommendations = recommendationAggregator.aggregate(rawContributions)
+                    directLocalMatches = localLibraryMatcher.match(
+                        recommendations = activeRecommendations,
+                        library = library,
+                        excludedTrackIds = excludedTrackIds
+                    )
+                    directLocalTrackCount = directLocalMatches.map { it.track.id }
+                        .distinct().size
+                }
+            }
 
             val shouldRunArtistRescue =
                 !broadSearchPerformed &&
@@ -6700,7 +7973,7 @@ class GoneSmartModule : XposedModule() {
                     localArtistFallbackMatcher
                         .match(
                             recommendations = activeRecommendations,
-                            seeds = seeds,
+                            seeds = remixerPreferredFallbackSeeds(seeds),
                             library = library,
                             excludedTrackIds = excludedTrackIds,
                             maxResults =
@@ -6802,7 +8075,7 @@ class GoneSmartModule : XposedModule() {
                                 localArtistFallbackMatcher
                                     .match(
                                         recommendations = activeRecommendations,
-                                        seeds = seeds,
+                                        seeds = remixerPreferredFallbackSeeds(seeds),
                                         library = library,
                                         excludedTrackIds = excludedTrackIds,
                                         maxResults =
@@ -7312,6 +8585,95 @@ class GoneSmartModule : XposedModule() {
         return result
     }
 
+    private fun remixerPreferredFallbackSeeds(
+        seeds: List<RecommendationSeed>
+    ): List<RecommendationSeed> = seeds.map { seed ->
+        runCatching {
+            val resolved = trackInputResolver.resolve(seed.track)
+            val metadata = metadataNormalizer.normalize(resolved.track)
+            RemixSourcePriorityPolicy.localFallbackSeed(
+                seed, metadata, metadataNormalizer::comparisonKey
+            )
+        }.getOrDefault(seed)
+    }
+
+    /**
+     * A genre is read from Last.fm's community artist tags, never from the
+     * device's potentially wrong ID3 genre. Matching the *genre's artists*
+     * against the local catalog reaches songs omitted by top-track charts.
+     * Only explicit remix producers can authorize this special rescue path.
+     */
+    private fun collectRemixGenreLibraryContributions(
+        seeds: List<RecommendationSeed>,
+        library: List<GmmpLibraryTrack>,
+        excludedTrackIds: Set<Long>,
+        providerPolicy: RecommendationProviderPolicy
+    ): List<RawRecommendationContribution> {
+        if (!providerPolicy.isEnabled(RecommendationProvider.LASTFM) ||
+            !lastFmClient.isConfigured()
+        ) return emptyList()
+
+        val results = mutableListOf<RawRecommendationContribution>()
+        val observedRemixers = mutableSetOf<String>()
+        for (seed in seeds) {
+            val metadata = runCatching {
+                metadataNormalizer.normalize(trackInputResolver.resolve(seed.track).track)
+            }.getOrNull() ?: continue
+            val remixers = RemixSourcePriorityPolicy.remixArtists(
+                metadata, metadataNormalizer::comparisonKey
+            )
+            for (remixer in remixers) {
+                if (observedRemixers.size >= 2) break
+                if (!observedRemixers.add(metadataNormalizer.comparisonKey(remixer))) continue
+                val tags = runCatching { lastFmClient.getArtistGenreTags(remixer) }
+                    .onFailure { Log.w(TAG, "REMIX GENRE TAGS failed | remixer=$remixer", it) }
+                    .getOrDefault(emptyList())
+                val styles = ExternalGenrePolicy.select(tags, limit = 2)
+                Log.i(TAG, "SMART DJ REMIX GENRE | remixer=$remixer | " +
+                    "tags=${tags.size} | recognized=$styles")
+                for (style in styles) {
+                    val artists = runCatching { lastFmClient.getGenreTopArtists(style) }
+                        .onFailure { Log.w(TAG, "REMIX GENRE ARTISTS failed | genre=$style", it) }
+                        .getOrDefault(emptyList())
+                    val signals = artists.map { artist -> ListenBrainzSimilarArtist(
+                        artistMbid = "",
+                        artistName = artist.name,
+                        score = artist.match,
+                        referenceMbid = null
+                    ) }
+                    val local = localArtistSignalExpander.expand(
+                        artists = signals,
+                        library = library,
+                        excludedTrackIds = excludedTrackIds + seed.track.id,
+                        maxArtists = 50,
+                        maxTracksPerArtist = 3
+                    )
+                    Log.i(TAG, "SMART DJ REMIX GENRE LOCAL | remixer=$remixer | " +
+                        "genre=$style | remoteArtists=${artists.size} | " +
+                        "localTracks=${local.size}")
+                    results += local.mapNotNull { match ->
+                        val track = match.libraryTrack.track
+                        val artist = track.artist?.trim().orEmpty()
+                        val title = track.title?.trim().orEmpty()
+                        if (artist.isBlank() || title.isBlank()) null else
+                            RawRecommendationContribution(
+                                provider = RecommendationProvider.LASTFM,
+                                seed = seed,
+                                artist = artist,
+                                title = title,
+                                mbid = null,
+                                providerSimilarity = match.providerScore,
+                                seedWeight = seedWeight(seed),
+                                identityConfidence = 0.90,
+                                providerWeight = providerPolicy.weight(RecommendationProvider.LASTFM)
+                            )
+                    }
+                }
+            }
+        }
+        return results
+    }
+
     private fun buildProviderFallbackTrack(
         track: TrackInfo
     ): TrackInfo? {
@@ -7419,6 +8781,18 @@ class GoneSmartModule : XposedModule() {
             }
 
             if (!allowArtistFallback) {
+                return emptyList()
+            }
+
+            // A bootleg's original artist is not evidence of the bootleg's
+            // sound. Without a version-matched recording, the original's
+            // similar-artists graph would turn Re-Style into Armin trance.
+            // Last.fm's remixer-first genre/artist rescue covers this case.
+            if (!RemixSourcePriorityPolicy.allowUnverifiedOriginalArtistFallback(
+                    metadata.remixArtists.isNotEmpty()
+                )) {
+                Log.i(TAG, "LB ARTIST FALLBACK SKIPPED | seed=$seedNumber | " +
+                    "reason=remix-version-not-verified")
                 return emptyList()
             }
 
@@ -7541,6 +8915,63 @@ class GoneSmartModule : XposedModule() {
     ): List<RawRecommendationContribution> {
         if (!lastFmClient.isConfigured()) return emptyList()
 
+        // Version producers are stronger musical identity evidence than the
+        // original's credited singer/composer. Never use the original's
+        // track similarity until both remixer-specific routes fail.
+        val remixArtists = RemixSourcePriorityPolicy.remixArtists(
+            metadata, metadataNormalizer::comparisonKey
+        )
+        if (remixArtists.isNotEmpty()) {
+            for (remixer in remixArtists) {
+                if (!artistFallbackOnly) {
+                    val title = metadata.searchTitle
+                    val remixIdentity = try {
+                        lastFmClient.resolveTrack(remixer, title)
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (remixIdentity != null) {
+                        val similar = try {
+                            lastFmClient.getSimilarTracksDirect(
+                                remixIdentity,
+                                if (broadSearch) BROAD_LASTFM_RESULT_LIMIT else LASTFM_RESULT_LIMIT
+                            )
+                        } catch (_: Throwable) {
+                            emptyList()
+                        }
+                        if (similar.isNotEmpty()) {
+                            Log.i(TAG, "LASTFM REMIX DIRECT | seed=$seedNumber | " +
+                                "artist=$remixer | results=${similar.size}")
+                            return mapLastFmContributions(similar, seed, 0.95)
+                        }
+                    }
+                }
+
+                if (allowArtistFallback) {
+                    val genre = collectLastFmGenreContributions(
+                        seedNumber = seedNumber, seed = seed, artist = remixer,
+                        identityConfidence = 0.93
+                    )
+                    if (genre.isNotEmpty()) return genre
+
+                    val similarArtists = try {
+                        lastFmClient.getArtistFallbackTracks(
+                            remixer,
+                            if (broadSearch) BROAD_LASTFM_RESULT_LIMIT else LASTFM_RESULT_LIMIT
+                        )
+                    } catch (_: Throwable) {
+                        emptyList()
+                    }
+                    if (similarArtists.isNotEmpty()) {
+                        Log.i(TAG, "LASTFM REMIX ARTIST | seed=$seedNumber | " +
+                            "artist=$remixer | results=${similarArtists.size}")
+                        return mapLastFmContributions(similarArtists, seed, 0.88)
+                    }
+                }
+            }
+            if (!allowArtistFallback) return emptyList()
+        }
+
         val queryCandidates = buildLastFmQueryCandidates(metadata)
         val testedIdentityKeys = mutableSetOf<String>()
         var fallbackIdentity: LastFmTrackIdentity? = null
@@ -7556,7 +8987,9 @@ class GoneSmartModule : XposedModule() {
             val identityKey = buildLastFmIdentityKey(identity)
             if (!testedIdentityKeys.add(identityKey)) continue
 
-            val identityConfidence = lastFmIdentityConfidence(metadata, candidate)
+            val identityConfidence = RemixSourcePriorityPolicy.originalIdentityConfidence(
+                lastFmIdentityConfidence(metadata, candidate), remixArtists.isNotEmpty()
+            )
             if (identityConfidence > fallbackConfidence) {
                 fallbackIdentity = identity
                 fallbackConfidence = identityConfidence
@@ -7590,6 +9023,15 @@ class GoneSmartModule : XposedModule() {
             return emptyList()
         }
 
+        if (remixArtists.isEmpty()) {
+            val genre = collectLastFmGenreContributions(
+                seedNumber = seedNumber, seed = seed,
+                artist = fallbackIdentity?.artistName ?: metadata.searchArtist,
+                identityConfidence = 0.80
+            )
+            if (genre.isNotEmpty()) return genre
+        }
+
         val identity = fallbackIdentity ?: return emptyList()
         val fallback = try {
             lastFmClient.getArtistFallbackTracks(
@@ -7608,6 +9050,32 @@ class GoneSmartModule : XposedModule() {
                 "artist=${identity.artistName}"
         )
         return mapLastFmContributions(fallback, seed, fallbackConfidence)
+    }
+
+    private fun collectLastFmGenreContributions(
+        seedNumber: Int,
+        seed: RecommendationSeed,
+        artist: String,
+        identityConfidence: Double
+    ): List<RawRecommendationContribution> {
+        if (artist.isBlank()) return emptyList()
+        val tags = try {
+            lastFmClient.getArtistGenreTags(artist)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        // One well-supported style avoids a multi-request genre fan-out.
+        val genre = ExternalGenrePolicy.select(tags).firstOrNull()
+            ?: return emptyList()
+        val tracks = try {
+            lastFmClient.getGenreTopTracks(genre)
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        if (tracks.isEmpty()) return emptyList()
+        Log.i(TAG, "LASTFM GENRE FALLBACK | seed=$seedNumber | " +
+            "artist=$artist | genre=$genre | results=${tracks.size}")
+        return mapLastFmContributions(tracks, seed, identityConfidence)
     }
 
     private fun mapLastFmContributions(
@@ -7972,8 +9440,11 @@ class GoneSmartModule : XposedModule() {
 
     private fun logAddedTracks(
         beforeContext: QueueContext,
-        afterContext: QueueContext
+        afterContext: QueueContext,
+        origin: QueueEntryOrigin
     ) {
+
+        logNewAutoDjQueueDuplicates(beforeContext, afterContext, origin)
 
         val previousEntryIds =
             beforeContext
@@ -8005,6 +9476,30 @@ class GoneSmartModule : XposedModule() {
                     "trackId=${item.track.id} | " +
                     "artist=${item.track.artist} | " +
                     "title=${item.track.title}"
+            )
+        }
+    }
+
+    private fun logNewAutoDjQueueDuplicates(
+        beforeContext: QueueContext,
+        afterContext: QueueContext,
+        origin: QueueEntryOrigin
+    ) {
+        val duplicates = AutoDjQueueDuplicatePolicy.newDuplicateTrackIds(
+            beforeContext, afterContext
+        )
+        if (duplicates.isEmpty()) return
+        for (trackId in duplicates) {
+            val matching = afterContext.items.filter { it.track.id == trackId }
+            Log.w(
+                TAG,
+                "SMART DJ QUEUE DUPLICATE | origin=$origin | trackId=$trackId | " +
+                    "entries=${matching.joinToString(",") { it.queueEntryId.toString() }} | " +
+                    "positions=${matching.joinToString(",") { it.queuePosition.toString() }}"
+            )
+            runtimeReporter.reportEvent(
+                GoneSmartRuntimeContract.CATEGORY_SMART_DJ,
+                "Auto-DJ appended a repeated Track ID $trackId ($origin)."
             )
         }
     }
@@ -8114,7 +9609,8 @@ class GoneSmartModule : XposedModule() {
 
     private data class SelectionWindowContext(
         val sessionId: Long,
-        val excludedTrackIds: Set<Long>
+        val excludedTrackIds: Set<Long>,
+        val selectedTrackIds: MutableList<Long> = mutableListOf()
     )
 
     private data class LastFmQueryCandidate(

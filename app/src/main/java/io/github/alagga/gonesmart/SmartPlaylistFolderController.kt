@@ -150,7 +150,8 @@ private class SmartFolderStretchViewport(
 }
 
 internal class SmartPlaylistFolderController(
-    private val multiSelect: PlaylistMultiSelectController
+    private val multiSelect: PlaylistMultiSelectController,
+    private val playlistFolderPreview: PlaylistFolderPreviewController
 ) {
     companion object {
         private const val TAG = "GoneSmartSmartFolders"
@@ -255,6 +256,7 @@ internal class SmartPlaylistFolderController(
         val folderBand: FrameLayout,
         val folderViewport: SmartFolderStretchViewport,
         val breadcrumb: RecyclerView,
+        val quickNavLoading: NativeQuickNavLoading,
         val originalAlpha: Float,
         val originalPaddingLeft: Int,
         val originalPaddingTop: Int,
@@ -302,13 +304,16 @@ internal class SmartPlaylistFolderController(
         var breadcrumbAlignmentGeneration: Long = 0L,
         var initialHeaderReady: Boolean = false,
         var nativeContentReady: Boolean = false,
+        var projectionRevealTimeout: Runnable? = null,
         var projectionFailOpenAllowed: Boolean = false,
         var folderScrollSyncReady: Boolean = false,
         var pendingFolderScrollReset: Boolean = true,
         var scrollDeltaReported: Boolean = false,
         var touchGuardReported: Boolean = false,
         var overscrollReported: Boolean = false,
-        var visibleRowSyncPending: Boolean = false
+        var visibleRowSyncPending: Boolean = false,
+        val overlayPosition: PlaylistNavigationSurfaceHost.OverlayPosition =
+            PlaylistNavigationSurfaceHost.OverlayPosition()
     )
 
     private val main = Handler(Looper.getMainLooper())
@@ -319,6 +324,9 @@ internal class SmartPlaylistFolderController(
         Thread(task, "GoneSmartSmartFolders").apply { isDaemon = true }
     }
     private val refreshGeneration = AtomicLong(0L)
+    // Worker-only, bounded cache of unchanged native ws4 file models.
+    // Source stamps and native model type are checked on every visit.
+    private val nativeModelCache = NativeSmartModelCache()
     // Distinguish GoneSmart's own verified current-folder differ submit from
     // a later GMMP physical-root submit hitting the same live AsyncListDiffer.
     private val ownDifferSubmitDepth = ThreadLocal.withInitial { 0 }
@@ -326,6 +334,25 @@ internal class SmartPlaylistFolderController(
     private val browsers = WeakHashMap<ViewGroup, Browser>()
     private val failedOverlayHosts = WeakHashMap<ViewGroup, Boolean>()
     private val pendingOriginalAlphas = WeakHashMap<ViewGroup, Float>()
+    private val retiredLists = WeakHashMap<ViewGroup, Boolean>()
+    // Shared original native-alpha cache lives in NativeFolderFirstFrameGate.
+
+    // The native Smart parent owns its enter/exit animation and toolbar.
+    // GoneSmart's bounded opacity lease is restricted to the verified list.
+    /**
+     * Fragment re-creation and setAdapter may run while the previous
+     * GoneSmart mask is still alpha=0. Cache the native positive alpha
+     * independently of the current mask lease; never restore that zero.
+     */
+    private fun originalNativeAlpha(list: ViewGroup, observed: Float): Float =
+        NativeFolderFirstFrameGate.original(list, observed)
+    private data class NativeContextMoveAnchor(
+        val list: WeakReference<ViewGroup>,
+        val row: WeakReference<View>,
+        val path: String,
+        val atMs: Long
+    )
+    private var nativeContextMoveAnchor: NativeContextMoveAnchor? = null
     private val menuRefs = arrayListOf<WeakReference<Menu>>()
     private val newFolderMenuId = View.generateViewId()
     private val moveMenuId = View.generateViewId()
@@ -734,7 +761,8 @@ internal class SmartPlaylistFolderController(
         runtimeBindingAttempts[list] = attempt
         main.postDelayed({
             runtimeBindingAttempts.remove(list)
-            if (!enabled || !list.isAttachedToWindow || bindings != null) {
+            if (!enabled || retiredLists.containsKey(list) ||
+                !list.isAttachedToWindow || bindings != null) {
                 return@postDelayed
             }
             val adapter = nativeAdapter(list) ?: return@postDelayed
@@ -755,6 +783,7 @@ internal class SmartPlaylistFolderController(
             } else if (attempt < MAX_ATTACH_RETRIES) {
                 scheduleRuntimeBinding(list, attempt + 1)
             } else {
+                restorePendingNativeList(list)
                 Log.w(
                     TAG,
                     "SMART FOLDERS RUNTIME BINDING | unresolved after retries"
@@ -896,8 +925,105 @@ internal class SmartPlaylistFolderController(
         }
     }
 
+    /**
+     * Gate GMMP's physical root BEFORE setAdapter can draw it. A detached
+     * list is legitimate while FragmentManager prepares a new tab page;
+     * hiding at this point is essential to avoid first-frame native rows.
+     * Do not leave a detached or failed host invisible indefinitely.
+     */
+    fun onNativeSmartRecyclerPreparing(
+        view: View?,
+        incomingAdapter: Any?
+    ) {
+        val list = view as? ViewGroup ?: return
+        val adapter = incomingAdapter ?: return
+        if (!enabled || browsers.containsKey(list) ||
+            pendingOriginalAlphas.containsKey(list) ||
+            resourceName(list) != SMART_LIST_ID
+        ) return
+        // A parent is NOT required during first fragment construction:
+        // GMMP sometimes sets the Smart adapter before attaching its view.
+        if (!SmartFolderPrehidePolicy.mayPrehide(
+                enabled = enabled,
+                // Before the host attaches the new fragment its VERIFIED
+                // native Smart RecyclerView can still be parentless.
+                // The resource ID + native RecyclerView adapter +
+                // native AsyncListDiffer shape prove the surface even then.
+                namedSmartSurface = true,
+                nativeRecyclerAdapter =
+                    hasNativeRecyclerAdapterSuperclass(adapter),
+                differShapeVerified = hasNativeSmartDifferShape(adapter),
+                front = isFrontFragmentView(list),
+                attachedAndShown =
+                    list.isAttachedToWindow && list.isShown,
+                preparedForAttach = !list.isAttachedToWindow
+            )
+        ) return
+        earlyMaskSmartNativeList(list, "setAdapter/attach")
+    }
+
+    /**
+     * Verified native ls4 Fragment.performCreateView returned its exact
+     * smartListRecyclerView before AndroidX attaches the page. The adapter
+     * can be null here: the independently verified native fragment owner,
+     * resource ID and host RecyclerView type authorize a bounded early mask.
+     * Never apply this to other GMMP fragments or a generic View by ID.
+     */
+    fun onNativeSmartFragmentInflated(view: View?) {
+        val list = view as? ViewGroup ?: return
+        if (!enabled || resourceName(list) != SMART_LIST_ID ||
+            browsers.containsKey(list) ||
+            pendingOriginalAlphas.containsKey(list)
+        ) return
+        earlyMaskSmartNativeList(list, "Fragment.performCreateView")
+    }
+
+    /** Both native tabs share one early alpha lease and bounded fallback. */
+    private fun earlyMaskSmartNativeList(list: ViewGroup, phase: String) {
+        if (!enabled || browsers.containsKey(list) ||
+            pendingOriginalAlphas.containsKey(list)
+        ) return
+        val alpha = NativeFolderFirstFrameGate.mask(
+            list,
+            surface = NativeFolderFirstFrameGate.Surface.SMART_LIST,
+            guardNativeAlpha = true,
+            onTimeout = { current ->
+                val native = current as? ViewGroup
+                if (native != null && browsers[native] == null) {
+                    pendingOriginalAlphas.remove(native)
+                    Log.w(
+                        TAG,
+                        "SMART FOLDERS EARLY MASK | native fallback after 2500ms"
+                    )
+                }
+            }
+        ) ?: return
+        pendingOriginalAlphas[list] = alpha
+        Log.i(
+            TAG, "SMART FOLDERS EARLY MASK | " + phase +
+                " | attached=" + list.isAttachedToWindow +
+                " | retainedAlpha=" + alpha
+        )
+    }
+    /**
+     * Native RecyclerView can already carry a retained adapter before its
+     * onAttachedToWindow() callback. Apply the same verified early mask
+     * before the ORIGINAL attach, not after its first possible native draw.
+     * This is a single lifecycle observation, not a recurring view scan.
+     */
+    fun onNativeSmartRecyclerAttaching(view: View?) {
+        val list = view as? ViewGroup ?: return
+        if (resourceName(list) != SMART_LIST_ID) return
+        // Only the actual host attach boundary can revive a retired view.
+        retiredLists.remove(list)
+        if (!enabled) return
+        val adapter = nativeAdapter(list) ?: return
+        onNativeSmartRecyclerPreparing(list, adapter)
+    }
+
     fun onNativeRecyclerObserved(view: View?) {
         val list = view as? ViewGroup ?: return
+        if (retiredLists.containsKey(list)) return
         val native = bindings
         val adapter = nativeAdapter(list)
         val byResource = resourceName(list) == SMART_LIST_ID
@@ -909,7 +1035,16 @@ internal class SmartPlaylistFolderController(
         knownLists[list] = true
 
         if (native == null && byResource && adapter != null) {
-            if (enabled) scheduleRuntimeBinding(list, 0)
+            if (enabled) {
+                // The first 4.2.1 Smart tab may render raw GMMP root rows
+                // before the asynchronously verified structural mapping
+                // finishes. Mask only a proven RecyclerView+native differ
+                // shape on the actual front Smart surface, never merely an ID.
+                // Same exact early-mask and bounded restore lease is used
+                // before/after the native setAdapter call, never two timers.
+                onNativeSmartRecyclerPreparing(list, adapter)
+                scheduleRuntimeBinding(list, 0)
+            }
             return
         }
 
@@ -923,9 +1058,13 @@ internal class SmartPlaylistFolderController(
             // If an earlier no-adapter observation hid this view, restore
             // it immediately instead of leaving a fully interactive alpha=0
             // native Smart list behind.
-            if (pendingOriginalAlphas.containsKey(list)) {
+            if (pendingOriginalAlphas.containsKey(list) &&
+                (!enabled || !byResource || adapter != null)
+            ) {
                 restorePendingNativeList(list)
             }
+            // A verified fragment with no adapter yet is not a mismatch.
+            // Keep its original bounded lease until setAdapter or timeout.
             return
         }
         if (BuildConfig.DEBUG && resourceName(list) != SMART_LIST_ID) {
@@ -946,9 +1085,8 @@ internal class SmartPlaylistFolderController(
                 )
             ) {
                 if (!pendingOriginalAlphas.containsKey(list)) {
-                    pendingOriginalAlphas[list] = list.alpha
+                    earlyMaskSmartNativeList(list, "verified native observation")
                 }
-                list.alpha = 0f
             }
             scheduleAttach(list, 0)
         }
@@ -1167,6 +1305,7 @@ internal class SmartPlaylistFolderController(
                     browser.projectionPrepared = false
                     browser.projectionFailOpenAllowed = false
                     browser.list.alpha = 0f
+                    browser.folderViewport.visibility = View.INVISIBLE
                 }
             }
     }
@@ -1279,8 +1418,41 @@ internal class SmartPlaylistFolderController(
                 }
             }
             SMART_CONTEXT_MENU -> {
-                if (enabled && currentBrowser() != null) {
-                    installMoveMenu(menu, context)
+                // GMMP 4.2.1 remapped nt4.c. Do not advertise a dead Move
+                // entry unless a real native row menu button supplied an
+                // independently verified holder/model/path on this surface.
+                val anchor = nativeContextMoveAnchor
+                nativeContextMoveAnchor = null
+                val list = anchor?.list?.get()
+                val row = anchor?.row?.get()
+                val browser = list?.let(browsers::get)
+                if (enabled && anchor != null && browser != null &&
+                    row != null && SmartContextMoveAnchorPolicy.isValid(
+                        sameBrowser = currentBrowser() === browser,
+                        rowAttached = row.isAttachedToWindow,
+                        pathStillBound =
+                            browser.rowInteractionPaths[row] == anchor.path,
+                        pathInProjection = anchor.path in browser.nativeOrder,
+                        elapsedMs = android.os.SystemClock.uptimeMillis() -
+                            anchor.atMs
+                    )
+                ) {
+                    installMoveMenu(menu, context).setOnMenuItemClickListener {
+                        val verified =
+                            browsers[browser.list] === browser &&
+                            isFrontFragmentView(browser.list) &&
+                            browser.rowInteractionPaths[row] == anchor.path &&
+                            anchor.path in browser.nativeOrder &&
+                            browser.moveSources == null
+                        if (verified) {
+                            beginMove(browser, listOf(anchor.path), null)
+                        } else {
+                            Log.w(TAG, "SMART MOVE | native source changed")
+                            showMoveError(browser.list.context)
+                        }
+                        true
+                    }
+                    Log.i(TAG, "SMART MOVE MENU | verified row click attached")
                 }
             }
         }
@@ -1373,10 +1545,12 @@ internal class SmartPlaylistFolderController(
     }
 
     private fun scheduleAttach(list: ViewGroup, attempt: Int) {
-        if (!enabled || browsers.containsKey(list)) return
+        if (!enabled || browsers.containsKey(list) ||
+            retiredLists.containsKey(list)
+        ) return
         main.postDelayed({
             if (!enabled || browsers.containsKey(list) ||
-                !list.isAttachedToWindow
+                retiredLists.containsKey(list) || !list.isAttachedToWindow
             ) return@postDelayed
             val native = bindings ?: run {
                 restorePendingNativeList(list)
@@ -1410,7 +1584,9 @@ internal class SmartPlaylistFolderController(
         adapter: Any,
         initialStyle: NativeStyle?
     ) {
-        if (!enabled || browsers.containsKey(list)) return
+        if (!enabled || browsers.containsKey(list) ||
+            retiredLists.containsKey(list)
+        ) return
         val root = rootFile() ?: run {
             restorePendingNativeList(list)
             Log.w(TAG, "SMART FOLDERS ATTACH STOP | native root unavailable")
@@ -1456,18 +1632,11 @@ internal class SmartPlaylistFolderController(
             visibility = View.INVISIBLE
             background = ColorDrawable(Color.TRANSPARENT)
         }
-        val breadcrumb = RecyclerView(list.context).apply {
-            layoutManager = LinearLayoutManager(
-                context,
-                RecyclerView.HORIZONTAL,
-                false
-            )
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_ALWAYS
-            visibility = View.GONE
+        val breadcrumb = PlaylistFolderUiKit.newQuickNav(list).apply {
             background = headerSurface()
             elevation = dp(list, 2).toFloat()
         }
+        val quickNavFrame = PlaylistFolderUiKit.wrapQuickNav(breadcrumb)
         val rows = LinearLayout(list.context).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -1497,7 +1666,7 @@ internal class SmartPlaylistFolderController(
             orientation = LinearLayout.VERTICAL
             clipChildren = true
             addView(
-                breadcrumb,
+                quickNavFrame,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -1534,12 +1703,29 @@ internal class SmartPlaylistFolderController(
         val scrollDrawListener =
             android.view.ViewTreeObserver.OnPreDrawListener {
                 if (browsers[list] === browser) {
+                    // Native fragment transitions may assign list alpha
+                    // while a verified replacement is still binding. Never
+                    // guard or change the parent page/toolbar's own alpha.
+                    if (!browser.nativeContentReady && list.alpha != 0f) {
+                        list.alpha = 0f
+                    }
                     syncPagerOverlayVisibility(browser)
                     val front = isFrontFragmentView(list) && list.isShown
-                    if (front && !browser.nativeContentReady) {
-                        // Initial projection is allowed to complete while the
-                        // overlay is still INVISIBLE. Visibility is itself the
-                        // postcondition of revealInitialContent().
+                    if (front && browser.overlay.visibility == View.VISIBLE) {
+                        browser.overlayPosition.sync(list, browser.host, browser.overlay)
+                    }
+                    if (SmartFolderNavigationCommitPolicy.mayRevealAtDraw(
+                            isFront = front,
+                            nativeContentReady = browser.nativeContentReady,
+                            scrollSettled = browser.folderScrollSyncReady,
+                            scrollResetPending = browser.pendingFolderScrollReset
+                        )
+                    ) {
+                        // Never reveal while the native list is still
+                        // resetting its scroll position. It used to produce
+                        // a partial first frame followed by a visible jump.
+                        // Readiness/holder identity remains the sole release
+                        // authority once scrolling has settled.
                         val ready = nativeProjectionReady(browser)
                         if (ready || browser.projectionFailOpenAllowed) {
                             revealInitialContent(
@@ -1595,20 +1781,26 @@ internal class SmartPlaylistFolderController(
         val detachListener = object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) = Unit
             override fun onViewDetachedFromWindow(v: View) {
-                if (browsers[list] === browser) removeBrowser(browser)
+                if (browsers[list] === browser) {
+                    retiredLists[list] = true
+                    // Do not unmask GMMP's raw Smart root during the
+                    // departing fragment's animation or tab replacement.
+                    removeBrowser(
+                        browser,
+                        preserveNativeAlpha = enabled
+                    )
+                }
             }
         }
-        val originalAlpha = pendingOriginalAlphas.remove(list) ?: list.alpha
+        val originalAlpha = originalNativeAlpha(
+            list, pendingOriginalAlphas.remove(list) ?: list.alpha
+        )
         val originalNativeNestedScrollingEnabled =
             nativeNestedScrollingEnabled(list)
-        // GMMP and GoneSmart package the same AndroidX RecyclerView through
-        // different classloaders on the tested build. Never use an
-        // "as? RecyclerView" cast for the host list: that silently returned
-        // null in the previous build, so neither scroll listeners nor the
-        // nested-scrolling change were ever installed.
-        if (originalNativeNestedScrollingEnabled == true) {
-            setNativeNestedScrollingEnabled(list, false)
-        }
+        // Preserve GMMP's original nested-scrolling contract. Its native
+        // CoordinatorLayout/AppBar consumes pre-scroll before the native
+        // list, and onScrolled reports only the list's consumed distance.
+        // The folder-band mirror must not suppress that parent dispatch.
         browser = Browser(
             list = list,
             nativeAdapter = adapter,
@@ -1618,6 +1810,9 @@ internal class SmartPlaylistFolderController(
             folderBand = folderBand,
             folderViewport = folderViewport,
             breadcrumb = breadcrumb,
+            quickNavLoading = NativeQuickNavLoading(overlay, breadcrumb) {
+                playlistFolderPreview.createNativeQuickNavLoadingIndicator(list)
+            },
             originalAlpha = originalAlpha,
             originalPaddingLeft = list.paddingLeft,
             originalPaddingTop = list.paddingTop,
@@ -1638,7 +1833,7 @@ internal class SmartPlaylistFolderController(
             tag = TAG,
             host = list,
             onStyleLabel = { label ->
-                browser.style?.let { style ->
+                if (!playlistFolderPreview.applyObservedQuickNavLabel(label)) browser.style?.let { style ->
                     label.paint.set(style.paint)
                     label.setTextSize(
                         TypedValue.COMPLEX_UNIT_PX,
@@ -1671,6 +1866,20 @@ internal class SmartPlaylistFolderController(
             }
         )
         browsers[list] = browser
+        // Real frame includes the native 2dp loader at hidden Storage.
+        // Keep the native list inset in sync with its measured height.
+        quickNavFrame.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) {
+                list.post {
+                    if (browsers[list] === browser) updateNativeInset(browser)
+                }
+            }
+        }
+        // First-frame timer is cancelled; native rows remain hidden until
+        // the original Smart differ and holder identities are verified.
+        NativeFolderFirstFrameGate.release(
+            list, NativeFolderFirstFrameGate.Surface.SMART_LIST, restoreNative = false
+        )
         subscribeSmartSelectionAccent(browser)
         list.addOnAttachStateChangeListener(detachListener)
         list.addOnLayoutChangeListener(layoutListener)
@@ -1711,20 +1920,6 @@ internal class SmartPlaylistFolderController(
         startObserver(browser)
         refresh(browser)
         updateMenus()
-        val weakList = WeakReference(list)
-        main.postDelayed({
-            val current = weakList.get()?.let { browsers[it] }
-            if (current === browser && !browser.nativeContentReady &&
-                list.isAttachedToWindow
-            ) {
-                Log.w(TAG, "SMART FOLDERS INITIAL WAIT | fail-open native list")
-                browser.projectionFailOpenAllowed = true
-                revealInitialContent(
-                    browser,
-                    allowProjectionMismatch = true
-                )
-            }
-        }, 2500L)
         Log.i(
             TAG,
             "SMART FOLDERS READY | root=" + safePath(root) +
@@ -1779,6 +1974,19 @@ internal class SmartPlaylistFolderController(
         if (!enabled || browsers[browser.list] !== browser) return
         val generation = refreshGeneration.incrementAndGet()
         browser.generation = generation
+        if (browser.pendingFolderScrollReset || !browser.nativeContentReady) {
+            setQuickNavLoading(browser, generation)
+        }
+        // The bounded native fail-open belongs to the CURRENT folder snapshot.
+        // An attach-only timer could fire in the middle of a later navigation
+        // and reveal stale GMMP rows even while the new differ was settling.
+        cancelProjectionRevealTimeout(browser)
+        // An already-visible browser stays on screen during worker scanning.
+        // An initial/failed native projection still gets its existing bounded
+        // independent fallback.
+        if (!browser.nativeContentReady) {
+            scheduleProjectionRevealTimeout(browser, generation)
+        }
         val directory = browser.current
         val otherLocations = browser.otherLocations
         worker.execute {
@@ -1786,7 +1994,11 @@ internal class SmartPlaylistFolderController(
                 scanDirectory(directory)
             }.onFailure {
                 Log.e(TAG, "SMART FOLDERS SCAN FAILED | " + safePath(directory), it)
-            }.getOrNull() ?: return@execute
+            }.getOrNull()
+            if (scan == null) {
+                main.post { finishQuickNavLoading(browser, generation) }
+                return@execute
+            }
 
             // Build one complete snapshot before changing the visible frame.
             // The earlier header-first stage could expose a partially laid-out
@@ -1795,7 +2007,11 @@ internal class SmartPlaylistFolderController(
                 loadSnapshot(scan)
             }.onFailure {
                 Log.e(TAG, "SMART FOLDERS LOAD FAILED | " + safePath(directory), it)
-            }.getOrNull() ?: return@execute
+            }.getOrNull()
+            if (snapshot == null) {
+                main.post { finishQuickNavLoading(browser, generation) }
+                return@execute
+            }
             main.post {
                 if (!enabled || browsers[browser.list] !== browser ||
                     browser.generation != generation ||
@@ -1811,13 +2027,31 @@ internal class SmartPlaylistFolderController(
                 }
                 val order = models.mapNotNull(::modelPath)
                 val signature = nativeModelSignature(models)
-                browser.nativeOrder = order
-                if (SmartNativeSubmissionPolicy.shouldSubmit(
-                        browser.nativeSubmitted,
-                        browser.nativeSignature,
-                        signature
+                val requiresSubmit = SmartNativeSubmissionPolicy.shouldSubmit(
+                    browser.nativeSubmitted,
+                    browser.nativeSignature,
+                    signature
+                )
+                // Commit the new folder as one logical UI transaction. The
+                // previous ready page was retained throughout async IO; only
+                // now hide its content rows while native AsyncListDiffer binds
+                // the replacement. The breadcrumb stays visible so its native
+                // item animation can run. Also cover native list changes received
+                // in-place, not only directory navigation.
+                if (SmartFolderNavigationCommitPolicy.shouldMaskAtCommit(
+                        previousContentReady = browser.nativeContentReady,
+                        navigationPending = browser.pendingFolderScrollReset,
+                        nativeListChanged = requiresSubmit
                     )
                 ) {
+                    browser.nativeContentReady = false
+                    browser.projectionPrepared = false
+                    browser.projectionFailOpenAllowed = false
+                    browser.list.alpha = 0f
+                    scheduleProjectionRevealTimeout(browser, generation)
+                }
+                browser.nativeOrder = order
+                if (requiresSubmit) {
                     applyNativeModels(browser, models)
                     browser.nativeSignature = signature
                     browser.nativeSubmitted = true
@@ -1825,12 +2059,59 @@ internal class SmartPlaylistFolderController(
                 browser.style = sampleNativeStyle(browser.list) ?: browser.style
                 render(browser, snapshot, models.size)
                 browser.projectionPrepared = true
+                browser.initialHeaderReady = true
                 browser.projectionRepairPending = false
+                if (browser.nativeContentReady) finishQuickNavLoading(browser, generation)
                 settleFolderScrollAfterRefresh(browser, generation)
                 positionOverlay(browser)
                 scheduleVisibleRowSync(browser)
             }
         }
+    }
+
+    private fun cancelProjectionRevealTimeout(browser: Browser) {
+        browser.projectionRevealTimeout?.let { main.removeCallbacks(it) }
+        browser.projectionRevealTimeout = null
+    }
+
+    /**
+     * A native fail-open is still required if the current Smart projection
+     * cannot be built, but its deadline must never outlive a newer folder
+     * navigation. Keep only one bounded timeout per live browser/generation.
+     */
+    private fun scheduleProjectionRevealTimeout(
+        browser: Browser,
+        generation: Long
+    ) {
+        val timeout = Runnable {
+            browser.projectionRevealTimeout = null
+            if (!SmartFolderRevealTimeoutPolicy.mayFailOpen(
+                    scheduledGeneration = generation,
+                    currentGeneration = browser.generation,
+                    browserActive = browsers[browser.list] === browser,
+                    listAttached = browser.list.isAttachedToWindow,
+                    nativeContentReady = browser.nativeContentReady
+                )
+            ) return@Runnable
+
+            // Avoid a forced native fallback if the expected differ finally
+            // committed before this timeout callback ran.
+            if (nativeProjectionReady(browser)) {
+                revealInitialContent(browser)
+                return@Runnable
+            }
+            Log.w(
+                TAG,
+                "SMART FOLDERS PROJECTION TIMEOUT | fail-open native list" +
+                    " | expected=" + browser.nativeOrder.size +
+                    " | actual=" + (nativeAdapterItemCount(browser) ?: -1) +
+                    " | visibleModels=" + visibleNativeModelPaths(browser).size
+            )
+            browser.projectionFailOpenAllowed = true
+            revealInitialContent(browser, allowProjectionMismatch = true)
+        }
+        browser.projectionRevealTimeout = timeout
+        main.postDelayed(timeout, 2_500L)
     }
 
     private fun scanDirectory(directory: File): DirectoryScan {
@@ -1857,20 +2138,26 @@ internal class SmartPlaylistFolderController(
         for (file in scan.files.filter {
             it.isFile && it.extension.equals("spl", ignoreCase = true)
         }) {
-            val model = runCatching {
-                native.modelConstructor.newInstance(
-                    null,
-                    0,
-                    0,
-                    0,
-                    null,
-                    255
-                ).also {
-                    native.modelRead.invoke(it, file)
-                }
-            }.onFailure {
-                Log.w(TAG, "SMART FOLDERS MODEL SKIP | " + safePath(file), it)
-            }.getOrNull() ?: continue
+            val model = nativeModelCache.getOrLoad(
+                file = file,
+                modelType = native.modelClass,
+                nowMs = android.os.SystemClock.uptimeMillis()
+            ) {
+                runCatching {
+                    native.modelConstructor.newInstance(
+                        null,
+                        0,
+                        0,
+                        0,
+                        null,
+                        255
+                    ).also {
+                        native.modelRead.invoke(it, file)
+                    }
+                }.onFailure {
+                    Log.w(TAG, "SMART FOLDERS MODEL SKIP | " + safePath(file), it)
+                }.getOrNull()
+            } ?: continue
             models += model
         }
         val sorted = sortNative(models)
@@ -2120,20 +2407,47 @@ internal class SmartPlaylistFolderController(
                     )
                 }
         }
-        val signature = browser.style?.let {
-            it.rowLayoutId.toString() + ":" +
-                it.titleViewId + ":" +
-                it.rowHeight + ":" +
-                it.textColor + ":" +
-                it.textSizePx
-        }.orEmpty()
-        (browser.breadcrumb.adapter as? NativeFolderBreadcrumbAdapter)
-            ?.submit(next, signature)
-        browser.breadcrumb.visibility =
-            if (next.size > 1) View.VISIBLE else View.GONE
-        if (next.size > 1) {
-            val generation = ++browser.breadcrumbAlignmentGeneration
-            scheduleBreadcrumbAlignment(browser, generation)
+        val signature = playlistFolderPreview.nativeQuickNavStyleSignature()
+            ?: browser.style?.let {
+                it.rowLayoutId.toString() + ":" +
+                    it.titleViewId + ":" +
+                    it.rowHeight + ":" +
+                    it.textColor + ":" +
+                    it.textSizePx
+            }.orEmpty()
+        val adapter = browser.breadcrumb.adapter as? NativeFolderBreadcrumbAdapter
+            ?: return
+        val generation = ++browser.breadcrumbAlignmentGeneration
+        if (next.size <= 1) {
+            PlaylistFolderUiKit.returnBreadcrumbToRoot(
+                browser.breadcrumb, adapter, signature
+            ) {
+                if (browsers[browser.list] === browser) {
+                    updateNativeInset(browser)
+                }
+            }
+        } else {
+            val strip = browser.breadcrumb
+            playlistFolderPreview.applyNativeQuickNavPhysics(strip)
+            val height = playlistFolderPreview.nativeQuickNavHeight()
+                ?: browser.style?.rowHeight ?: dp(strip, 48)
+            if (strip.layoutParams.height != height) {
+                strip.layoutParams = strip.layoutParams.apply { this.height = height }
+            }
+            strip.visibility = View.VISIBLE
+            val plan = adapter.plan(next)
+            if (plan.retainedItems == 0 || adapter.appliedStyleSignature != signature) {
+                scheduleBreadcrumbAlignment(browser, generation)
+            }
+            val isCurrent = {
+                browsers[browser.list] === browser &&
+                    browser.breadcrumbAlignmentGeneration == generation
+            }
+            PlaylistFolderUiKit.submitBreadcrumb(
+                strip, adapter, next, signature,
+                animateRootOpening = browser.initialHeaderReady,
+                isCurrent = isCurrent
+            ) { }
         }
     }
 
@@ -2154,33 +2468,22 @@ internal class SmartPlaylistFolderController(
 
     private fun scheduleBreadcrumbAlignment(
         browser: Browser,
-        generation: Long,
-        attempt: Int = 0
+        generation: Long
     ) {
         val strip = browser.breadcrumb
-        strip.postOnAnimation {
-            if (browsers[browser.list] !== browser ||
-                browser.breadcrumbAlignmentGeneration != generation ||
-                strip.visibility != View.VISIBLE ||
-                !strip.isAttachedToWindow
-            ) return@postOnAnimation
-            val target = expectedBreadcrumbTextStart(browser.list)
-            val result = PlaylistFolderUiKit.alignBreadcrumbStart(
-                strip,
-                expectedTextStart = target,
-                maxCorrectionPx = dp(strip, 24)
-            )
-            if (result == null) {
-                if (attempt < 12) {
-                    scheduleBreadcrumbAlignment(
-                        browser, generation, attempt + 1
-                    )
-                }
-                return@postOnAnimation
+        PlaylistFolderUiKit.alignBreadcrumbBeforeDraw(
+            header = strip,
+            expectedTextStart = expectedBreadcrumbTextStart(browser.list),
+            maxCorrectionPx = dp(strip, 24),
+            isCurrent = {
+                browsers[browser.list] === browser &&
+                    browser.breadcrumbAlignmentGeneration == generation &&
+                    isFrontFragmentView(browser.list)
             }
-            if (result.appliedPaddingStart != null && attempt < 12) {
-                scheduleBreadcrumbAlignment(
-                    browser, generation, attempt + 1
+        ) { result ->
+            result.appliedPaddingStart?.let { correction ->
+                playlistFolderPreview.rememberNativeQuickNavCorrection(
+                    strip, expectedBreadcrumbTextStart(browser.list), correction
                 )
             }
         }
@@ -2738,6 +3041,26 @@ internal class SmartPlaylistFolderController(
                     row.overlay.remove(it)
                 }
                 browser.rowInteractionPaths[row] = path
+                // Observe the original bound rvContextMenu ImageView, without
+                // consuming its touch/click or synthesizing a native command.
+                PlaylistFolderUiKit.contextAnchor(row, list)
+                    ?.takeIf { it.isClickable && it.hasOnClickListeners() }
+                    ?.setOnTouchListener { _, event ->
+                        if (event.actionMasked == MotionEvent.ACTION_DOWN &&
+                            browsers[list] === browser &&
+                            isFrontFragmentView(list) &&
+                            browser.moveSources == null &&
+                            path in browser.nativeOrder
+                        ) {
+                            nativeContextMoveAnchor = NativeContextMoveAnchor(
+                                WeakReference(list),
+                                WeakReference(row),
+                                path,
+                                android.os.SystemClock.uptimeMillis()
+                            )
+                        }
+                        false
+                    }
                 row.setOnLongClickListener {
                     val handled = beginSmartSelection(browser, path)
                     if (handled) {
@@ -2880,19 +3203,19 @@ internal class SmartPlaylistFolderController(
     private fun installMoveMenu(
         menu: Menu,
         context: android.content.Context
-    ) {
-        if (menu.findItem(moveMenuId) != null) return
+    ): MenuItem {
+        menu.findItem(moveMenuId)?.let { return it }
         val order = (0 until menu.size())
             .map(menu::getItem)
             .maxOfOrNull { it.order }
             ?.plus(1)
             ?: 0
-        menu.add(
+        return menu.add(
             Menu.NONE,
             moveMenuId,
             order,
             nativeMoveLabel(context)
-        ).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+        ).also { it.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER) }
     }
 
     private fun isSmartActionMode(callback: Any?): Boolean {
@@ -2950,6 +3273,14 @@ internal class SmartPlaylistFolderController(
             showMoveError(browser.list.context)
             return
         }
+        // The source row/native selection is still current here. Capture the
+        // same accent resolver used by accepted Smart selection BEFORE the
+        // synthetic Move ActionMode adds its own (potentially red) bar/FAB.
+        browser.moveChrome.fabColor =
+            NativeGmmpAccent.lastObserved()
+                ?: browser.liveSelectionAccent
+                ?: multiSelect.verifiedNativeSelectionAccent()
+                ?: multiSelect.standaloneSelectionAccent(browser.list)
         browser.movePreviousDirectory = browser.current.path
         browser.movePreviousOtherLocations = browser.otherLocations
         browser.moveSources = selected
@@ -3018,15 +3349,19 @@ internal class SmartPlaylistFolderController(
             val inbound = runCatching {
                 selectedSourcesHaveInboundNativeLinks(root, paths.toSet())
             }.onFailure {
-                Log.e(TAG, "SMART MOVE | inbound-link scan failed", it)
-            }.getOrElse { true }
-            if (inbound) {
+                Log.e(TAG, "SMART MOVE | native rule graph scan failed", it)
+            }.getOrDefault(SmartNativeRuleGraphInspector.Result.UNKNOWN)
+            if (inbound != SmartNativeRuleGraphInspector.Result.CLEAR) {
                 main.post {
                     if (browsers[browser.list] === browser) {
                         Log.w(
                             TAG,
-                            "SMART MOVE BLOCKED | selected Smart-Playlist " +
-                                "is referenced by a native Smart-Playlist link"
+                            when (inbound) {
+                                SmartNativeRuleGraphInspector.Result.REFERENCED ->
+                                    "SMART MOVE BLOCKED | verified inbound native Smart link"
+                                else ->
+                                    "SMART MOVE BLOCKED | native link safety unverifiable"
+                            }
                         )
                         showMoveError(context)
                     }
@@ -3089,76 +3424,55 @@ internal class SmartPlaylistFolderController(
     private fun selectedSourcesHaveInboundNativeLinks(
         root: File,
         selected: Set<String>
-    ): Boolean {
-        val native = bindings ?: return true
+    ): SmartNativeRuleGraphInspector.Result {
+        val native = bindings ?: return SmartNativeRuleGraphInspector.Result.UNKNOWN
         val modelRules = native.modelRules ?: run {
-            Log.w(TAG, "SMART MOVE | native rule graph unavailable")
-            return true
-        }
-        if (native.leafRuleClass == null ||
-            native.leafRuleValue == null ||
-            native.groupRuleClass == null ||
-            native.groupRules == null
-        ) {
-            Log.w(TAG, "SMART MOVE | native link-rule mapping unavailable")
-            return true
+            Log.w(TAG, "SMART MOVE | native model rule-list field unavailable")
+            return SmartNativeRuleGraphInspector.Result.UNKNOWN
         }
         val canonicalSelected = selected.map(::canonicalPath).toSet()
-        val candidates = root.walkTopDown()
-            .filter {
-                it.isFile && it.extension.equals("spl", ignoreCase = true)
-            }
-        for (file in candidates) {
+        val files = root.walkTopDown().filter {
+            it.isFile && it.extension.equals("spl", ignoreCase = true)
+        }.take(4_097).toList()
+        if (files.size > 4_096) {
+            Log.w(TAG, "SMART MOVE | too many Smart files for bounded verification")
+            return SmartNativeRuleGraphInspector.Result.UNKNOWN
+        }
+
+        // The current 4.2.1 resolver proves a native ts4 model, reader,
+        // and a unique list-of-rules field, but cannot recover old jt4/ft4
+        // type names. Inspect the entire NATIVE-parsed rule object graph
+        // read-only, with a strict budget and fail-closed unknown fields.
+        // Never conclude "unreferenced" after a failed native file read.
+        for (file in files) {
             val model = runCatching {
                 native.modelConstructor.newInstance(
                     null, 0, 0, 0, null, 255
-                ).also {
-                    native.modelRead.invoke(it, file)
-                }
-            }.getOrNull() ?: continue
+                ).also { native.modelRead.invoke(it, file) }
+            }.onFailure {
+                Log.w(TAG, "SMART MOVE | native rule read failed | " + safePath(file), it)
+            }.getOrNull() ?: return SmartNativeRuleGraphInspector.Result.UNKNOWN
             val rules = runCatching {
                 modelRules.get(model) as? Iterable<*>
-            }.getOrNull() ?: continue
-            if (rules.any { ruleReferencesSelected(native, it, canonicalSelected) }) {
-                Log.i(
-                    TAG,
-                    "SMART MOVE LINK BLOCK | owner=" + safePath(file)
+            }.getOrNull() ?: return SmartNativeRuleGraphInspector.Result.UNKNOWN
+            when (SmartNativeRuleGraphInspector.inspect(
+                    rules, canonicalSelected
                 )
-                return true
+            ) {
+                SmartNativeRuleGraphInspector.Result.REFERENCED -> {
+                    Log.i(TAG, "SMART MOVE LINK BLOCK | owner=" + safePath(file))
+                    return SmartNativeRuleGraphInspector.Result.REFERENCED
+                }
+                SmartNativeRuleGraphInspector.Result.UNKNOWN -> {
+                    Log.w(TAG, "SMART MOVE | native rule shape not fully verified | " + safePath(file))
+                    return SmartNativeRuleGraphInspector.Result.UNKNOWN
+                }
+                SmartNativeRuleGraphInspector.Result.CLEAR -> Unit
             }
         }
-        return false
-    }
-
-    private fun ruleReferencesSelected(
-        native: Bindings,
-        rule: Any?,
-        selected: Set<String>
-    ): Boolean {
-        if (rule == null) return false
-        val groupRuleClass = native.groupRuleClass ?: return false
-        val groupRules = native.groupRules ?: return false
-        val leafRuleClass = native.leafRuleClass ?: return false
-        val leafRuleValue = native.leafRuleValue ?: return false
-        if (groupRuleClass.isInstance(rule)) {
-            val children = runCatching {
-                groupRules.get(rule) as? Iterable<*>
-            }.getOrNull() ?: return false
-            return children.any {
-                ruleReferencesSelected(native, it, selected)
-            }
-        }
-        if (!leafRuleClass.isInstance(rule)) return false
-        val value = runCatching {
-            leafRuleValue.get(rule) as? String
-        }.getOrNull() ?: return false
-        if (PlaylistBridgeReference.isBridgeValue(value) ||
-            !PlaylistBridgePolicy
-                .isNativeSmartPlaylistReference(value)
-        ) return false
-        val path = value.substringBefore('|', "").takeUnless(String::isBlank)
-            ?: return false
-        return canonicalPath(path) in selected
+        Log.i(TAG, "SMART MOVE LINKS VERIFIED | files=" + files.size +
+            " | nativeReader=" + native.modelRead.name)
+        return SmartNativeRuleGraphInspector.Result.CLEAR
     }
 
     private fun installMoveChrome(browser: Browser) {
@@ -3493,8 +3807,11 @@ internal class SmartPlaylistFolderController(
     }
 
     private fun restorePendingNativeList(list: ViewGroup) {
-        val alpha = pendingOriginalAlphas.remove(list) ?: return
-        list.alpha = alpha
+        val captured = pendingOriginalAlphas.remove(list) ?: return
+        NativeFolderFirstFrameGate.release(
+            list, NativeFolderFirstFrameGate.Surface.SMART_LIST, restoreNative = false
+        )
+        list.alpha = originalNativeAlpha(list, captured)
     }
 
     private fun restoreRootAndRemove(browser: Browser) {
@@ -3512,8 +3829,16 @@ internal class SmartPlaylistFolderController(
         }
     }
 
-    private fun removeBrowser(browser: Browser) {
+    private fun removeBrowser(
+        browser: Browser,
+        preserveNativeAlpha: Boolean = false
+    ) {
         if (browsers.remove(browser.list) !== browser) return
+        if (nativeContextMoveAnchor?.list?.get() === browser.list) {
+            nativeContextMoveAnchor = null
+        }
+        cancelProjectionRevealTimeout(browser)
+        browser.quickNavLoading.clear()
         browser.observer?.stopWatching()
         browser.folderGestureDownEvent?.recycle()
         browser.folderGestureDownEvent = null
@@ -3521,7 +3846,38 @@ internal class SmartPlaylistFolderController(
         browser.selectionAccentSubscription = null
         clearSmartSelection(browser)
         endMoveChrome(browser)
-        browser.list.alpha = browser.originalAlpha
+        val original = originalNativeAlpha(
+            browser.list, browser.originalAlpha
+        )
+        if (preserveNativeAlpha) {
+            pendingOriginalAlphas[browser.list] = original
+            NativeFolderFirstFrameGate.mask(
+                browser.list,
+                surface = NativeFolderFirstFrameGate.Surface.SMART_LIST,
+                guardNativeAlpha = true,
+                onTimeout = { current ->
+                    (current as? ViewGroup)?.let { list ->
+                        if (browsers[list] == null) {
+                            pendingOriginalAlphas.remove(list)
+                            Log.w(
+                                TAG,
+                                "SMART FOLDERS DETACH MASK | inactive native restored"
+                            )
+                        }
+                    }
+                }
+            )
+            Log.i(
+                TAG,
+                "SMART FOLDERS DETACH MASK | preserving native opacity=" +
+                    original
+            )
+        } else {
+            NativeFolderFirstFrameGate.release(
+                browser.list, NativeFolderFirstFrameGate.Surface.SMART_LIST, restoreNative = false
+            )
+            browser.list.alpha = original
+        }
         browser.list.setPadding(
             browser.originalPaddingLeft,
             browser.originalPaddingTop,
@@ -3534,9 +3890,6 @@ internal class SmartPlaylistFolderController(
         browser.list.removeOnLayoutChangeListener(browser.layoutListener)
         browser.list.parent?.requestDisallowInterceptTouchEvent(false)
         resetFolderOverscroll(browser)
-        browser.originalNativeNestedScrollingEnabled?.let {
-            setNativeNestedScrollingEnabled(browser.list, it)
-        }
         if (browser.list.viewTreeObserver.isAlive) {
             browser.list.viewTreeObserver.removeOnPreDrawListener(
                 browser.scrollDrawListener
@@ -3557,9 +3910,8 @@ internal class SmartPlaylistFolderController(
         val headerHeight = if (
             browser.overlay.visibility == View.VISIBLE
         ) {
-            val breadcrumbHeight = if (
-                browser.breadcrumb.visibility == View.VISIBLE
-            ) browser.breadcrumb.height.coerceAtLeast(0) else 0
+            val breadcrumbHeight = (browser.breadcrumb.parent as? FrameLayout)
+                ?.height?.coerceAtLeast(0) ?: 0
             breadcrumbHeight + browser.folderBand.height.coerceAtLeast(0)
         } else {
             0
@@ -3585,23 +3937,6 @@ internal class SmartPlaylistFolderController(
             list.javaClass.getMethod("isNestedScrollingEnabled")
                 .invoke(list) as? Boolean
         }.getOrNull()
-
-    private fun setNativeNestedScrollingEnabled(
-        list: ViewGroup,
-        enabled: Boolean
-    ): Boolean = runCatching {
-        list.javaClass.getMethod(
-            "setNestedScrollingEnabled",
-            java.lang.Boolean.TYPE
-        ).invoke(list, enabled)
-        true
-    }.onFailure {
-        Log.w(
-            TAG,
-            "SMART FOLDERS NESTED | host method unavailable",
-            it
-        )
-    }.getOrDefault(false)
 
     private fun syncNativeVerticalOverscroll(browser: Browser) {
         if (android.os.Build.VERSION.SDK_INT < 31 ||
@@ -3720,7 +4055,7 @@ internal class SmartPlaylistFolderController(
                 "SMART FOLDERS SCROLL | firstConsumedDy=" + dy +
                     " | folderHeight=" + folderHeight +
                     " | distance=" + distance +
-                    " | nestedScroll=false"
+                    " | nestedScroll=" + nativeNestedScrollingEnabled(list)
             )
         }
         browser.nativeScrollDistancePx = distance
@@ -3729,17 +4064,17 @@ internal class SmartPlaylistFolderController(
     }
 
     private fun prepareFolderScrollForNavigation(browser: Browser) {
-        browser.folderScrollSyncReady = false
+        // Native GMMP navigation keeps its previous page painted until the
+        // destination content is ready. Do the same: the scan/parse happens on
+        // our worker, so an immediate alpha=0 here used to blank the current
+        // rows and header for 100–250ms before they could be replaced.
+        //
+        // Preserve the *complete* prior frame while the worker prepares its
+        // snapshot. Only refresh() may mask, after a valid complete snapshot
+        // has arrived on the UI thread and is about to enter the native
+        // AsyncListDiffer. All generation and identity checks stay intact.
         browser.pendingFolderScrollReset = true
-        browser.nativeContentReady = false
-        browser.projectionPrepared = false
         browser.projectionFailOpenAllowed = false
-        browser.list.alpha = 0f
-        browser.folderBand.translationY = 0f
-        resetFolderOverscroll(browser)
-        browser.nativeScrollDistancePx = 0
-        browser.scrollDeltaReported = false
-        browser.overscrollReported = false
     }
 
     private fun settleFolderScrollAfterRefresh(
@@ -3757,30 +4092,29 @@ internal class SmartPlaylistFolderController(
         browser.nativeScrollDistancePx = 0
         browser.scrollDeltaReported = false
         browser.overscrollReported = false
+        // scrollToPosition is a native GMMP RecyclerView request, not a
+        // data mutation. Request it immediately after submitting the new
+        // projection, then wait for one native layout frame instead of the
+        // previous two unconditional posted frames. Holder path verification
+        // still prevents revealing an old or unfinished AsyncListDiffer.
+        runCatching {
+            browser.list.javaClass.getMethod(
+                "scrollToPosition", Integer.TYPE
+            ).invoke(browser.list, 0)
+        }
         browser.list.postOnAnimation {
             if (browsers[browser.list] !== browser ||
                 browser.generation != generation ||
                 !browser.list.isAttachedToWindow
             ) return@postOnAnimation
-            runCatching {
-                browser.list.javaClass.getMethod(
-                    "scrollToPosition", Integer.TYPE
-                ).invoke(browser.list, 0)
-            }
-            browser.list.postOnAnimation {
-                if (browsers[browser.list] !== browser ||
-                    browser.generation != generation ||
-                    !browser.list.isAttachedToWindow
-                ) return@postOnAnimation
-                browser.pendingFolderScrollReset = false
-                browser.folderScrollSyncReady = true
-                browser.folderBand.translationY = 0f
-                resetFolderOverscroll(browser)
-                browser.nativeScrollDistancePx = 0
-                browser.scrollDeltaReported = false
-                browser.overscrollReported = false
-                awaitNativeProjectionAndReveal(browser, generation)
-            }
+            browser.pendingFolderScrollReset = false
+            browser.folderScrollSyncReady = true
+            browser.folderBand.translationY = 0f
+            resetFolderOverscroll(browser)
+            browser.nativeScrollDistancePx = 0
+            browser.scrollDeltaReported = false
+            browser.overscrollReported = false
+            awaitNativeProjectionAndReveal(browser, generation)
         }
     }
 
@@ -3871,15 +4205,27 @@ internal class SmartPlaylistFolderController(
      * Toggle only its visibility/coordinates on tab changes; never rebuild or
      * reload the Smart snapshot from this per-frame check.
      */
+    private fun setQuickNavLoading(browser: Browser, generation: Long) {
+        browser.quickNavLoading.begin(generation)
+        positionOverlay(browser)
+    }
+
+    private fun finishQuickNavLoading(browser: Browser, generation: Long) {
+        if (browsers[browser.list] === browser) {
+            browser.quickNavLoading.finish(generation)
+        }
+    }
+
     private fun syncPagerOverlayVisibility(browser: Browser) {
         if (!PlaylistNavigationSurfaceHost.isPagerHost(browser.host)) return
         val list = browser.list
         if (!list.isAttachedToWindow) return
 
         val rect = Rect()
-        val visible = browser.initialHeaderReady &&
-            browser.nativeContentReady &&
-            isFrontFragmentView(list) &&
+        val visible = SmartQuickNavPresentationPolicy.chromeReady(
+                browser.initialHeaderReady,
+                browser.quickNavLoading.isVisible
+            ) && isFrontFragmentView(list) &&
             list.isShown &&
             list.getGlobalVisibleRect(rect) &&
             rect.width() > dp(list, 30) &&
@@ -3888,14 +4234,7 @@ internal class SmartPlaylistFolderController(
         if (browser.overlay.visibility == next) return
 
         if (visible) {
-            val listLocation = IntArray(2)
-            val hostLocation = IntArray(2)
-            list.getLocationOnScreen(listLocation)
-            browser.host.getLocationOnScreen(hostLocation)
-            browser.overlay.x =
-                (listLocation[0] - hostLocation[0]).toFloat()
-            browser.overlay.y =
-                (listLocation[1] - hostLocation[1]).toFloat()
+            browser.overlayPosition.sync(list, browser.host, browser.overlay)
         }
         browser.overlay.visibility = next
         updateMenus()
@@ -3906,18 +4245,7 @@ internal class SmartPlaylistFolderController(
         if (!list.isAttachedToWindow || list.width <= 0 || list.height <= 0) {
             return
         }
-        val listLocation = IntArray(2)
-        val hostLocation = IntArray(2)
-        list.getLocationOnScreen(listLocation)
-        browser.host.getLocationOnScreen(hostLocation)
-        val targetX = (listLocation[0] - hostLocation[0]).toFloat()
-        val targetY = (listLocation[1] - hostLocation[1]).toFloat()
-        if (kotlin.math.abs(browser.overlay.x - targetX) >= 0.5f) {
-            browser.overlay.x = targetX
-        }
-        if (kotlin.math.abs(browser.overlay.y - targetY) >= 0.5f) {
-            browser.overlay.y = targetY
-        }
+        browser.overlayPosition.sync(list, browser.host, browser.overlay)
         val params = browser.overlay.layoutParams
         if (params.width != list.width ||
             params.height != list.height
@@ -3932,8 +4260,12 @@ internal class SmartPlaylistFolderController(
             list.getGlobalVisibleRect(rect) &&
             rect.width() > dp(list, 30) &&
             rect.height() > dp(list, 30)
-        val nextVisibility = if (!browser.initialHeaderReady ||
-            !browser.nativeContentReady
+        browser.folderViewport.visibility =
+            if (browser.nativeContentReady) View.VISIBLE else View.INVISIBLE
+        val nextVisibility = if (!SmartQuickNavPresentationPolicy.chromeReady(
+                browser.initialHeaderReady,
+                browser.quickNavLoading.isVisible
+            )
         ) {
             View.INVISIBLE
         } else if (visible) {
@@ -3977,14 +4309,29 @@ internal class SmartPlaylistFolderController(
         // Commit the complete visible geometry before restoring the native
         // RecyclerView alpha. This prevents one frame with root/no-header
         // padding followed by a visible vertical shift.
+        cancelProjectionRevealTimeout(browser)
         browser.initialHeaderReady = true
         browser.nativeContentReady = true
         browser.projectionFailOpenAllowed = false
+        finishQuickNavLoading(browser, browser.generation)
         positionOverlay(browser)
         updateNativeInset(browser)
-        browser.list.alpha = browser.originalAlpha
+        // Only the verified list is ours to reveal. Never override the
+        // original Smart fragment's native transition/toolbar alpha.
+        browser.list.alpha = originalNativeAlpha(
+            browser.list, browser.originalAlpha
+        )
         alignVisibleNativeTitles(browser)
         syncVisibleSmartRowInteractions(browser)
+        Log.i(
+            TAG,
+            "SMART FOLDERS REVEAL | projected=" + browser.nativeOrder.size +
+                " | native=" + (nativeAdapterItemCount(browser) ?: -1) +
+                " | visibleHolders=" +
+                visibleNativeModelPaths(browser).size +
+                " | fallback=" + allowProjectionMismatch +
+                " | originalAlpha=" + browser.originalAlpha
+        )
     }
 
     private fun isFrontFragmentView(list: ViewGroup): Boolean {
@@ -4063,6 +4410,27 @@ internal class SmartPlaylistFolderController(
             it.list.isAttachedToWindow &&
                 it.overlay.visibility == View.VISIBLE
         }
+
+    private fun hasNativeRecyclerAdapterSuperclass(adapter: Any): Boolean =
+        generateSequence<Class<*>>(adapter.javaClass) { it.superclass }
+            .any {
+                it.name.startsWith("androidx.recyclerview.widget.RecyclerView\$")
+            }
+
+    private fun hasNativeSmartDifferShape(adapter: Any): Boolean =
+        generateSequence<Class<*>>(adapter.javaClass) { it.superclass }
+            .flatMap { it.declaredFields.asSequence() }
+            .filter {
+                it.type.name.startsWith("androidx.recyclerview.widget.")
+            }
+            .any { field ->
+                field.type.declaredMethods.any { method ->
+                    method.parameterCount == 1 &&
+                        java.util.List::class.java.isAssignableFrom(
+                            method.parameterTypes[0]
+                        ) && method.returnType == java.lang.Void.TYPE
+                }
+            }
 
     private fun nativeAdapter(list: ViewGroup): Any? = runCatching {
         list.javaClass.getMethod("getAdapter").invoke(list)

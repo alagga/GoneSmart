@@ -137,8 +137,9 @@ internal class PlaylistFolderPreviewController(
         val list: ViewGroup,
         val parent: ViewGroup,
         val overlay: FrameLayout,
-        val rows: LinearLayout,
+        val rows: ViewGroup,
         val breadcrumbScroller: RecyclerView,
+        val quickNavLoading: NativeQuickNavLoading,
         val rootPath: String,
         var index: PlaylistFolderIndex.Result,
         var modelsByPath: Map<String, Any>,
@@ -150,6 +151,7 @@ internal class PlaylistFolderPreviewController(
         var currentFolderId: String? = null,
         var actionPending: Boolean = false,
         var nativeNavigationInProgress: Boolean = false,
+        var awaitingReturnFromDetail: Boolean = false,
         var nativeRefreshPending: Boolean = false,
         var renderedBreadcrumbSignature: String? = null,
         var breadcrumbRefreshPending: Boolean = false,
@@ -158,6 +160,9 @@ internal class PlaylistFolderPreviewController(
         var breadcrumbRenderGeneration: Long = 0L,
         var lastRenderedFolderId: String? = null,
         var lastRenderedOrder: List<String>? = null,
+        val overlayPosition: PlaylistNavigationSurfaceHost.OverlayPosition =
+            PlaylistNavigationSurfaceHost.OverlayPosition(),
+        var loadingGeneration: Long = 0L,
         var breadcrumbAdapter: NativeFolderBreadcrumbAdapter? = null,
         val mainSelection: NativeMainPlaylistSelectionMirror =
             NativeMainPlaylistSelectionMirror(),
@@ -312,6 +317,61 @@ internal class PlaylistFolderPreviewController(
         java.util.IdentityHashMap<View, PickerOverlayTarget>()
     private val calibratedHeaderStarts = WeakHashMap<RecyclerView, Pair<String, Int>>()
     private val nativeOriginalAlphas = WeakHashMap<ViewGroup, Float>()
+    // One positive native-alpha cache for both Playlist folder controllers.
+    private fun originalNativeAlpha(list: ViewGroup, observed: Float): Float =
+        NativeFolderFirstFrameGate.original(list, observed)
+    private val pendingNativeFrontObservers = WeakHashMap<
+        ViewGroup, android.view.ViewTreeObserver.OnPreDrawListener
+    >()
+
+    private fun clearPendingNativeFrontObserver(list: ViewGroup) {
+        val observer = pendingNativeFrontObservers.remove(list) ?: return
+        if (list.viewTreeObserver.isAlive) {
+            list.viewTreeObserver.removeOnPreDrawListener(observer)
+        }
+    }
+
+    /** Offscreen native pages remain masked until the real front page draws.
+     * Only THEN does the bounded 2.5s native fail-open window start.
+     * One temporary native predraw listener replaces timer polling.
+     */
+    private fun watchPendingNativeFront(list: ViewGroup) {
+        if (pendingNativeFrontObservers.containsKey(list)) return
+        val weak = WeakReference(list)
+        val observer = android.view.ViewTreeObserver.OnPreDrawListener {
+            val current = weak.get()
+            if (current == null) {
+                true
+            } else if (!nativeOriginalAlphas.containsKey(current) ||
+                browsers.containsKey(current)
+            ) {
+                clearPendingNativeFrontObserver(current)
+                true
+            } else if (current.isAttachedToWindow && current.isShown &&
+                isFrontFragmentView(current)
+            ) {
+                clearPendingNativeFrontObserver(current)
+                current.postDelayed({
+                    if (nativeOriginalAlphas.containsKey(current) &&
+                        !browsers.containsKey(current) &&
+                        current.isAttachedToWindow && current.isShown &&
+                        isFrontFragmentView(current)
+                    ) {
+                        nativeOriginalAlphas.remove(current)?.let {
+                            current.alpha = it
+                        }
+                        Log.w(
+                            TAG,
+                            "FOLDER EARLY HIDE | foreground fallback; native restored"
+                        )
+                    }
+                }, 2_500L)
+                true
+            } else true
+        }
+        pendingNativeFrontObservers[list] = observer
+        list.viewTreeObserver.addOnPreDrawListener(observer)
+    }
     private val failedOverlayHosts = WeakHashMap<ViewGroup, Boolean>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val moveChromeUi = PlaylistFolderMoveChrome(
@@ -334,6 +394,8 @@ internal class PlaylistFolderPreviewController(
     private var sampledQuickNavRatio: Float? = null
     private val observedMenus = linkedSetOf<String>()
     private var playlistTabMenu: WeakReference<android.view.Menu>? = null
+    private val menuCapturePending = WeakHashMap<ViewGroup, Boolean>()
+    private val verifiedMenuCaptures = WeakHashMap<ViewGroup, WeakReference<android.view.Menu>>()
     private val newFolderMenuId = View.generateViewId()
     private val movePlaylistMenuId = View.generateViewId()
     private val nativeContextPlaylist = ThreadLocal<String?>()
@@ -406,7 +468,15 @@ internal class PlaylistFolderPreviewController(
 
         if (!enabled) {
             browsers.keys.toList().forEach(::removeBrowser)
-            knownLists.keys.toList().forEach { list ->
+            // A pending fragment mask may not yet be registered in knownLists.
+            NativeFolderFirstFrameGate.restoreAll(
+                NativeFolderFirstFrameGate.Surface.PLAYLIST_LIST
+            )
+            nativeOriginalAlphas.keys.toList().forEach { list ->
+                NativeFolderFirstFrameGate.release(
+                    list, NativeFolderFirstFrameGate.Surface.PLAYLIST_LIST, restoreNative = false
+                )
+                clearPendingNativeFrontObserver(list)
                 nativeOriginalAlphas.remove(list)?.let { list.alpha = it }
             }
             pendingRetries.clear()
@@ -555,8 +625,20 @@ internal class PlaylistFolderPreviewController(
      * Before Files was first opened, AndroidX RecyclerView's own default
      * factory implements the same native stretch engine on Android 12+.
      */
-    private fun applyNativeQuickNavPhysics(header: RecyclerView) {
-        val source = observedNativeBreadcrumbStyle ?: return
+    fun rememberNativeQuickNavCorrection(
+        header: RecyclerView, expectedFirstX: Int, correction: Int
+    ) {
+        val styleKey = observedNativeBreadcrumbStyle?.signature
+            ?: "cached:" + expectedFirstX
+        calibratedHeaderStarts[header] = styleKey to correction
+    }
+
+    fun applyNativeQuickNavPhysics(header: RecyclerView) {
+        val source = observedNativeBreadcrumbStyle
+        if (source == null) {
+            applyRememberedQuickNavAnimator(header)
+            return
+        }
         source.edgeEffectFactory?.let {
             if (header.edgeEffectFactory !== it) header.edgeEffectFactory = it
         }
@@ -580,11 +662,21 @@ internal class PlaylistFolderPreviewController(
             )
         }
         val observedAnimator = source.nativeItemAnimator
-        if (observedAnimator != null &&
-            header.itemAnimator?.javaClass != observedAnimator.javaClass
-        ) {
-            header.itemAnimator = cloneNativeItemAnimator(observedAnimator)
-                ?: DefaultItemAnimator()
+        val currentAnimator = header.itemAnimator
+        if (observedAnimator != null) {
+            // Preserve the actual RecyclerView animation transaction.
+            val target = if (currentAnimator?.javaClass == observedAnimator.javaClass) {
+                currentAnimator as? SimpleItemAnimator
+            } else {
+                cloneNativeItemAnimator(observedAnimator)?.also { header.itemAnimator = it }
+            }
+            target?.let {
+                it.addDuration = observedAnimator.addDuration
+                it.removeDuration = observedAnimator.removeDuration
+                it.moveDuration = observedAnimator.moveDuration
+                it.changeDuration = observedAnimator.changeDuration
+                it.supportsChangeAnimations = observedAnimator.supportsChangeAnimations
+            }
         }
     }
 
@@ -594,6 +686,63 @@ internal class PlaylistFolderPreviewController(
      * XML must never be mistaken for verified horizontal geometry.
      * The physical pixel value is scoped to the device display density.
      */
+    private val quickNavAnimatorPrefsApplied = WeakHashMap<RecyclerView, Boolean>()
+
+    @Suppress("DEPRECATION")
+    private fun nativeQuickNavAnimatorKey(view: View): String? = runCatching {
+        val version = view.context.packageManager.getPackageInfo(
+            view.context.packageName, 0
+        ).versionCode
+        "verified_animator_" + version + "_"
+    }.getOrNull()
+
+    private fun applyRememberedQuickNavAnimator(header: RecyclerView) {
+        if (quickNavAnimatorPrefsApplied.put(header, true) != null) return
+        val key = nativeQuickNavAnimatorKey(header) ?: return
+        val prefs = header.context.getSharedPreferences(
+            QUICK_NAV_METRICS_PREFS, android.content.Context.MODE_PRIVATE
+        )
+        val animator = header.itemAnimator as? DefaultItemAnimator ?: return
+        if (!prefs.getBoolean(key + "verified_default", false)) return
+        animator.addDuration = prefs.getLong(key + "add", animator.addDuration)
+        animator.removeDuration = prefs.getLong(key + "remove", animator.removeDuration)
+        animator.moveDuration = prefs.getLong(key + "move", animator.moveDuration)
+        animator.changeDuration = prefs.getLong(key + "change", animator.changeDuration)
+        animator.supportsChangeAnimations = prefs.getBoolean(
+            key + "change_enabled", animator.supportsChangeAnimations
+        )
+    }
+
+    private fun rememberQuickNavAnimator(list: View, animator: SimpleItemAnimator?) {
+        if (animator == null || animator.javaClass != DefaultItemAnimator::class.java) return
+        val key = nativeQuickNavAnimatorKey(list) ?: return
+        list.context.getSharedPreferences(
+            QUICK_NAV_METRICS_PREFS, android.content.Context.MODE_PRIVATE
+        ).edit()
+            .putBoolean(key + "verified_default", true)
+            .putLong(key + "add", animator.addDuration)
+            .putLong(key + "remove", animator.removeDuration)
+            .putLong(key + "move", animator.moveDuration)
+            .putLong(key + "change", animator.changeDuration)
+            .putBoolean(key + "change_enabled", animator.supportsChangeAnimations)
+            .apply()
+    }
+
+    fun nativeQuickNavStyleSignature(): String? = observedNativeBreadcrumbStyle?.signature
+
+    fun nativeQuickNavHeight(): Int? = observedNativeBreadcrumbStyle?.rowHeightPx
+
+    fun applyObservedQuickNavLabel(label: TextView): Boolean {
+        val style = observedNativeBreadcrumbStyle ?: return false
+        label.paint.set(style.effectivePaint)
+        label.setTextSize(TypedValue.COMPLEX_UNIT_PX, style.effectivePaint.textSize)
+        label.typeface = style.effectivePaint.typeface
+        label.setTextColor(style.effectivePaint.color)
+        label.letterSpacing = style.letterSpacing
+        label.includeFontPadding = style.includeFontPadding
+        return true
+    }
+
     private fun verifiedNativeFirstTextX(list: View): Int? {
         val key = QUICK_NAV_VERIFIED_FIRST_X_KEY +
             list.resources.displayMetrics.densityDpi
@@ -622,10 +771,23 @@ internal class PlaylistFolderPreviewController(
      * and a Kotlin RecyclerView cast failed across classloaders. That
      * produced fake firstX=0/0 parity and erased the native XML start inset.
      */
+    private val verifiedQuickNavAdapterTypes = WeakHashMap<Class<*>, Boolean>()
+    private val sampledQuickNavProgress = NativeQuickNavLoadingSource()
+
+    fun createNativeQuickNavLoadingIndicator(host: View):
+        android.widget.ProgressBar? = sampledQuickNavProgress.create(host)
+
     private fun captureNativeBreadcrumbStyle(list: ViewGroup): Boolean {
+        if (resourceName(list) != "quickNavRecyclerView") return false
         val runtime = NativeRecyclerBridge.snapshot(list)
         val adapter = runtime.adapter ?: return false
-        if (adapter.javaClass.simpleName != "qg1") return false
+        // 4.2.1 logs show pg1 instead of the old qg1. Validate the
+        // alternating native metadata/separator shape, not an R8 alias.
+        val knownShape = adapter.javaClass.simpleName == "qg1" ||
+            verifiedQuickNavAdapterTypes[adapter.javaClass] == true
+        if (!knownShape &&
+            !NativeRecyclerBridge.hasAlternatingQuickNavItems(adapter)
+        ) return false
         if (list.width <= 0 || list.height <= 0 ||
             list.isLayoutRequested
         ) return false
@@ -660,11 +822,18 @@ internal class PlaylistFolderPreviewController(
             return null
         }
         val original = findNativeTitle(metadataItem, 0) ?: return false
+        if (!knownShape) {
+            val separator = visibleItems.firstOrNull { it.first == 1 }?.second
+                ?: return false
+            if (rootItem == null || findNativeTitle(separator, 0) != null) return false
+            verifiedQuickNavAdapterTypes[adapter.javaClass] = true
+        }
         val paint = effectiveNativeTitlePaint(original)
         val nativeTouch = original.background?.constantState
             ?: (original.parent as? View)?.background?.constantState
-        val firstTextStart = if (rootItem != null &&
-            !list.canScrollHorizontally(-1)
+        val measuredFirstTextStart = if (rootItem != null &&
+            !list.canScrollHorizontally(-1) &&
+            rootItem.translationX == 0f && original.translationX == 0f
         ) {
             // Measured relative to the *native* quickNav viewport, not
             // child.left alone (which ignores parent margins/nested views).
@@ -674,8 +843,12 @@ internal class PlaylistFolderPreviewController(
             original.getLocationOnScreen(titleScreen)
             titleScreen[0] - sourceScreen[0] +
                 original.compoundPaddingStart
-        } else previous?.nativeFirstTextStartPx ?: return false
-        if (rootItem != null && firstTextStart in 0..dp(list, 96)) {
+        } else null
+        val firstTextStart = NativeQuickNavInsetPolicy.verifiedNativeStart(
+            measuredFirstTextStart, previous?.nativeFirstTextStartPx
+                ?: verifiedNativeFirstTextX(list), dp(list, 96)
+        ) ?: return false
+        if (measuredFirstTextStart == firstTextStart) {
             val key = QUICK_NAV_VERIFIED_FIRST_X_KEY +
                 list.resources.displayMetrics.densityDpi
             list.context.getSharedPreferences(
@@ -704,7 +877,9 @@ internal class PlaylistFolderPreviewController(
             original.paddingBottom, firstTextStart,
             separatorWidth, nativeAnimator?.javaClass?.name,
             NativeRecyclerBridge.duration(nativeAnimator, "getAddDuration"),
-            NativeRecyclerBridge.duration(nativeAnimator, "getMoveDuration")
+            NativeRecyclerBridge.duration(nativeAnimator, "getMoveDuration"),
+            NativeRecyclerBridge.duration(nativeAnimator, "getRemoveDuration"),
+            NativeRecyclerBridge.duration(nativeAnimator, "getChangeDuration")
         ).joinToString(":")
         if (previous?.signature == signature) return true
         lastNativePlaylistTitlePx?.takeIf { it > 0f }?.let { titlePx ->
@@ -716,6 +891,8 @@ internal class PlaylistFolderPreviewController(
                 ).edit().putFloat(QUICK_NAV_TITLE_RATIO_KEY, ratio).apply()
             }
         }
+        val verifiedAnimator = cloneNativeItemAnimator(nativeAnimator)
+        rememberQuickNavAnimator(list, verifiedAnimator)
         observedNativeBreadcrumbStyle = NativeBreadcrumbStyle(
             effectivePaint = paint,
             letterSpacing = original.letterSpacing,
@@ -734,12 +911,13 @@ internal class PlaylistFolderPreviewController(
             nativeNestedScrolling = list.isNestedScrollingEnabled,
             nativeHeaderStartPx = nativeHeaderStart,
             nativeHeaderEndPx = nativeHeaderEnd,
-            nativeItemAnimator = cloneNativeItemAnimator(nativeAnimator),
+            nativeItemAnimator = verifiedAnimator,
             signature = signature
         )
         Log.i(
             TAG,
-            "FOLDER NATIVE BREADCRUMB | bound qg1" +
+            "FOLDER NATIVE BREADCRUMB | bound native adapter=" +
+                adapter.javaClass.simpleName +
                 " | sizePx=" + paint.textSize +
                 " | height=" + list.height +
                 " | insetStart=" + nativeHeaderStart +
@@ -748,7 +926,11 @@ internal class PlaylistFolderPreviewController(
                 (separatorWidth?.toString() ?: "pending") +
                 " | classloaderMatch=" + runtime.moduleClassMatch +
                 " | nativeAnimator=" +
-                (nativeAnimator?.javaClass?.name ?: "none")
+                (nativeAnimator?.javaClass?.name ?: "none") +
+                " | addMs=" + verifiedAnimator?.addDuration +
+                " | removeMs=" + verifiedAnimator?.removeDuration +
+                " | moveMs=" + verifiedAnimator?.moveDuration +
+                " | changeMs=" + verifiedAnimator?.changeDuration
         )
         // qg1 is NEVER mutated by this observation.
         mainHandler.post {
@@ -759,11 +941,128 @@ internal class PlaylistFolderPreviewController(
                     isFrontFragmentView(browser.list)
                 ) {
                     applyNativeQuickNavPhysics(browser.breadcrumbScroller)
-                    safeRender(browser)
+                    renderBreadcrumb(browser)
                 }
             }
         }
         return true
+    }
+
+    /**
+     * Verified native op3 Fragment.performCreateView has just returned its
+     * original playlistListRecyclerView, BEFORE FragmentManager attaches it.
+     * No adapter or bound row is available yet. The caller independently
+     * proves the concrete op3 fragment + exact host RecyclerView resource.
+     *
+     * Preserve the same positive-alpha lease and bounded native fallback
+     * used by the later setAdapter/onAttach binding path. This masks the
+     * very first native frame instead of merely re-masking a drawn page.
+     */
+    fun onNativePlaylistFragmentInflated(view: View?) {
+        val list = view as? ViewGroup ?: return
+        if (!settings.enabled ||
+            resourceName(list) != "playlistListRecyclerView" ||
+            browsers.containsKey(list) ||
+            nativeOriginalAlphas.containsKey(list)
+        ) return
+        val original = NativeFolderFirstFrameGate.mask(
+            list,
+            surface = NativeFolderFirstFrameGate.Surface.PLAYLIST_LIST,
+            onTimeout = { current ->
+                val native = current as? ViewGroup
+                if (native != null && browsers[native] == null) {
+                    nativeOriginalAlphas.remove(native)
+                    Log.w(
+                        TAG,
+                        "FOLDER FRAGMENT MASK | native fail-open after timeout"
+                    )
+                }
+            }
+        ) ?: return
+        nativeOriginalAlphas[list] = original
+        Log.i(
+            TAG,
+            "FOLDER FRAGMENT MASK | before native first attach | alpha=" +
+                original
+        )
+    }
+
+    /**
+     * Hide GMMP's ungrouped native Playlist rows before the host view is
+     * attached or its adapter is set. The folder overlay needs several
+     * frames to rebuild after Back. An independent bounded timeout restores
+     * GMMP if the overlay cannot be attached, rather than leaving a blank UI.
+     */
+    fun onNativePlaylistRecyclerPreparing(
+        view: View?,
+        expectedNativeAdapter: Any? = null
+    ) {
+        val list = view as? ViewGroup ?: return
+        val adapter = expectedNativeAdapter ?: nativeAdapter(list)
+        val adapterBound = adapter != null && (
+            GmmpPlaylistAdapterPolicy.hasVerifiedModelSource(
+                adapter.javaClass.name
+            ) || NativePlaylistRuntimeBinding.isReady(adapter)
+        )
+        if (!PlaylistFolderSurfaceLifecyclePolicy.shouldPreHideNativeRows(
+                settings.enabled, resourceName(list), adapterBound
+            ) || browsers.containsKey(list) ||
+            nativeOriginalAlphas.containsKey(list)
+        ) return
+        nativeOriginalAlphas[list] = originalNativeAlpha(list, list.alpha)
+        list.alpha = 0f
+        if (BuildConfig.DEBUG) {
+            Log.i(
+                TAG,
+                "FOLDER EARLY HIDE | verified native playlist RecyclerView " +
+                    "masked | adapter=" + (adapter?.javaClass?.name ?: "none") +
+                    " | attached=" + list.isAttachedToWindow
+            )
+        }
+        val weak = WeakReference(list)
+        mainHandler.postDelayed({
+            val current = weak.get() ?: return@postDelayed
+            if (browsers.containsKey(current)) return@postDelayed
+            if (!isPicker(current) && (
+                    !current.isAttachedToWindow || !current.isShown ||
+                        !isFrontFragmentView(current)
+                )
+            ) {
+                watchPendingNativeFront(current)
+                return@postDelayed
+            }
+            clearPendingNativeFrontObserver(current)
+            val original = nativeOriginalAlphas.remove(current)
+                ?: return@postDelayed
+            current.alpha = original
+            Log.w(TAG, "FOLDER EARLY HIDE | foreground overlay unavailable; native restored")
+        }, 2_500L)
+    }
+
+    /**
+     * If GMMP keeps the same list behind playlist details, reuse our existing
+     * finished folder overlay immediately on Back instead of recreating it.
+     */
+    private fun restoreRetainedMainBrowser(browser: Browser) {
+        if (!browser.awaitingReturnFromDetail ||
+            !PlaylistFolderSurfaceLifecyclePolicy.shouldRestoreRetainedBrowser(
+                listAttached = browser.list.isAttachedToWindow,
+                listShown = browser.list.isShown,
+                frontFragment = isFrontFragmentView(browser.list)
+            )
+        ) return
+        if (browser.overlay.parent !== browser.parent) {
+            removeBrowser(browser.list)
+            scheduleAttach(browser.list, 0)
+            return
+        }
+        browser.awaitingReturnFromDetail = false
+        browser.nativeNavigationInProgress = false
+        browser.overlay.isClickable = true
+        browser.overlay.isFocusable = true
+        positionOverlay(browser)
+        scheduleNativePlaylistRefresh(browser)
+        Log.i(TAG, "FOLDER INLINE RETURN | retained main browser restored")
     }
 
     fun onNativeRecyclerObserved(view: View?) {
@@ -777,16 +1076,31 @@ internal class PlaylistFolderPreviewController(
             return
         }
         val adapter = nativeAdapter(list) ?: return
+        browsers[list]?.let(::restoreRetainedMainBrowser)
+        val adapterVerified =
+            GmmpPlaylistAdapterPolicy.isVerified(adapter.javaClass.name)
+        val viewName = resourceName(list)
+        // A GMMP 4.2.1 trackListRecyclerView can contain thousands of
+        // tracks and may share a visible FAB ancestor with the playlist
+        // picker. FAB proximity alone is NOT evidence of playlist identity.
+        // Exclude track/library lists before session adoption or scanning.
+        if (!NativePlaylistRecyclerSurfacePolicy.isPlaylistCandidate(
+                viewName, adapterVerified
+            )
+        ) return
+        if (settings.enabled && !browsers.containsKey(list) &&
+            !nativeOriginalAlphas.containsKey(list) &&
+            list.isAttachedToWindow && isFrontFragmentView(list)
+        ) {
+            // A previous offscreen page's bounded early-hide may already have
+            // expired. Re-arm on the actual foreground RecyclerView event
+            // before its async folder overlay is rebuilt.
+            onNativePlaylistRecyclerPreparing(list, adapter)
+        }
         val pickerFab = nativePickerFab(list)
         if (pickerFab != null) {
             multiSelect.adoptPickerSurface(list, pickerFab)
         }
-        val adapterVerified =
-            GmmpPlaylistAdapterPolicy.isVerified(adapter.javaClass.name)
-        val nativePlaylistSurface =
-            resourceName(list) == "playlistListRecyclerView" ||
-                adapterVerified || pickerFab != null
-        if (!nativePlaylistSurface) return
         if (BuildConfig.DEBUG &&
             resourceName(list) != "playlistListRecyclerView"
         ) {
@@ -834,18 +1148,28 @@ internal class PlaylistFolderPreviewController(
         if (settings.enabled && !browsers.containsKey(list) &&
             nativeOriginalAlphas[list] == null
         ) {
-            nativeOriginalAlphas[list] = list.alpha
+            nativeOriginalAlphas[list] =
+                originalNativeAlpha(list, list.alpha)
             list.alpha = 0f
             val weak = WeakReference(list)
             list.postDelayed({
                 weak.get()?.let { current ->
                     if (browsers[current] == null && settings.enabled &&
-                        current.isAttachedToWindow
+                        nativeOriginalAlphas.containsKey(current)
                     ) {
-                        nativeOriginalAlphas.remove(current)?.let {
-                            current.alpha = it
+                        if (!isPicker(current) &&
+                            (!current.isAttachedToWindow ||
+                                !current.isShown ||
+                                !isFrontFragmentView(current))
+                        ) {
+                            watchPendingNativeFront(current)
+                        } else {
+                            clearPendingNativeFrontObserver(current)
+                            nativeOriginalAlphas.remove(current)?.let {
+                                current.alpha = it
+                            }
+                            Log.w(TAG, "FOLDER INLINE WAIT | foreground native list restored")
                         }
-                        Log.w(TAG, "FOLDER INLINE WAIT | native list restored after timeout")
                     }
                 }
             }, 2500L)
@@ -903,6 +1227,8 @@ internal class PlaylistFolderPreviewController(
                         // RecyclerView can be reused after navigation.
                         suspendedNativeLists.remove(original)
                         knownLists.remove(original)
+                        verifiedMenuCaptures.remove(original)
+                        menuCapturePending.remove(original)
                     }
                 }
             )
@@ -1232,6 +1558,13 @@ internal class PlaylistFolderPreviewController(
             Log.w(TAG, "PLAYLIST MOVE UI | selection changed before navigation")
             return
         }
+        // Capture the host's selection color BEFORE finishing GMMP's actual
+        // selection ActionMode. Reading our later synthetic AestheticFab or
+        // ActionMode would circularly certify its stale red colorAccent.
+        browser.moveChrome.fabColor =
+            NativeGmmpAccent.lastObserved()
+                ?: multiSelect.verifiedNativeSelectionAccent()
+                ?: multiSelect.standaloneSelectionAccent(browser.list)
         browser.movePreviousFolder = browser.currentFolderId
         browser.moveSources = selected
         browser.currentFolderId = null
@@ -1483,7 +1816,7 @@ internal class PlaylistFolderPreviewController(
             rowTextColor = rowColor,
             preferRememberedAddTitle = false
         ) {
-            currentBrowser(picker = false)?.let(::requestNativeFolderCreation)
+            foregroundPlaylistBrowser()?.let(::requestNativeFolderCreation)
         }
         if (before == null && item != null) {
             Log.i(TAG, "FOLDER CREATE MENU | native icon/title installed")
@@ -2103,6 +2436,7 @@ internal class PlaylistFolderPreviewController(
     }
 
     private fun attachIfReady(list: ViewGroup, attempt: Int) {
+        val attachStartMs = android.os.SystemClock.uptimeMillis()
         if (!settings.enabled || browsers.containsKey(list) ||
             suspendedNativeLists.containsKey(list) ||
             failedOverlayHosts.containsKey(list) ||
@@ -2174,6 +2508,8 @@ internal class PlaylistFolderPreviewController(
         }
 
         val native = NativePlaylistSourceInspector.inspect(adapter, itemCount)
+        val nativeInspectionMs =
+            android.os.SystemClock.uptimeMillis() - attachStartMs
         if (native.paths.size != itemCount ||
             native.nativeObjects.size != itemCount ||
             native.truncated
@@ -2222,6 +2558,8 @@ internal class PlaylistFolderPreviewController(
             displayNamesByPath = titleResult.names + renderedTitles,
             otherLocationsLabel = NativeGmmpUiText.otherLocations(list.context)
         )
+        val indexReadyMs =
+            android.os.SystemClock.uptimeMillis() - attachStartMs
 
         // A GMMP Playlists tab RecyclerView is owned by
         // FragmentContainerView, which explicitly rejects arbitrary
@@ -2237,50 +2575,60 @@ internal class PlaylistFolderPreviewController(
         // resolved host can be ViewPager itself; the shared helper installs
         // the overlay as a decor child so it is not counted as another page.
         val overlay = FrameLayout(list.context).apply {
+            // A native page must never draw our overlay before all synthetic
+            // folder/playlist rows have been constructed. Keep the previous
+            // page's transition frame, then reveal one complete overlay.
+            visibility = View.INVISIBLE
             isClickable = true
             isFocusable = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             background = nativeContentBackground(list, parent, nativeStyle)
             elevation = 0f
         }
-        val scroller = ScrollView(list.context).apply {
-            isFillViewport = true
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        // Main folders use a viewport-bound RecyclerView like GMMP Files.
+        // Keep the accepted picker stack untouched: its dialog click-target
+        // mapping and FAB lifecycle do not need to change for this fix.
+        val rows: ViewGroup
+        val scroller: View
+        if (isPicker(list)) {
+            val column = LinearLayout(list.context).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            rows = column
+            scroller = ScrollView(list.context).apply {
+                isFillViewport = true
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                addView(column, ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ))
+            }
+        } else {
+            val recycler = RecyclerView(list.context).apply {
+                layoutManager = LinearLayoutManager(context)
+                setHasFixedSize(true)
+                overScrollMode = list.overScrollMode
+                itemAnimator = cloneNativeItemAnimator(
+                    NativeRecyclerBridge.snapshot(list).animator
+                )?.apply { supportsChangeAnimations = false }
+            }
+            rows = recycler
+            scroller = recycler
         }
-        val rows = LinearLayout(list.context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        scroller.addView(
-            rows,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        )
         // Match GMMP's Files tab: a fixed horizontal navigation strip
         // above the scrollable contents, not a fake Back playlist row.
         // The strip is GONE in root, preserving its original height.
         // qg1 is NOT one wide holder: its real alternating metadata and
         // separator layouts determine exactly the first left inset, arrow
         // size, padding, typography bounds and native clickable/ripple area.
-        val breadcrumbScroller = RecyclerView(list.context).apply {
-            layoutManager = LinearLayoutManager(
-                context, RecyclerView.HORIZONTAL, false
-            )
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_ALWAYS
-            clipToPadding = false
-            itemAnimator = DefaultItemAnimator().apply {
-                supportsChangeAnimations = false
-            }
-            visibility = View.GONE
-        }
+        val breadcrumbScroller = PlaylistFolderUiKit.newQuickNav(list)
+        val quickNavFrame = PlaylistFolderUiKit.wrapQuickNav(breadcrumbScroller)
         applyNativeQuickNavPhysics(breadcrumbScroller)
         val contentColumn = LinearLayout(list.context).apply {
             orientation = LinearLayout.VERTICAL
         }
         contentColumn.addView(
-            breadcrumbScroller,
+            quickNavFrame,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -2326,12 +2674,19 @@ internal class PlaylistFolderPreviewController(
             val now = android.os.SystemClock.uptimeMillis()
             weakList.get()?.let { current ->
                 browsers[current]?.let { browser ->
+                    restoreRetainedMainBrowser(browser)
                     syncPagerOverlayVisibility(browser)
                     val foreground =
                         browser.overlay.visibility == View.VISIBLE &&
                             current.isShown &&
                             isFrontFragmentView(current)
                     if (foreground) {
+                        // CoordinatorLayout can move the native content
+                        // without changing layout bounds. Follow its actual
+                        // position before this very frame is drawn.
+                        if (!isPicker(current)) {
+                            browser.overlayPosition.sync(current, browser.parent, browser.overlay)
+                        }
                         // 4.2.1 renamed the native playlist ActionMode
                         // callback, so visible native chrome remains the
                         // semantic postcondition while selection is active.
@@ -2400,10 +2755,12 @@ internal class PlaylistFolderPreviewController(
                 weakList.get()?.let { list ->
                     removeBrowser(
                         list,
-                        // Keep the native ungrouped picker list hidden as well
-                        // while GMMP replaces its fragment after creation.
-                        // The next attached browser reuses originalAlpha;
-                        // bounded attach failure restores it explicitly.
+                        // Keep BOTH the main Playlists and picker lists
+                        // masked through native fragment detach. The old
+                        // page can still draw a transition frame after its
+                        // GoneSmart sibling overlay has been removed.
+                        // The positive alpha lease is transferred to the
+                        // next attach, with bounded native fail-open.
                         preserveNativeAlpha =
                             PlaylistFolderSurfaceLifecyclePolicy
                                 .preserveNativeAlphaOnDetach(
@@ -2443,11 +2800,16 @@ internal class PlaylistFolderPreviewController(
             overlay = overlay,
             rows = rows,
             breadcrumbScroller = breadcrumbScroller,
+            quickNavLoading = NativeQuickNavLoading(
+                overlay, breadcrumbScroller
+            ) { createNativeQuickNavLoadingIndicator(list) },
             rootPath = root,
             index = index,
             modelsByPath = native.nativeObjects,
             nativeOrder = native.paths,
-            originalAlpha = nativeOriginalAlphas.getOrPut(list) { list.alpha },
+            originalAlpha = originalNativeAlpha(
+                list, nativeOriginalAlphas.getOrPut(list) { list.alpha }
+            ),
             layoutListener = layoutListener,
             themeListener = themeListener,
             detachListener = detachListener,
@@ -2506,7 +2868,37 @@ internal class PlaylistFolderPreviewController(
             }
         )
         breadcrumbScroller.adapter = browser.breadcrumbAdapter
+        (rows as? RecyclerView)?.adapter = NativeFolderViewportAdapter(
+            onDiscard = { key, item ->
+                if (key.startsWith("playlist:")) {
+                    val path = key.removePrefix("playlist:")
+                    if (browser.mainRenderedPlaylistRows[path] === item) {
+                        browser.mainRenderedPlaylistRows.remove(path)
+                    }
+                    browser.mainSelectionOverlays.remove(item)?.let {
+                        item.overlay.remove(it)
+                    }
+                }
+            },
+            onAttached = { key, item ->
+                if (key.startsWith("playlist:") && browsers[list] === browser) {
+                    val path = key.removePrefix("playlist:")
+                    browser.mainRenderedPlaylistRows[path] = item
+                    applyMainSelectionVisual(browser, path, item)
+                }
+            },
+            onFailure = { error ->
+                Log.e(TAG, "FOLDER INLINE ERROR | visible row bind", error)
+                mainHandler.post {
+                    if (browsers[list] === browser) removeBrowser(list)
+                }
+            }
+        )
         browsers[list] = browser
+        // Cancel only this early lease; verified browser owns the reveal.
+        NativeFolderFirstFrameGate.release(
+            list, NativeFolderFirstFrameGate.Surface.PLAYLIST_LIST, restoreNative = false
+        )
         styles[list] = nativeStyle
         if (!isPicker(list)) {
             schedulePlaylistMenuCapture(list)
@@ -2552,11 +2944,30 @@ internal class PlaylistFolderPreviewController(
             )
             return
         }
-        positionOverlay(browser)
+        // Build every visible row before showing the sibling overlay. The
+        // previous order made a newly attached, empty overlay visible first,
+        // then filled it with rows and breadcrumb in a separate UI phase.
+        val nativeUiBuiltMs =
+            android.os.SystemClock.uptimeMillis() - attachStartMs
         safeRender(browser)
+        if (browsers[list] !== browser) return
+        positionOverlay(browser)
         activeBrowser = WeakReference(list)
         updatePlaylistMenu()
         updatePickerFab(browser)
+        val finalAttachMs =
+            android.os.SystemClock.uptimeMillis() - attachStartMs
+        if (BuildConfig.DEBUG && finalAttachMs >= 80L) {
+            Log.i(
+                TAG,
+                "FOLDER INLINE FIRST FRAME PERF | totalMs=" + finalAttachMs +
+                    " | nativeInspectMs=" + nativeInspectionMs +
+                    " | indexMs=" + (indexReadyMs - nativeInspectionMs) +
+                    " | layoutBuildMs=" + (nativeUiBuiltMs - indexReadyMs) +
+                    " | renderMs=" + (finalAttachMs - nativeUiBuiltMs) +
+                    " | rows=" + itemCount
+            )
+        }
 
         Log.i(
             TAG,
@@ -2630,14 +3041,7 @@ internal class PlaylistFolderPreviewController(
         if (browser.overlay.visibility == next) return
 
         if (visible) {
-            val listLocation = IntArray(2)
-            val hostLocation = IntArray(2)
-            list.getLocationOnScreen(listLocation)
-            browser.parent.getLocationOnScreen(hostLocation)
-            browser.overlay.x =
-                (listLocation[0] - hostLocation[0]).toFloat()
-            browser.overlay.y =
-                (listLocation[1] - hostLocation[1]).toFloat()
+            browser.overlayPosition.sync(list, browser.parent, browser.overlay)
         }
         browser.overlay.visibility = next
         if (visible) updatePlaylistMenu()
@@ -2669,18 +3073,7 @@ internal class PlaylistFolderPreviewController(
                 height = availableHeight
             }
         }
-        val listLocation = IntArray(2)
-        val hostLocation = IntArray(2)
-        list.getLocationOnScreen(listLocation)
-        browser.parent.getLocationOnScreen(hostLocation)
-        val targetX = (listLocation[0] - hostLocation[0]).toFloat()
-        val targetY = (listLocation[1] - hostLocation[1]).toFloat()
-        if (kotlin.math.abs(overlay.x - targetX) >= 0.5f) {
-            overlay.x = targetX
-        }
-        if (kotlin.math.abs(overlay.y - targetY) >= 0.5f) {
-            overlay.y = targetY
-        }
+        browser.overlayPosition.sync(list, browser.parent, overlay)
         // Offscreen ViewPager pages may remain attached: they must not
         // intercept input on Now Playing or other library tabs.
         val visibleBounds = Rect()
@@ -2769,6 +3162,7 @@ internal class PlaylistFolderPreviewController(
         preserveNativeAlpha: Boolean = false
     ) {
         val browser = browsers.remove(list) ?: return
+        browser.quickNavLoading.clear()
         clearPickerOverlayTargets(list)
         browser.moveSources = null
         endMoveChrome(browser)
@@ -2783,7 +3177,32 @@ internal class PlaylistFolderPreviewController(
         browser.overlay.visibility = View.GONE
         browser.overlay.isClickable = false
         browser.overlay.isFocusable = false
-        list.alpha = if (preserveNativeAlpha) 0f else browser.originalAlpha
+        if (preserveNativeAlpha) {
+            // The overlay is about to go away while the native page may
+            // still participate in a tab/fragment exit animation. Keep the
+            // independently observed positive original, not the 0f mask.
+            nativeOriginalAlphas[list] =
+                originalNativeAlpha(list, browser.originalAlpha)
+            list.alpha = 0f
+            Log.i(
+                TAG,
+                "FOLDER DETACH MASK | retained until verified reattach" +
+                    " | surface=" + surface(list)
+            )
+        } else {
+            list.alpha = originalNativeAlpha(
+                list, browser.originalAlpha
+            )
+        }
+        NativeFolderFirstFrameGate.release(
+            list, NativeFolderFirstFrameGate.Surface.PLAYLIST_LIST, restoreNative = false
+        )
+        clearPendingNativeFrontObserver(list)
+        if (!preserveNativeAlpha) {
+            // An explicitly removed/disabled browser restores native
+            // visibility and clears the stale first-frame mask lease.
+            nativeOriginalAlphas.remove(list)
+        }
         list.removeOnAttachStateChangeListener(browser.detachListener)
         list.removeOnLayoutChangeListener(browser.layoutListener)
         if (list.viewTreeObserver.isAlive) {
@@ -2823,6 +3242,24 @@ internal class PlaylistFolderPreviewController(
      * These events are delivered even when an idle Playlists tab does not
      * redraw. Never notify or mutate the native adapter ourselves.
      */
+    private val nativeQuickNavEventCounts = WeakHashMap<Any, Int>()
+
+    fun onNativeQuickNavAdapterEvent(adapter: Any, reason: String, start: Int?, count: Int?) {
+        if (!BuildConfig.DEBUG || !settings.enabled) return
+        if (nativeQuickNavEventCounts[adapter]?.let { it >= 24 } == true) return
+        val list = observedNativeNavLists.keys.firstOrNull {
+            it.isAttachedToWindow && nativeAdapter(it) === adapter
+        } ?: return
+        if (adapter.javaClass.simpleName != "qg1" &&
+            verifiedQuickNavAdapterTypes[adapter.javaClass] != true
+        ) return
+        val events = nativeQuickNavEventCounts[adapter] ?: 0
+        nativeQuickNavEventCounts[adapter] = events + 1
+        Log.i(TAG, "FOLDER NATIVE QUICKNAV EVENT | kind=" + reason +
+            " | start=" + start + " | count=" + count +
+            " | adapter=" + adapter.javaClass.simpleName)
+    }
+
     fun onNativePlaylistAdapterEvent(adapter: Any, reason: String) {
         if (!settings.enabled) return
         mainHandler.post {
@@ -2959,7 +3396,6 @@ internal class PlaylistFolderPreviewController(
         val list = browser.list
         val strip = browser.breadcrumbScroller
         val adapter = browser.breadcrumbAdapter ?: return
-        val oldAtEnd = !strip.canScrollHorizontally(1)
         val folderChanged =
             browser.lastBreadcrumbFolderId != browser.currentFolderId
         browser.lastBreadcrumbFolderId = browser.currentFolderId
@@ -2972,10 +3408,10 @@ internal class PlaylistFolderPreviewController(
             nav?.signature ?: "native-playlist-fallback"
         applyNativeQuickNavPhysics(strip)
         if (sourceSegments.isEmpty()) {
-            adapter.submit(
-                emptyList(), browser.renderedBreadcrumbSignature ?: ""
+            ++browser.breadcrumbRenderGeneration
+            PlaylistFolderUiKit.returnBreadcrumbToRoot(
+                strip, adapter, browser.renderedBreadcrumbSignature ?: ""
             )
-            strip.visibility = View.GONE
             browser.breadcrumbContentSignature = null
             return
         }
@@ -3006,44 +3442,25 @@ internal class PlaylistFolderPreviewController(
             }
         ).joinToString("::")
         if (browser.breadcrumbContentSignature == appearance) return
-        val styleOnly = browser.breadcrumbContentSignature != null &&
-            !folderChanged
         val generation = ++browser.breadcrumbRenderGeneration
         browser.breadcrumbContentSignature = appearance
-        val pathChanged = adapter.submit(sharedSegments, appearance)
-        scheduleQuickNavParityCheck(browser, generation)
-
-        if (!folderChanged && !pathChanged && !(styleOnly && oldAtEnd)) {
-            return
+        val previousStyle = adapter.appliedStyleSignature
+        // A path change is not a style change.
+        val styleSignature = listOf(browser.renderedBreadcrumbSignature,
+            native?.signature ?: "-", storageLabel).joinToString("::")
+        val plan = adapter.plan(sharedSegments)
+        val isCurrent = {
+            browsers[list] === browser &&
+                browser.breadcrumbRenderGeneration == generation
         }
-        val last = adapter.itemCount - 1
-        if (last < 0) return
-        var attempts = 0
-        val reveal = object : Runnable {
-            override fun run() {
-                if (browsers[list] !== browser ||
-                    strip.visibility != View.VISIBLE ||
-                    browser.breadcrumbRenderGeneration != generation ||
-                    !strip.isAttachedToWindow
-                ) return
-                val child = strip.layoutManager?.findViewByPosition(last)
-                if (child == null || strip.isLayoutRequested) {
-                    if (attempts++ < 12) {
-                        strip.scrollToPosition(last)
-                        strip.postOnAnimation(this)
-                    }
-                    return
-                }
-                val visibleEnd = strip.width - strip.paddingEnd
-                val delta = child.right - visibleEnd
-                if (delta > 0) {
-                    strip.smoothScrollBy(delta, 0)
-                } else if (folderChanged && strip.canScrollHorizontally(1)) {
-                    strip.smoothScrollToPosition(last)
-                }
-            }
+        if (plan.retainedItems == 0 || previousStyle != styleSignature) {
+            scheduleQuickNavParityCheck(browser, generation)
         }
-        strip.postOnAnimation(reveal)
+        PlaylistFolderUiKit.submitBreadcrumb(
+            strip, adapter, sharedSegments, styleSignature,
+            animateRootOpening = folderChanged && browser.lastRenderedOrder != null,
+            isCurrent = isCurrent
+        ) { }
     }
 
     /**
@@ -3055,8 +3472,7 @@ internal class PlaylistFolderPreviewController(
      */
     private fun scheduleQuickNavParityCheck(
         browser: Browser,
-        generation: Long,
-        attempt: Int = 0
+        generation: Long
     ) {
         val source = observedNativeBreadcrumbStyle
         val expectedFirstX = source?.nativeFirstTextStartPx
@@ -3065,24 +3481,16 @@ internal class PlaylistFolderPreviewController(
             ?: return
         val styleKey = source?.signature ?: "cached:" + expectedFirstX
         val strip = browser.breadcrumbScroller
-        strip.postOnAnimation {
-            if (browsers[browser.list] !== browser ||
-                browser.breadcrumbRenderGeneration != generation ||
-                !strip.isAttachedToWindow
-            ) return@postOnAnimation
-            val result = PlaylistFolderUiKit.alignBreadcrumbStart(
-                strip,
-                expectedTextStart = expectedFirstX,
-                maxCorrectionPx = dp(strip, 24)
-            )
-            if (result == null) {
-                if (attempt < 12) {
-                    scheduleQuickNavParityCheck(
-                        browser, generation, attempt + 1
-                    )
-                }
-                return@postOnAnimation
+        PlaylistFolderUiKit.alignBreadcrumbBeforeDraw(
+            header = strip,
+            expectedTextStart = expectedFirstX,
+            maxCorrectionPx = dp(strip, 24),
+            isCurrent = {
+                browsers[browser.list] === browser &&
+                    browser.breadcrumbRenderGeneration == generation &&
+                    isFrontFragmentView(browser.list)
             }
+        ) { result ->
             result.appliedPaddingStart?.let { correction ->
                 calibratedHeaderStarts[strip] = styleKey to correction
                 if (BuildConfig.DEBUG) {
@@ -3094,19 +3502,15 @@ internal class PlaylistFolderPreviewController(
                             " | measuredX=" + result.measuredTextStart +
                             " | paddingStart=" + correction +
                             " | source=" +
-                            if (source != null) "live-qg1"
+                            if (source != null) "live-quicknav"
                             else "verified/fallback"
                     )
                 }
-                if (attempt < 12) {
-                    scheduleQuickNavParityCheck(
-                        browser, generation, attempt + 1
-                    )
-                }
-                return@postOnAnimation
+                return@alignBreadcrumbBeforeDraw
             }
-            if (!BuildConfig.DEBUG || source == null) return@postOnAnimation
-            val first = strip.layoutManager?.findViewByPosition(0) ?: return@postOnAnimation
+            if (!BuildConfig.DEBUG || source == null) return@alignBreadcrumbBeforeDraw
+            val first = strip.layoutManager?.findViewByPosition(0)
+                ?: return@alignBreadcrumbBeforeDraw
             val separator = strip.layoutManager?.findViewByPosition(1)
             val actual = NativeQuickNavParity.Metrics(
                 firstTextStartPx = result.measuredTextStart,
@@ -3159,6 +3563,11 @@ internal class PlaylistFolderPreviewController(
     private fun render(browser: Browser) {
         val list = browser.list
         if (!list.isAttachedToWindow) return
+        val navigation = browser.lastRenderedOrder == null ||
+            browser.lastRenderedFolderId != browser.currentFolderId
+        if (navigation && !isPicker(list)) {
+            browser.quickNavLoading.begin(++browser.loadingGeneration)
+        }
         val folder = findFolder(browser.index, browser.currentFolderId)
         val allFolders = folder?.children ?: browser.index.topLevelFolders
         val folders = if (browser.moveSources == null) allFolders else {
@@ -3199,13 +3608,26 @@ internal class PlaylistFolderPreviewController(
             row.overlay.remove(overlay)
         }
         browser.mainSelectionOverlays.clear()
-        browser.rows.removeAllViews()
+        val recycler = browser.rows as? RecyclerView
+        val viewportAdapter = recycler?.adapter as? NativeFolderViewportAdapter
+        if (recycler == null) browser.rows.removeAllViews()
         browser.mainRenderedPlaylistRows.clear()
         renderBreadcrumb(browser)
         updatePickerFab(browser)
         val renderedRows = arrayListOf<View>()
+        val entries = arrayListOf<NativeFolderViewportAdapter.Entry>()
+        fun append(key: String, create: () -> View) {
+            if (viewportAdapter != null) {
+                entries.add(NativeFolderViewportAdapter.Entry(key, create))
+            } else {
+                val item = create()
+                browser.rows.addView(item)
+                renderedRows.add(item)
+            }
+        }
 
         for (child in folders) {
+            append("folder:" + child.id) {
             lateinit var item: View
             item = row(
                 list,
@@ -3246,11 +3668,12 @@ internal class PlaylistFolderPreviewController(
                         )
                     }
                 }
-            browser.rows.addView(item)
-            renderedRows.add(item)
+            item
+            }
         }
 
         for (playlist in playlists) {
+            append("playlist:" + playlist.path) {
             val model = browser.modelsByPath[playlist.path]
             val selected = if (browser.moveSources != null) {
                 false
@@ -3336,16 +3759,36 @@ internal class PlaylistFolderPreviewController(
             } else if (!isPicker(list)) {
                 browser.mainRenderedPlaylistRows[playlist.path] = item
                 applyMainSelectionVisual(browser, playlist.path, item)
+                item.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    if (browsers[list] === browser &&
+                        browser.mainRenderedPlaylistRows[playlist.path] === item
+                    ) applyMainSelectionVisual(browser, playlist.path, item)
+                }
             }
-            browser.rows.addView(item)
-            renderedRows.add(item)
+            item
+            }
         }
 
         // Empty folders deliberately have zero rows, just like GMMP Files.
+        val folderChanged = browser.lastRenderedFolderId != browser.currentFolderId
         browser.lastRenderedFolderId = browser.currentFolderId
         browser.lastRenderedOrder = nextOrder
-        if (insertions != null) {
+        if (recycler != null && viewportAdapter != null) {
+            if (folderChanged) {
+                recycler.stopScroll()
+                recycler.itemAnimator?.endAnimations()
+            }
+            viewportAdapter.submit(entries, animateInsertions = insertions != null)
+            if (folderChanged) recycler.scrollToPosition(0)
+        } else if (insertions != null) {
             animateNativePlaylistInsertion(browser, insertions, renderedRows)
+        }
+        // A normal Playlist's work completes with the new viewport layout,
+        // not with a synthetic delay or the synchronous model submission.
+        if (navigation && !isPicker(list)) {
+            browser.quickNavLoading.finishAfterLayout(
+                browser.loadingGeneration, browser.rows
+            ) { browsers[list] === browser }
         }
     }
 
@@ -3602,18 +4045,22 @@ internal class PlaylistFolderPreviewController(
         row.invalidate()
     }
 
+    private fun isRenderedMainRow(browser: Browser, row: View): Boolean =
+        row.parent === browser.rows ||
+            (row.parent as? View)?.parent === browser.rows
+
     private fun syncMainSelectionPath(
         browser: Browser,
         path: String
     ) {
         browser.mainRenderedPlaylistRows[path]
-            ?.takeIf { it.parent === browser.rows }
+            ?.takeIf { isRenderedMainRow(browser, it) }
             ?.let { applyMainSelectionVisual(browser, path, it) }
     }
 
     private fun syncMainSelectionVisuals(browser: Browser) {
         browser.mainRenderedPlaylistRows.forEach { (path, row) ->
-            if (row.parent === browser.rows) {
+            if (isRenderedMainRow(browser, row)) {
                 applyMainSelectionVisual(browser, path, row)
             }
         }
@@ -3632,7 +4079,7 @@ internal class PlaylistFolderPreviewController(
 
         fun restoreRows() {
             browser.mainRenderedPlaylistRows.forEach { (_, row) ->
-                if (row.parent !== browser.rows) return@forEach
+                if (!isRenderedMainRow(browser, row)) return@forEach
                 clearPressedState(row)
                 row.isSelected = false
                 row.isActivated = false
@@ -3789,7 +4236,6 @@ internal class PlaylistFolderPreviewController(
             expectedPosition = expectedPosition,
             longClick = longClick,
             contextMenu = contextMenu,
-            attempt = 0,
             onComplete = complete
         )
         return true
@@ -3801,72 +4247,103 @@ internal class PlaylistFolderPreviewController(
         expectedPosition: Int,
         longClick: Boolean,
         contextMenu: Boolean,
-        attempt: Int,
         onComplete: ((Boolean) -> Unit)?
     ) {
         val list = browser.list
-        list.postOnAnimation {
-            if (browsers[list] !== browser || !list.isAttachedToWindow) {
-                browser.actionPending = false
-                onComplete?.invoke(false)
-                return@postOnAnimation
+        // The native FastScrollPagedRecyclerView can bind an off-screen row
+        // after more than twelve animation frames. Listen to real native
+        // pre-draw/layout progress, and click only an actually bound holder
+        // whose model path still matches. No blind retry click or fake model.
+        var completed = false
+        var checkPosted = false
+        lateinit var listener: android.view.ViewTreeObserver.OnPreDrawListener
+        lateinit var timeout: Runnable
+        fun finish(success: Boolean, timedOut: Boolean = false) {
+            if (completed) return
+            completed = true
+            if (list.viewTreeObserver.isAlive) {
+                list.viewTreeObserver.removeOnPreDrawListener(listener)
             }
-
-            // Ask RecyclerView for the exact adapter position first. This
-            // also forces us to wait until that position is actually bound,
-            // rather than assuming two animation frames are enough.
-            val holderReady = runCatching {
-                val holder = list.javaClass.methods.firstOrNull {
-                    it.name == "findViewHolderForAdapterPosition" &&
-                        it.parameterCount == 1 &&
-                        it.parameterTypes[0] == Int::class.javaPrimitiveType
-                }?.invoke(list, expectedPosition)
-                holder != null && boundPlaylistModel(holder)?.let(::modelPath) ==
-                    targetPath
-            }.getOrDefault(false)
-
-            if (holderReady && performMatchingNativeAction(
+            list.removeCallbacks(timeout)
+            browser.actionPending = false
+            if (timedOut) {
+                Log.w(
+                    TAG,
+                    "FOLDER INLINE ACTION | native row not bound" +
+                        " | expectedPosition=" + expectedPosition +
+                        " | visibleRows=" + list.childCount +
+                        " | path=" + targetPath +
+                        nativeActionFailureEvidence(list, targetPath)
+                )
+                warn(list, "Playlist row not ready; please try again")
+            }
+            onComplete?.invoke(success)
+        }
+        fun tryDispatch() {
+            if (completed) return
+            if (browsers[list] !== browser || !list.isAttachedToWindow) {
+                finish(false)
+            } else if (performMatchingNativeAction(
                     list, targetPath, longClick, contextMenu
                 )
             ) {
-                browser.actionPending = false
-                onComplete?.invoke(true)
-                return@postOnAnimation
+                finish(true)
             }
-
-            if (attempt >= 11) {
-                browser.actionPending = false
-                Log.w(
-                    TAG,
-                    "FOLDER INLINE ACTION | target not bound after retries" +
-                        " | expectedPosition=" + expectedPosition +
-                        " | path=" + targetPath
-                )
-                warn(list, "Playlist row not ready; please try again")
-                onComplete?.invoke(false)
-                return@postOnAnimation
-            }
-
-            if (attempt == 3 || attempt == 7) {
-                runCatching {
-                    list.javaClass.getMethod(
-                        "scrollToPosition",
-                        Int::class.javaPrimitiveType
-                    ).invoke(list, expectedPosition)
-                    list.requestLayout()
+        }
+        listener = android.view.ViewTreeObserver.OnPreDrawListener {
+            if (!completed && !checkPosted) {
+                checkPosted = true
+                list.post {
+                    checkPosted = false
+                    tryDispatch()
                 }
             }
-            awaitMatchingNativeAction(
-                browser,
-                targetPath,
-                expectedPosition,
-                longClick,
-                contextMenu,
-                attempt + 1,
-                onComplete
-            )
+            true
         }
+        timeout = Runnable { finish(false, timedOut = true) }
+        if (!list.viewTreeObserver.isAlive) {
+            browser.actionPending = false
+            onComplete?.invoke(false)
+            return
+        }
+        list.viewTreeObserver.addOnPreDrawListener(listener)
+        list.postDelayed(timeout, 3_000L)
+        list.post { tryDispatch() }
     }
+
+    /** Failure-only evidence; never scan or reflect holders on the hot path. */
+    private fun nativeActionFailureEvidence(
+        list: ViewGroup,
+        targetPath: String
+    ): String = runCatching {
+        val adapter = nativeAdapter(list)
+        val count = adapter?.javaClass?.getMethod("getItemCount")
+            ?.invoke(adapter) as? Int ?: 0
+        val actualIndex = if (adapter != null &&
+            NativePlaylistRuntimeBinding.isReady(adapter)
+        ) {
+            NativePlaylistRuntimeBinding.readAll(adapter, count)
+                ?.indexOfFirst { it.path == targetPath }
+        } else null
+        val holderGetter = list.javaClass.getMethod(
+            "getChildViewHolder", View::class.java
+        )
+        val positions = (0 until list.childCount).mapNotNull { index ->
+            val holder = runCatching {
+                holderGetter.invoke(list, list.getChildAt(index))
+            }.getOrNull() ?: return@mapNotNull null
+            runCatching {
+                holder.javaClass.getMethod("getBindingAdapterPosition")
+                    .invoke(holder) as? Int
+            }.getOrNull()?.takeIf { it >= 0 }
+        }
+        val window = if (positions.isEmpty()) "none" else {
+            "${positions.minOrNull()}..${positions.maxOrNull()}"
+        }
+        " | nativeItemCount=$count | verifiedIndex=$actualIndex" +
+            " | boundPositions=$window" +
+            " | shown=${list.isShown} | alpha=${list.alpha}"
+    }.getOrDefault(" | nativeEvidence=unavailable")
 
     private fun clearPickerOverlayTargets(list: ViewGroup) {
         val iterator = pickerOverlayTargets.entries.iterator()
@@ -3955,7 +4432,7 @@ internal class PlaylistFolderPreviewController(
             val holder = runCatching {
                 getHolder.invoke(list, nativeRow)
             }.getOrNull() ?: continue
-            val actual = boundPlaylistModel(holder) ?: continue
+            val actual = nativeBoundPlaylistModel(list, nativeRow, holder) ?: continue
             if (modelPath(actual) != targetPath) continue
             return runCatching {
                 // Keep the folder browser visible until GMMP's NEW
@@ -4063,11 +4540,14 @@ internal class PlaylistFolderPreviewController(
             isFrontFragmentView(list)
 
         if (!stillFront) {
-            // We have now observed the native detail page taking over, so
-            // retiring the old browser cannot reveal the native root list.
-            suspendedNativeLists[list] = NavigationHold(leftForeground = true)
+            // Keep the fully rendered main folder overlay on the back stack.
+            // GMMP's native Playlist list remains hidden behind its detail
+            // fragment and the overlay is revealed on the first Back frame.
+            browser.awaitingReturnFromDetail = true
             browser.overlay.visibility = View.GONE
-            removeBrowser(list, preserveNativeAlpha = true)
+            browser.overlay.isClickable = false
+            browser.overlay.isFocusable = false
+            Log.i(TAG, "FOLDER INLINE SUSPEND | retained browser for Back")
             return
         }
 
@@ -4075,6 +4555,7 @@ internal class PlaylistFolderPreviewController(
             // Native click reported handled but no navigation appeared.
             // Restore the browser rather than leaving an inert overlay.
             browser.nativeNavigationInProgress = false
+            browser.awaitingReturnFromDetail = false
             browser.overlay.isClickable = true
             browser.overlay.isFocusable = true
             positionOverlay(browser)
@@ -4292,7 +4773,7 @@ internal class PlaylistFolderPreviewController(
             val holder = runCatching {
                 holderMethod.invoke(list, nativeRow)
             }.getOrNull() ?: continue
-            val model = boundPlaylistModel(holder) ?: continue
+            val model = nativeBoundPlaylistModel(list, nativeRow, holder) ?: continue
             val path = modelPath(model) ?: continue
             visiblePlaylistTitle(nativeRow)?.let {
                 found[path] = it
@@ -4331,6 +4812,31 @@ internal class PlaylistFolderPreviewController(
     private fun nativeAdapter(list: ViewGroup): Any? = runCatching {
         list.javaClass.getMethod("getAdapter").invoke(list)
     }.getOrNull()
+
+    /** Correlate each live GMMP row with its current adapter position. */
+    private fun nativeBoundPlaylistModel(
+        list: ViewGroup,
+        row: View,
+        holder: Any
+    ): Any? {
+        val adapter = nativeAdapter(list)
+        if (adapter != null &&
+            NativePlaylistRuntimeBinding.isReady(adapter)
+        ) {
+            val position = runCatching {
+                list.javaClass.getMethod(
+                    "getChildAdapterPosition", View::class.java
+                ).invoke(list, row) as? Int
+            }.getOrNull() ?: return null
+            // Never use a previously cached holder model when its actual
+            // RecyclerView position no longer matches GMMP's getItem().
+            return NativePlaylistRuntimeBinding.boundModelAt(
+                adapter, holder, position
+            )
+        }
+        // The accepted 4.2.0 adapter/holder field path is unchanged.
+        return boundPlaylistModel(holder)
+    }
 
     private fun boundPlaylistModel(holder: Any): Any? =
         NativePlaylistRuntimeBinding.boundModel(holder)
@@ -4396,7 +4902,7 @@ internal class PlaylistFolderPreviewController(
             val holder = runCatching {
                 holderGetter.invoke(list, nativeRow)
             }.getOrNull() ?: continue
-            val boundModel = boundPlaylistModel(holder) ?: continue
+            val boundModel = nativeBoundPlaylistModel(list, nativeRow, holder) ?: continue
             val name = modelTitle(boundModel)
             val title = findNativeTitleTextView(nativeRow, name) ?: continue
             val matchedNativeTitle = !name.isNullOrBlank() &&
@@ -4659,15 +5165,19 @@ internal class PlaylistFolderPreviewController(
         list: ViewGroup,
         attempt: Int = 0
     ) {
-        if (isPicker(list) || !list.isAttachedToWindow) return
+        if (!settings.enabled || isPicker(list) || !list.isAttachedToWindow) return
+        // The real overflow hook reconciles native rebuilds. Do not repeat
+        // a full toolbar hierarchy scan for an already verified attachment.
+        val captured = verifiedMenuCaptures[list]?.get()
+        if (captured != null && captured === playlistTabMenu?.get() &&
+            captured.findItem(newFolderMenuId) != null
+        ) return
+        if (menuCapturePending.put(list, true) == true) return
         list.postDelayed({
-            if (!list.isAttachedToWindow || isPicker(list)) return@postDelayed
-            val existing = playlistTabMenu?.get()
-            if (existing != null) {
-                installNativeNewFolderMenu(existing, list.context)
-                updatePlaylistMenu()
-                return@postDelayed
-            }
+            menuCapturePending.remove(list)
+            if (!settings.enabled || !list.isAttachedToWindow || isPicker(list) ||
+                !isFrontFragmentView(list)
+            ) return@postDelayed
 
             var visited = 0
             data class MenuCandidate(
@@ -4682,7 +5192,7 @@ internal class PlaylistFolderPreviewController(
                 val isToolbarHost =
                     className.contains("Toolbar", ignoreCase = true) ||
                         className.contains("ActionMenu", ignoreCase = true)
-                if (isToolbarHost) {
+                if (isToolbarHost && view.isShown && view.isAttachedToWindow) {
                     val menu = runCatching {
                         view.javaClass.methods.firstOrNull {
                             it.name == "getMenu" &&
@@ -4698,14 +5208,12 @@ internal class PlaylistFolderPreviewController(
                                 menu.getItem(index).itemId
                             ) == "menuAdd"
                         }
-                        val score =
-                            (if (hasNativeAdd) 100 else 0) +
-                                (if (className.contains(
-                                        "ActionMenu",
-                                        ignoreCase = true
-                                    )
-                                ) 30 else 20)
-                        candidates += MenuCandidate(menu, score, className)
+                        if (hasNativeAdd) {
+                            val score = if (className.contains(
+                                    "ActionMenu", ignoreCase = true
+                                )) 30 else 20
+                            candidates += MenuCandidate(menu, score, className)
+                        }
                     }
                 }
                 if (view is ViewGroup) {
@@ -4715,9 +5223,15 @@ internal class PlaylistFolderPreviewController(
                 }
             }
             walk(list.rootView, 0)
-            val best = candidates.maxByOrNull { it.score }
+            val distinct = candidates.sortedByDescending { it.score }
+                .fold(arrayListOf<MenuCandidate>()) { result, candidate ->
+                    if (result.none { it.menu === candidate.menu }) result.add(candidate)
+                    result
+                }
+            val best = distinct.singleOrNull()
             val menu = best?.menu
             if (menu != null) {
+                val replaced = playlistTabMenu?.get() !== menu
                 playlistTabMenu = WeakReference(menu)
                 // 4.2.1 often exposes the real top-level menu only through
                 // the live ActionMenuView path, bypassing onMenuInflated().
@@ -4728,8 +5242,11 @@ internal class PlaylistFolderPreviewController(
                     menu
                 )
                 installNativeNewFolderMenu(menu, list.context)
+                if (menu.findItem(newFolderMenuId) != null) {
+                    verifiedMenuCaptures[list] = WeakReference(menu)
+                }
                 updatePlaylistMenu()
-                Log.i(
+                if (replaced) Log.i(
                     TAG,
                     "FOLDER CREATE MENU | captured live native menu host=" +
                         (best?.host ?: "unknown")
@@ -4745,9 +5262,55 @@ internal class PlaylistFolderPreviewController(
         }, if (attempt == 0) 0L else 120L)
     }
 
+    /**
+     * Actual AppCompat overflow-open boundary, verified in GMMP 4.2.1.
+     * Reconcile the menu the presenter is about to display, not a retained
+     * menu from the previous tab or a guessed submenu. No view-tree scan
+     * or polling on this user-action path.
+     */
+    fun onNativePlaylistOverflowOpening(menu: android.view.Menu, menuView: View) {
+        if (!settings.enabled || !menuView.isShown || !menuView.isAttachedToWindow) return
+        val browser = foregroundPlaylistBrowser()
+        val pending = if (browser == null) pendingForegroundPlaylistList() else null
+        val list = browser?.list ?: pending ?: return
+        if (menuView.rootView !== list.rootView) return
+        val hasNativeAdd = (0 until menu.size()).any {
+            resourceEntryName(list.resources, menu.getItem(it).itemId) == "menuAdd"
+        }
+        if (!hasNativeAdd) return
+        val replaced = playlistTabMenu?.get() !== menu
+        val missing = menu.findItem(newFolderMenuId) == null
+        playlistTabMenu = WeakReference(menu)
+        if (replaced || missing) {
+            NativeGmmpFolderCreator.observeMainPlaylistMenu(list.context, menu)
+            installNativeNewFolderMenu(menu, list.context)
+            if (BuildConfig.DEBUG) Log.i(TAG,
+                "FOLDER CREATE MENU | live overflow reconciled | replaced=" +
+                    replaced + " | missing=" + missing)
+        }
+        if (menu.findItem(newFolderMenuId) != null) {
+            verifiedMenuCaptures[list] = WeakReference(menu)
+        }
+        updatePlaylistMenu()
+    }
+
+    private fun foregroundPlaylistBrowser(): Browser? = browsers.values.firstOrNull {
+        !isPicker(it.list) && it.list.isAttachedToWindow &&
+            it.overlay.visibility == View.VISIBLE && it.list.isShown &&
+            isFrontFragmentView(it.list)
+    }
+
+    private fun pendingForegroundPlaylistList(): ViewGroup? =
+        knownLists.keys.firstOrNull {
+            it.isAttachedToWindow && it.isShown &&
+                resourceName(it) == "playlistListRecyclerView" &&
+                !isPicker(it) && isFrontFragmentView(it) &&
+                !browsers.containsKey(it)
+        }
+
     private fun updatePlaylistMenu() {
         val menu = playlistTabMenu?.get() ?: return
-        val normal = currentBrowser(picker = false)
+        val normal = foregroundPlaylistBrowser()
         val folderId = normal?.currentFolderId
         val state = if (normal == null) {
             // Before the folder browser attaches we cannot safely infer a
@@ -4769,9 +5332,17 @@ internal class PlaylistFolderPreviewController(
                 nativePhysicalCreateReady = nativeMainCreateRedirectReady
             )
         }
-        menu.findItem(newFolderMenuId)?.isVisible =
-            normal != null && nativeFolderCreator != null &&
-                physicalFolderParent(normal) != null
+        val folderAction = PlaylistNewFolderMenuPolicy.state(
+            foldersEnabled = settings.enabled,
+            creatorReady = nativeFolderCreator != null,
+            browserReady = normal != null,
+            writablePhysicalFolder = normal?.let { physicalFolderParent(it) != null } == true,
+            pendingForeground = normal == null && pendingForegroundPlaylistList() != null
+        )
+        menu.findItem(newFolderMenuId)?.let { item ->
+            if (item.isEnabled != folderAction.enabled) item.isEnabled = folderAction.enabled
+            if (item.isVisible != folderAction.visible) item.isVisible = folderAction.visible
+        }
         for (i in 0 until menu.size()) {
             val item = menu.getItem(i)
             val context = normal?.list?.context

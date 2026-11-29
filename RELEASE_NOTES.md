@@ -1,35 +1,29 @@
-# GoneSmart v0.5.0-rc.1
+# GoneSmart v0.5.0
 
-This is the first **release candidate for GoneSmart 0.5.0**. It combines the three completed 0.5.0 workstreams so they can be tested together before the stable release.
+A major stability, performance and usability update for GoneMAD Music Player, including all improvements from v0.5.0-rc.1.
 
 ## Highlights
 
-### Bluetooth Audio Profiles
+- **Faster Smart Auto-DJ and Track Auto-DJ:** Start the selected song promptly while recommendations are prepared in the background. Smarter queue refills, fewer unnecessary waits and fixes for playback stalls, duplicate tracks and end-of-queue transitions.
+- **Better recommendations:** Combine Local Playlist Affinity, ListenBrainz and Last.fm with Smart/Custom provider modes, improved remix and genre matching, and more efficient caching.
+- **More native GMMP UI:** Smoother Playlist and Smart-Playlist folder navigation, matching theme colors and native loading/scrolling behavior. More reliable creation, moving, selection and adding tracks to multiple playlists with one confirmation.
+- **Bluetooth Audio Profiles:** Automatically apply per-output EQ and Effects settings, restore Standard, and distinguish compatible same-name devices.
+- **Easier troubleshooting:** Export recent logs or explicitly start a bounded diagnostic recording directly from the GoneSmart app.
+- **Many bug fixes and compatibility improvements** across playback, playlist management and GMMP integration.
 
-- Remember different GMMP Equalizer and Effects overrides for Bluetooth outputs.
-- Keep the normal no-Bluetooth GMMP setup as **Standard** and restore it automatically when appropriate.
-- Use GMMP Equalizer presets, PRE and adaptive 2–10-band Equalizer layouts.
-- Override Effects individually, including Balance, Force mono, Limiter, Bass boost, Tempo, Auto pitch correction, Virtualizer and Amplifier.
+## Compatibility
 
-### Smarter Smart Auto-DJ
+- Tested with **GMMP 4.2.1** on the maintainer's rooted setup; Android 8.0+, libxposed API 102 (Vector 2.2+ recommended).
+- LSPatch 1.2 remains experimental and untested by the maintainer. Future GMMP versions may require compatibility updates.
 
-- Combines **Local Playlist Affinity**, **ListenBrainz** and **Last.fm**.
-- Adds Smart and Custom provider modes with optional source weights.
-- Adds controlled near-tie variety, staged artist rescue and better caching for large libraries/playlists.
-- Keeps the final playable choice local: GoneSmart only selects tracks that exist in your GMMP library.
+## What's next
 
-### GMMP 4.2.1 compatibility and reliability
+- **GMMP Wrapped (working title):** a Spotify Wrapped-inspired annual listening recap.
+- **Local Folder Affinity:** use the local music folder structure as an additional Smart Auto-DJ recommendation signal.
+- **Smart Playlist Affinity:** optionally include Smart Playlists in Smart Auto-DJ recommendations.
 
-- Playlist Link is re-accepted on GMMP 4.2.1.
-- Track Auto-DJ is re-accepted across normal playlists, Queue, playable file-browser rows and large Smart Playlists.
-- Compatibility-sensitive GMMP lookups prefer semantic/structural validation and fail closed rather than guessing when a state-changing boundary is ambiguous.
+These are planned explorations, not included in this release.
 
-## Prerelease note
+## Installation
 
-This build is intentionally marked **prerelease**. Please test the combined feature set before treating it as the stable 0.5.0 release, especially Bluetooth output switching, Equalizer/effects restoration, Smart Auto-DJ refills and Playlist Link/Track Auto-DJ on GMMP 4.2.1.
-
-If something breaks, copy the companion app's **Logs** view first and attach filtered Android Logcat when deeper diagnosis is needed.
-
-## Install / update
-
-Install `GoneSmart-v0.5.0-rc.1.apk` over your existing GoneSmart installation, then force-stop GMMP and reopen it. Existing GoneSmart settings are preserved. See the repository README and `docs/INSTALLATION.md` for full setup and troubleshooting information.
+Install the signed GoneSmart-v0.5.0.apk from GitHub Releases, then force-stop and reopen GMMP. Existing settings are retained when updating with the same signing key. If a problem occurs only with GoneSmart enabled, report it to GoneSmart with the exported logs.

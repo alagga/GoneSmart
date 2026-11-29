@@ -82,12 +82,10 @@ class GoneSmartAudioProfileRepository(context: Context) {
             ?: GoneSmartAudioProfiles.LOCAL_ROUTE_ID
 
     fun recordObservedRoute(route: AudioRouteProfile) {
+        // The audio observer already resolved the physical output identity.
+        // Never collapse its address-derived ID back to a product-name hash.
         val id = if (route.bluetooth) {
-            GoneSmartAudioProfiles.bluetoothRouteId(
-                type = 0,
-                address = null,
-                label = route.label
-            )
+            route.id.takeIf { it.startsWith("bt_") && it.length > 3 } ?: return
         } else {
             GoneSmartAudioProfiles.LOCAL_ROUTE_ID
         }
@@ -429,6 +427,34 @@ class GoneSmartAudioProfileRepository(context: Context) {
         editor.apply()
         markPending(keys)
         synchronizeWithFramework()
+    }
+
+    /**
+     * Forget an inactive Bluetooth profile, including its overrides and
+     * metadata, without touching the Android pairing or Standard baseline.
+     * Active outputs cannot be deleted: the live route observer would
+     * immediately recreate their metadata.
+     */
+    fun deleteSavedRoute(routeId: String): Boolean {
+        if (AudioProfileRuntimePolicy.isStandardRoute(routeId)) return false
+        synchronizeWithFramework()
+        if (routeId == activeRouteId()) return false
+
+        val keys = GoneSmartAudioProfiles.keysForRouteDeletion(routeId, local.all.keys)
+        if (keys.isEmpty()) return false
+
+        // Write removals and pending tombstones atomically so an interrupted
+        // app cannot resurrect a deleted route from stale remote preferences.
+        val editor = local.edit()
+        keys.forEach(editor::remove)
+        editor.putStringSet(KEY_PENDING, pendingKeys() + keys)
+        if (!editor.commit()) {
+            Log.w(TAG, "Could not delete audio profile locally")
+            return false
+        }
+
+        synchronizeWithFramework()
+        return true
     }
 
     fun overrideCount(routeId: String): Int {

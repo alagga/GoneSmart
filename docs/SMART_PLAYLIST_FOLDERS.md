@@ -153,3 +153,7 @@ See [Playlist folders](PLAYLIST_FOLDERS.md), [Playlist Link](SMART_PLAYLIST_LINK
 The r23 device log proves the nested Smart-folder projection is restored correctly first, then GMMP replaces the live `is4.x` differ with the full physical root a few hundred milliseconds later. The old count-drift repair therefore runs too late to prevent a visible one-frame flash.
 
 r24 keeps the accepted native Smart rows and adds a narrow direct guard at the verified live AsyncListDiffer instance. An external GMMP list submit is suppressed only after GoneSmart's current-folder projection is already committed and only when the incoming model paths differ from that projection. GoneSmart's own submit is explicitly reentrant and always proceeds. Background Smart lists are never alpha-hidden; a suppressed root submit simply preserves the current projection and triggers a current-folder refresh, so real file changes still propagate without exposing all Smart Playlists on Back.
+
+## 2026-11-29 stable release preparation
+
+The November 4.2.1 implementation retains native adapter projection, nested scrolling and APK-verified QuickNav; the maintainer accepts c7fde9e. The earlier 4.2.0 wording below is historical. See [RELEASE_050_STABLE_AUDIT.md](RELEASE_050_STABLE_AUDIT.md) for the current combined audit and remaining release gates.

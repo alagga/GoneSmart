@@ -11,7 +11,14 @@ internal object NativeQuickNavDiff {
         val retainedItems: Int,
         val removedCount: Int,
         val insertedCount: Int
-    )
+    ) {
+        val isForward: Boolean get() = removedCount == 0 && insertedCount > 0
+    }
+
+    // After a root-return removal finishes, or if a new navigation
+    // supersedes it, clear all retained holders while hidden.
+    fun needsHiddenReset(previousItemCount: Int): Boolean =
+        previousItemCount > 0
 
     fun itemCount(segmentCount: Int): Int =
         if (segmentCount == 0) 0 else segmentCount * 2 - 1

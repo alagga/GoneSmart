@@ -5,6 +5,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaylistFolderSurfaceLifecyclePolicyTest {
+    @Test fun preHideOnlyVerifiedPlaylistAdapterWhileFoldersEnabled() {
+        val p = PlaylistFolderSurfaceLifecyclePolicy
+        assertTrue(p.shouldPreHideNativeRows(true, "playlistListRecyclerView", true))
+        assertFalse(p.shouldPreHideNativeRows(false, "playlistListRecyclerView", true))
+        assertFalse(p.shouldPreHideNativeRows(true, "trackListRecyclerView", true))
+        // Unknown GMMP adapter must not leave an invisible native list.
+        assertFalse(p.shouldPreHideNativeRows(true, "playlistListRecyclerView", false))
+    }
+
+    @Test fun retainedOverlayMayReturnOnlyAfterPageBecomesFrontmost() {
+        val p = PlaylistFolderSurfaceLifecyclePolicy
+        assertFalse(p.shouldRestoreRetainedBrowser(true, true, false))
+        assertFalse(p.shouldRestoreRetainedBrowser(true, false, true))
+        assertFalse(p.shouldRestoreRetainedBrowser(false, true, true))
+        assertTrue(p.shouldRestoreRetainedBrowser(true, true, true))
+    }
+
     @Test fun mainBrowserBuildsOnlyWhenActuallyVisibleAndFrontmost() {
         assertTrue(
             PlaylistFolderSurfaceLifecyclePolicy.shouldBuildBrowser(
@@ -35,21 +52,19 @@ class PlaylistFolderSurfaceLifecyclePolicyTest {
         )
     }
 
-    @Test fun onlyPickerMayKeepNativeListHiddenAcrossDetach() {
-        assertTrue(
-            PlaylistFolderSurfaceLifecyclePolicy.preserveNativeAlphaOnDetach(
-                foldersEnabled = true, isPicker = true
-            )
-        )
-        assertFalse(
-            PlaylistFolderSurfaceLifecyclePolicy.preserveNativeAlphaOnDetach(
-                foldersEnabled = true, isPicker = false
-            )
-        )
-        assertFalse(
-            PlaylistFolderSurfaceLifecyclePolicy.preserveNativeAlphaOnDetach(
-                foldersEnabled = false, isPicker = true
-            )
-        )
+    @Test fun bothFolderTabsRetainTheirNativeMaskAcrossDetach() {
+        val p = PlaylistFolderSurfaceLifecyclePolicy
+        assertTrue(p.preserveNativeAlphaOnDetach(
+            foldersEnabled = true, isPicker = true
+        ))
+        assertTrue(p.preserveNativeAlphaOnDetach(
+            foldersEnabled = true, isPicker = false
+        ))
+        assertFalse(p.preserveNativeAlphaOnDetach(
+            foldersEnabled = false, isPicker = true
+        ))
+        assertFalse(p.preserveNativeAlphaOnDetach(
+            foldersEnabled = false, isPicker = false
+        ))
     }
 }

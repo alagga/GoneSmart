@@ -152,6 +152,16 @@ class SmartNativeSubmissionPolicyTest {
                 expectedPaths = expected
             )
         )
+        // A count match is not sufficient when RecyclerView has not yet
+        // exposed a single verified native Smart row.
+        assertFalse(
+            SmartNativeSubmissionPolicy.projectionReady(
+                expectedCount = 2,
+                adapterCount = 2,
+                visiblePaths = emptyList(),
+                expectedPaths = expected
+            )
+        )
         assertTrue(
             SmartNativeSubmissionPolicy.projectionReady(
                 expectedCount = 2,
@@ -166,6 +176,32 @@ class SmartNativeSubmissionPolicyTest {
                 adapterCount = 0,
                 visiblePaths = emptyList(),
                 expectedPaths = emptySet()
+            )
+        )
+    }
+
+    @Test fun verifiedPhysicalRootCanRevealWithMatchingCountWithoutHolders() {
+        val expected = setOf("/root/a.spl", "/root/b.spl")
+        assertTrue(
+            SmartNativeSubmissionPolicy.projectionReady(
+                expectedCount = 2, adapterCount = 2,
+                visiblePaths = emptyList(), expectedPaths = expected,
+                physicalRootUnmodified = true
+            )
+        )
+        assertFalse(
+            SmartNativeSubmissionPolicy.projectionReady(
+                expectedCount = 2, adapterCount = 3,
+                visiblePaths = emptyList(), expectedPaths = expected,
+                physicalRootUnmodified = true
+            )
+        )
+        assertFalse(
+            SmartNativeSubmissionPolicy.projectionReady(
+                expectedCount = 2, adapterCount = 2,
+                visiblePaths = listOf("/unrelated/stale.spl"),
+                expectedPaths = expected,
+                physicalRootUnmodified = true
             )
         )
     }

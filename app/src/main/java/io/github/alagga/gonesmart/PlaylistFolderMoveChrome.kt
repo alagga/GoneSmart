@@ -44,6 +44,12 @@ internal class PlaylistFolderMoveChrome(
         onCancel: () -> Unit
     ): Boolean {
         if (!isActive() || state.actionMode != null) return false
+        // Freeze only the native source resolved before our ActionMode.
+        // Never acquire initial evidence from our own newly created FAB.
+        if (state.fabColor == null) {
+            state.fabColor = multiSelect.verifiedNativeSelectionAccent()
+                ?: multiSelect.standaloneSelectionAccent(list)
+        }
         val callback = object : android.view.ActionMode.Callback {
             override fun onCreateActionMode(
                 mode: android.view.ActionMode,
@@ -118,9 +124,9 @@ internal class PlaylistFolderMoveChrome(
     fun syncPalette(state: State, list: View) {
         if (state.actionMode == null) return
         val fab = state.fab ?: return
-        val color = state.fabColor
-            ?: nativePaletteFallback(fab)
-            ?: return
+        val color = state.fabColor ?: return
+        // Do NOT read nativePlaylistFabTint(list) or the now-visible context
+        // bar: both may be this synthetic Move chrome's own stale-red views.
         val changed = state.lastColor != color
         val previousBarTint = state.barTintApplied
         state.lastColor = color
@@ -232,10 +238,13 @@ internal class PlaylistFolderMoveChrome(
         isActive: () -> Boolean
     ) {
         if (state.accentSubscription != null || state.fab == null) return
-        val subscription = NativeGmmpAccent.observe(
+        val subscription = NativeGmmpAccent.observeVerifiedDynamicAccent(
             list,
             onColor = { value ->
                 if (isActive()) {
+                    // The same APK-verified qy0.i !mainColorAccent stream
+                    // feeds GMMP's actual AestheticFab. Its accent changes
+                    // should update BOTH the confirm FAB and ActionMode bar.
                     state.fabColor = value
                     syncPalette(state, list)
                 }
@@ -243,8 +252,8 @@ internal class PlaylistFolderMoveChrome(
             onError = {
                 Log.w(
                     tag,
-                    "$surface MOVE UI | native FAB observer unavailable; " +
-                        "using original AestheticFab live background",
+                    "$surface MOVE UI | verified native palette unavailable; " +
+                        "retaining pre-mode selection witness",
                     it
                 )
             }
@@ -253,7 +262,7 @@ internal class PlaylistFolderMoveChrome(
         if (subscription != null) {
             Log.i(
                 tag,
-                "$surface MOVE UI | native !mainColorAccent observer active"
+                "$surface MOVE UI | verified GMMP AestheticFab palette active"
             )
         }
     }

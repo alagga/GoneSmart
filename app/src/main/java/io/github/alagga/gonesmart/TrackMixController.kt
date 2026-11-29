@@ -52,6 +52,11 @@ internal class TrackMixController(
         { _, _ -> null },
     private val preparePrePlaySmartPool: (Any, TrackInfo, Int) -> TrackMixPreparedInitialPool =
         { _, _, _ -> TrackMixPreparedInitialPool.EMPTY },
+    private val adoptNativeRefillSession: (Any, Long, Long, Long) -> Long? =
+        { _, _, _, _ -> null },
+    private val refreshInitialNextSource: (Any, Any, Long) -> Boolean =
+        { _, _, _ -> false },
+    private val allowNativeFallback: () -> Boolean = { false },
     private val ensureZeroPoolSourceBatchHooks: (Any) -> Boolean = { false },
     private val resetRecommendationSession: (Any, Long, Long) -> Boolean =
         { _, _, _ -> true }
@@ -60,6 +65,7 @@ internal class TrackMixController(
         private const val TAG = "GoneSmartTrackMix"
         private const val GMMP_PACKAGE = "gonemad.gmmp"
         private const val COMMAND_AUTO_DJ = "gonemad.gmmp.command.AUTO_DJ"
+        private const val COMMAND_PLAY_FILE = "gonemad.gmmp.command.PLAY_FILE"
         private const val MIX_ITEM_ID = 0x47534D01
         private const val FILE_BROWSER_MENU = "menu_gm_context_file_browser"
         // These GMMP 4.2.0 menu XMLs all have native Play and Play next.
@@ -72,10 +78,6 @@ internal class TrackMixController(
             FILE_BROWSER_MENU,
             "menu_gm_context_shared"
         )
-
-        @Volatile
-        private var activeManagedController:
-            WeakReference<TrackMixController>? = null
 
         @Volatile
         private var activePendingController:
@@ -92,11 +94,6 @@ internal class TrackMixController(
         ) {
             activePendingController?.get()
                 ?.prepareZeroPoolAtNaturalCurrentBoundary(
-                    autoDj = autoDj,
-                    currentPosition = currentPosition
-                )
-            activeManagedController?.get()
-                ?.scheduleManagedRefillCheck(
                     autoDj = autoDj,
                     currentPosition = currentPosition
                 )
@@ -119,7 +116,8 @@ internal class TrackMixController(
         val currentIndex: Int,
         val entryIds: List<Long> = emptyList(),
         val currentResolutionSource: String? = null,
-        val currentQueuePosition: Int? = null
+        val currentQueuePosition: Int? = null,
+        val queuePositions: List<Int> = emptyList()
     ) {
         val currentId: Long? get() = ids.getOrNull(currentIndex)
         val currentEntryId: Long? get() = entryIds.getOrNull(currentIndex)
@@ -128,6 +126,14 @@ internal class TrackMixController(
     private data class LoadedPlay(
         val snapshot: Snapshot,
         val selectedTrackId: Long
+    )
+
+    /** Suppress the initial GMMP top-up only until the selected seed advances. */
+    private data class InitialSmartShortfall(
+        val autoDj: WeakReference<Any>,
+        val sessionId: Long,
+        val seedEntryId: Long,
+        val generatedEntryIds: Set<Long>
     )
 
     private data class MenuSelectionContext(
@@ -182,6 +188,10 @@ internal class TrackMixController(
         @Volatile var zeroPoolNextSourceGuardAttempted = false
         @Volatile var zeroPoolNextSourceGuardApplied = false
         @Volatile var zeroPoolSourceBatchGuardApplied = false
+        @Volatile var initialNativeNextSourceNull = false
+        @Volatile var initialNativeNextSourceRecovered = false
+        @Volatile var initialNativeNextSourceService: WeakReference<Any>? = null
+        val preparedNextSourceGate = TrackMixPreparedNextSourceGate()
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -205,15 +215,14 @@ internal class TrackMixController(
     private val nativePlayListResolver = TrackMixNativePlayListResolver()
 
     @Volatile private var pending: Pending? = null
+    @Volatile private var initialSmartShortfall: InitialSmartShortfall? = null
     @Volatile private var nativeQueue: WeakReference<Any>? = null
     @Volatile private var nativeAutoDj: WeakReference<Any>? = null
     // 4.2.1 no longer exposes the verified 4.2.0 append-position allocator.
     // Scope the bounded native-DAO position repair only to a Track Auto-DJ
     // session we created; unrelated native list Play disarms it.
     @Volatile private var managedAutoDj: WeakReference<Any>? = null
-    private val managedRefillInFlight = AtomicBoolean(false)
     private val zeroPoolBoundaryInFlight = AtomicBoolean(false)
-    @Volatile private var lastManagedObservedPosition = Int.MIN_VALUE
 
     @Volatile private var enabled = true
 
@@ -227,9 +236,81 @@ internal class TrackMixController(
     fun setEnabled(value: Boolean) {
         enabled = value
         if (!value) {
+            initialSmartShortfall = null
             disarmManagedAutoDjSession("feature-disabled")
         }
         Log.i(TAG, "MIX SETTINGS | enabled=$value")
+    }
+
+    /** Read-only observation of the native E2 -> source-setter result. */
+    fun isWaitingForNativeFileNextSource(): Boolean = pending?.let { request ->
+        request.nativePlayAccepted && request.prePlayTarget != null &&
+            request.stage in setOf(
+                "NATIVE_FILE_PLAY", "NATIVE_FILE_PREPARE", "FILLING",
+                "NATIVE_FILE_FALLBACK"
+            )
+    } == true
+
+    fun observeNativeFileNextSource(service: Any, wasNull: Boolean, wasNonNull: Boolean) {
+        val request = pending ?: return
+        if (!isWaitingForNativeFileNextSource()) return
+        if (wasNull) {
+            request.initialNativeNextSourceNull = true
+            request.initialNativeNextSourceRecovered = false
+            request.initialNativeNextSourceService = WeakReference(service)
+            Log.i(TAG, "MIX NATIVE FILE SOURCE | next=null | request=${request.token}")
+        }
+        if (wasNonNull) {
+            request.initialNativeNextSourceRecovered = true
+            Log.i(TAG, "MIX NATIVE FILE SOURCE | next=ready | request=${request.token}")
+        }
+    }
+
+    private fun verifyNativeFileNextSource(
+        request: Pending,
+        autoDj: Any,
+        currentEntryId: Long
+    ): Boolean {
+        if (!request.initialNativeNextSourceNull ||
+            request.initialNativeNextSourceRecovered
+        ) return true
+        val service = request.initialNativeNextSourceService?.get() ?: run {
+            Log.w(TAG, "MIX NATIVE FILE SOURCE | verified=false | reason=service-unavailable")
+            return false
+        }
+        if (!isCurrent(request)) return false
+        val verified = refreshInitialNextSource(autoDj, service, currentEntryId)
+        Log.i(TAG, "MIX NATIVE FILE SOURCE | verified=$verified | " +
+            "reason=post-native-append | request=${request.token}")
+        return verified
+    }
+
+    /**
+     * GMMP's AUTO_DJ command can request a fourth follower immediately
+     * after a valid three-track smart fill. That must not mix an unrelated
+     * native candidate into the freshly generated initial Track Mix.
+     * The hold is session/queue-entry owned and ends at the first genuine
+     * Current transition; zero-match startup has no hold at all.
+     */
+    fun shouldDeferInitialSmartShortfall(
+        autoDj: Any,
+        sessionId: Long,
+        queue: QueueContext
+    ): Boolean {
+        val shortfall = initialSmartShortfall ?: return false
+        val currentId = queue.currentItem?.queueEntryId
+        val generatedUpcoming = queue.upcomingItems.map { it.queueEntryId }.toSet()
+        val defer = TrackMixInitialSmartShortfallPolicy.shouldDefer(
+            expectedSessionId = shortfall.sessionId,
+            actualSessionId = sessionId,
+            expectedCurrentEntryId = shortfall.seedEntryId,
+            actualCurrentEntryId = currentId,
+            expectedGeneratedEntryIds = shortfall.generatedEntryIds,
+            actualUpcomingEntryIds = generatedUpcoming,
+            receiverMatches = shortfall.autoDj.get() === autoDj
+        )
+        if (!defer) initialSmartShortfall = null
+        return defer
     }
 
     fun nativeRefillAction(): TrackMixInitialFillPolicy.NativeRefillAction {
@@ -280,6 +361,22 @@ internal class TrackMixController(
         pending?.stage == "FILLING" &&
             (nativeRefillAllowance.get() ?: 0) > 0
 
+    /**
+     * This exact native Track Mix fallback already proved the original
+     * PLAY_FILE seed and completed a full (empty) GoneSmart search. Do not
+     * run the recommendation pipeline again inside GMMP's qr.z callback.
+     */
+    fun isNativeFileFallbackInitialRefill(autoDj: Any): Boolean {
+        val request = pending ?: return false
+        return TrackMixInitialFillPolicy.canRunNativeFileFallbackPrefill(
+            stage = request.stage,
+            hasVerifiedSeed = request.prePlayTarget != null &&
+                request.verifiedCurrentQueueEntryId != null,
+            preparedCount = request.prePlayPrepared.trackIds.size,
+            receiverMatches = nativeAutoDj?.get() === autoDj
+        )
+    }
+
     fun normalizeManagedQueueAfterNativeRefill(autoDj: Any): Boolean {
         if (managedAutoDj?.get() !== autoDj) return false
         return runCatching {
@@ -318,9 +415,6 @@ internal class TrackMixController(
             ?.takeIf { it.javaClass.name == "ex3" }
         if (legacyQueue == null) {
             managedAutoDj = WeakReference(autoDj)
-            managedRefillInFlight.set(false)
-            lastManagedObservedPosition = Int.MIN_VALUE
-            activeManagedController = WeakReference(this)
             Log.i(TAG, "MIX CONTINUITY | managed 4.2.1 Auto-DJ session armed")
         }
     }
@@ -328,96 +422,12 @@ internal class TrackMixController(
     private fun disarmManagedAutoDjSession(reason: String) {
         val wasActive = managedAutoDj?.get() != null
         managedAutoDj = null
-        managedRefillInFlight.set(false)
-        lastManagedObservedPosition = Int.MIN_VALUE
-        if (activeManagedController?.get() === this) {
-            activeManagedController = null
-        }
         if (wasActive) {
             Log.i(TAG, "MIX CONTINUITY | disarmed | reason=$reason")
         }
     }
 
-    private fun scheduleManagedRefillCheck(
-        autoDj: Any,
-        currentPosition: Int?
-    ) {
-        val position = currentPosition ?: return
-        if (position <= 0) return
-        if (managedAutoDj?.get() !== autoDj) return
-        if (pending != null || refillHold.get()) return
-
-        synchronized(this) {
-            if (managedAutoDj?.get() !== autoDj) return
-            if (lastManagedObservedPosition == position) return
-            lastManagedObservedPosition = position
-        }
-
-        work.execute {
-            if (managedAutoDj?.get() !== autoDj) return@execute
-            if (pending != null || refillHold.get()) return@execute
-            if (!managedRefillInFlight.compareAndSet(false, true)) return@execute
-
-            try {
-                val context = queueReader.read(autoDj, position)
-                    ?: return@execute
-                val ordered = context.items.sortedBy { it.queuePosition }
-                val currentIndex = ordered.indexOfFirst {
-                    it.state == QueueItemState.CURRENT
-                }
-                if (currentIndex < 0) return@execute
-
-                val actualPositions = ordered.map { it.queuePosition }
-                val expectedPositions = actualPositions.firstOrNull()?.let { first ->
-                    List(ordered.size) { offset -> first + offset }
-                } ?: emptyList()
-                if (actualPositions != expectedPositions) {
-                    Log.w(
-                        TAG,
-                        "MIX CONTINUITY | skip refill check; queue not normalized | " +
-                            "positions=" + actualPositions.joinToString(",")
-                    )
-                    return@execute
-                }
-
-                val nativeSettings = settings.read()
-                val requested = TrackAutoDjContinuationPolicy.refillCount(
-                    queueSize = ordered.size,
-                    currentIndex = currentIndex,
-                    upcomingTrackCount = nativeSettings.upcomingTrackCount
-                )
-                if (requested <= 0) return@execute
-
-                val remaining = ordered.size - currentIndex - 1
-                Log.i(
-                    TAG,
-                    "MIX CONTINUITY REFILL | currentPosition=" +
-                        ordered[currentIndex].queuePosition +
-                        " | queueSize=" + ordered.size +
-                        " | remaining=$remaining" +
-                        " | upcoming=${nativeSettings.upcomingTrackCount}" +
-                        " | requested=$requested" +
-                        " | boundary=native-qr.z"
-                )
-
-                if (!requestNativeRefill(autoDj, requested)) {
-                    Log.w(
-                        TAG,
-                        "MIX CONTINUITY REFILL | native request rejected | " +
-                            "requested=$requested"
-                    )
-                }
-            } catch (failure: Throwable) {
-                Log.e(
-                    TAG,
-                    "MIX CONTINUITY REFILL | managed refill check failed",
-                    failure
-                )
-            } finally {
-                managedRefillInFlight.set(false)
-            }
-        }
-    }
+    fun ownsManagedAutoDj(autoDj: Any): Boolean = managedAutoDj?.get() === autoDj
 
     private fun awaitAutoDjCommandRefillBoundary(request: Pending) {
         val legacyQueue = nativeAutoDj?.get()?.let { autoDj ->
@@ -501,6 +511,7 @@ internal class TrackMixController(
         method: java.lang.reflect.Method,
         value: Int?
     ) {
+        awaitPreparedQueueBeforeNextSource(service, method, value)
         val request = pending ?: return
         if (request.stage != "WAIT_PLAY") return
         if (request.prePlayPrepared.trackIds.isNotEmpty()) return
@@ -594,6 +605,67 @@ internal class TrackMixController(
             request = request,
             method = method
         )
+    }
+
+    private fun awaitPreparedQueueBeforeNextSource(
+        service: Any?,
+        method: java.lang.reflect.Method,
+        value: Int?
+    ) {
+        val request = pending ?: return
+        if (!TrackMixPreparedNextSourceGate.shouldWait(
+                source = request.source,
+                nativePlayAccepted = request.nativePlayAccepted,
+                preparedCount = request.prePlayPrepared.trackIds.size,
+                initialSize = request.prePlayInitialSize,
+                stage = request.stage
+            ) || service == null || value == null
+        ) return
+        if (!TrackMixZeroPoolPolicy.isAcceptedGmmp421NextSourceCommand(
+                declaringClassName = method.declaringClass.name,
+                methodName = method.name,
+                parameterTypeName = method.parameterTypes.singleOrNull()?.name,
+                returnTypeName = method.returnType.name
+            )
+        ) return
+        val nativeService = generateSequence<Class<*>>(service.javaClass) {
+            it.superclass
+        }.any { it.name == "gonemad.gmmp.playback.service.MusicService" }
+        if (!nativeService) return
+        if (Looper.myLooper() == Looper.getMainLooper() ||
+            Thread.currentThread().name == "GoneSmartTrackMix"
+        ) {
+            Log.w(
+                TAG,
+                "MIX PREPARED NEXT SOURCE | verified=false | original=proceed | " +
+                    "reason=unsafe-wait-thread | stage=${request.stage}"
+            )
+            return
+        }
+
+        // Do not replay I2 or change its opaque argument. On 4.2.1 the
+        // original I2 queried the old Queue-tail Current+1 (position 11)
+        // while the prepared worker was still normalizing the selected seed
+        // to position 1. Let that same original call proceed only after the
+        // exact native Initial Size has been independently verified.
+        val enteredStage = request.stage
+        val startedAt = SystemClock.elapsedRealtime()
+        val verified = request.preparedNextSourceGate.awaitVerifiedQueue()
+        val elapsedMs = SystemClock.elapsedRealtime() - startedAt
+        if (verified) {
+            Log.i(
+                TAG,
+                "MIX PREPARED NEXT SOURCE | verified=true | waitedMs=$elapsedMs | " +
+                    "stage=$enteredStage | original=proceed | request=${request.token}"
+            )
+        } else {
+            Log.w(
+                TAG,
+                "MIX PREPARED NEXT SOURCE | verified=false | waitedMs=$elapsedMs | " +
+                    "stage=$enteredStage | original=proceed | request=${request.token} | " +
+                    "reason=bounded-wait-expired-or-aborted"
+            )
+        }
     }
 
     private fun guardZeroPoolNaturalNextSource(
@@ -883,7 +955,7 @@ internal class TrackMixController(
             disarmManagedAutoDjSession("native-queue-replaced:$origin")
             return
         }
-        if (request.stage == "WAIT_PLAY") {
+        if (request.stage == "WAIT_PLAY" || request.stage == "NATIVE_FILE_PLAY") {
             request.nativePlaySignal = true
             request.nativeSource = origin
             Log.i(TAG, "MIX NATIVE PLAY | source=${request.source} | via=$origin")
@@ -1051,6 +1123,7 @@ internal class TrackMixController(
             createdAt = SystemClock.elapsedRealtime()
         )
         request.stage = "PREPARE"
+        initialSmartShortfall = null
         pending = request
 
         work.execute {
@@ -1097,6 +1170,50 @@ internal class TrackMixController(
 
                 val initial = settings.read().initialQueueSize.coerceAtLeast(1)
                 request.prePlayInitialSize = initial
+                if (autoDj.javaClass.name == "qr" &&
+                    TrackMixNativeFileRefillPolicy.canStart(
+                        legacyQueue = legacyQueue,
+                        selectedPath = resolution.track.path,
+                        initialSize = initial
+                    )
+                ) {
+                    // Start playback immediately. Once the full selected-seed
+                    // pool is ready, GMMP's native qr.z owns its initial
+                    // append; a verified E2 re-evaluates an early null source.
+                    main.post {
+                        if (!isCurrent(request)) return@post
+                        request.before = old
+                        request.stage = "NATIVE_FILE_PLAY"
+                        refillHold.set(true)
+                        if (!enableSmartDj(context)) {
+                            if (pending === request) pending = null
+                            refillHold.set(false)
+                            fail("Smart DJ could not be enabled.", context)
+                            return@post
+                        }
+                        val dispatched = runCatching {
+                            // Native PLAY_FILE can synchronously enter E2 before
+                            // the broadcast returns. Observe that first source
+                            // calculation as part of this exact pending start.
+                            request.nativePlayAccepted = true
+                            sendFileCommand(context, COMMAND_PLAY_FILE, resolution.track.path!!)
+                            true
+                        }.onFailure {
+                            request.nativePlayAccepted = false
+                            Log.e(TAG, "MIX NATIVE FILE PLAY | dispatch failed", it)
+                        }.getOrDefault(false)
+                        if (!dispatched) {
+                            if (pending === request) pending = null
+                            refillHold.set(false)
+                            fail("GMMP could not receive the native Play command.", context)
+                            return@post
+                        }
+                        Log.i(TAG, "MIX NATIVE FILE START | track=${resolution.track.id} | " +
+                            "owner=GMMP-PLAY_FILE")
+                        work.execute { runNativeFileRefillTrackMix(request) }
+                    }
+                    return@execute
+                }
                 val usePredecoderCompatibility =
                     TrackMixInitialFillPolicy.usePredecoderCompatibility(
                         source = source,
@@ -1426,6 +1543,210 @@ internal class TrackMixController(
         return filled
     }
 
+    private fun runNativeFileRefillTrackMix(request: Pending) {
+        var managedSessionReady = false
+        try {
+            val target = request.prePlayTarget ?: error("Native file target missing")
+            val autoDj = nativeAutoDj?.get() ?: error("GMMP Auto-DJ unavailable")
+            val seed = awaitQueue(request, 8_000L) { snapshot ->
+                snapshot.ids == listOf(target.id) &&
+                    snapshot.currentIndex == 0 &&
+                    snapshot.currentQueuePosition == 1 &&
+                    snapshot.queuePositions == listOf(1) &&
+                    snapshot.currentEntryId != null &&
+                    (request.before?.ids != snapshot.ids ||
+                        request.before?.currentEntryId != snapshot.currentEntryId ||
+                        request.nativePlaySignal)
+            } ?: error("GMMP PLAY_FILE did not establish the one-song queue")
+            val seedEntryId = seed.currentEntryId ?: error("Current entry unavailable")
+            request.verifiedCurrentQueueEntryId = seedEntryId
+            Log.i(TAG, "MIX NATIVE FILE SEED | verified=true | " +
+                "track=${target.id} | entry=$seedEntryId | queue=1")
+
+            val nativeSettings = settings.read()
+            val needed = TrackMixNativeFileRefillPolicy.neededInitialFollowers(
+                nativeSettings.initialQueueSize, nativeSettings.upcomingTrackCount
+            )
+            val fullPoolSize = settings.calculatePoolSizing(nativeSettings).targetSize
+            request.stage = "NATIVE_FILE_PREPARE"
+            // Keep the full ranking available when manual additions occur
+            // during the provider search.
+            val prepared = preparePrePlaySmartPool(autoDj, target, maxOf(needed, fullPoolSize))
+            request.prePlayPrepared = prepared
+            request.prePlayPreparationComplete = true
+            if (!isCurrent(request)) return
+
+            fun snapshotStillOwned(): Snapshot? {
+                val current = queueSnapshot() ?: return null
+                return current.takeIf { queue ->
+                    TrackMixNativeFileRefillPolicy.hasOriginalSessionAnchor(
+                        queue.ids, queue.entryIds, queue.queuePositions,
+                        target.id, seedEntryId
+                    )
+                }
+            }
+
+            check(snapshotStillOwned() != null) {
+                "The original native queue was replaced during recommendation search"
+            }
+            if (prepared.trackIds.isEmpty()) {
+                request.stage = "NATIVE_FILE_FALLBACK"
+                refillHold.set(false)
+                if (allowNativeFallback()) {
+                    // No placeholder/transition track: GMMP itself selects
+                    // its native fallback songs via the already verified qr.z.
+                    // The previous AUTO_DJ-only path waited for a second
+                    // cold recommendation search after PLAY_FILE; MusicService
+                    // had already cached next AudioSource = null by then.
+                    val liveSeed = snapshotStillOwned()
+                        ?: error("Native fallback lost the PLAY_FILE seed")
+                    val nativeDeficit = (
+                        needed + 1 - liveSeed.ids.size
+                    ).coerceAtLeast(0)
+                    val nativeRequested = nativeDeficit == 0 ||
+                        requestNativeRefill(autoDj, nativeDeficit)
+                    val nativeAfter = snapshotStillOwned()
+                    fun auditRows(snapshot: Snapshot?): List<AutoDjNativeFallbackAuditPolicy.Row>? {
+                        if (snapshot == null ||
+                            snapshot.ids.size != snapshot.entryIds.size ||
+                            snapshot.ids.size != snapshot.queuePositions.size
+                        ) return null
+                        return snapshot.ids.indices.map { index ->
+                            AutoDjNativeFallbackAuditPolicy.Row(
+                                entryId = snapshot.entryIds[index],
+                                trackId = snapshot.ids[index],
+                                position = snapshot.queuePositions[index]
+                            )
+                        }
+                    }
+                    val nativeAudit = if (nativeDeficit > 0) {
+                        AutoDjNativeFallbackAuditPolicy.audit(
+                            before = auditRows(liveSeed),
+                            after = auditRows(nativeAfter),
+                            beforeCurrentEntryId = liveSeed.currentEntryId,
+                            afterCurrentEntryId = nativeAfter?.currentEntryId,
+                            requested = nativeDeficit
+                        )
+                    } else null
+                    val nativeVerified = nativeRequested &&
+                        nativeAfter != null &&
+                        nativeAfter.currentEntryId == seedEntryId &&
+                        nativeAfter.currentId == target.id &&
+                        (nativeAudit?.verified ?: (nativeDeficit == 0))
+                    Log.i(
+                        TAG,
+                        "MIX NATIVE FILE FALLBACK PREFILL | requested=$nativeDeficit" +
+                            " | nativeAccepted=$nativeRequested | verified=$nativeVerified" +
+                            " | audit=${nativeAudit?.status ?: "no-deficit"}" +
+                            " | added=${nativeAudit?.addedTrackIds?.size ?: 0}" +
+                            " | trackIds=${nativeAudit?.addedTrackIds?.joinToString(",") ?: ""}" +
+                            " | currentBefore=${liveSeed.currentEntryId}" +
+                            " | currentAfter=${nativeAfter?.currentEntryId}" +
+                            " | queueSize=${nativeAfter?.ids?.size ?: -1}" +
+                            " | owner=GMMP-qr.z"
+                    )
+                    if (!nativeVerified) {
+                        Log.w(TAG, "MIX NATIVE FILE FALLBACK PREFILL | " +
+                            "verification failed; preserving native playback")
+                    }
+                    if (nativeVerified && !verifyNativeFileNextSource(
+                            request, autoDj, seedEntryId
+                        )
+                    ) {
+                        Log.w(TAG, "MIX NATIVE FILE FALLBACK PREFILL | " +
+                            "next source remains unverified; preserving native playback")
+                    }
+                    armManagedAutoDjSession()
+                    sendCommand(request.context, COMMAND_AUTO_DJ)
+                    nativeToastSuppressionUntilMs =
+                        SystemClock.elapsedRealtime() + 3_000L
+                    managedSessionReady = true
+                }
+                Log.i(TAG, "MIX NATIVE FILE EMPTY | nativeFallback=$managedSessionReady")
+                return
+            }
+
+            val nativeSessionId = adoptNativeRefillSession(
+                autoDj, prepared.sessionId, target.id, seedEntryId
+            ) ?: error("Could not transfer ranked recommendations to native session")
+            check(isCurrent(request)) { "Track Auto-DJ was replaced before native refill" }
+            val before = snapshotStillOwned()
+                ?: error("The original queue was replaced before native refill")
+            request.stage = "FILLING"
+            // Arm the verified native position-only normalization before
+            // GMMP appends; the native allocator may leave a stale offset.
+            armManagedAutoDjSession()
+            check(requestHeldNativeRefill(needed)) {
+                "GMMP rejected the verified native initial refill"
+            }
+            val after = snapshotStillOwned()
+                ?: error("The original queue changed during native refill")
+            val added = TrackMixNativeFileRefillPolicy.verifiedSmartRefill(
+                beforeTrackIds = before.ids,
+                beforeEntryIds = before.entryIds,
+                beforePositions = before.queuePositions,
+                afterTrackIds = after.ids,
+                afterEntryIds = after.entryIds,
+                afterPositions = after.queuePositions,
+                currentBefore = before.currentEntryId,
+                currentAfter = after.currentEntryId,
+                requested = needed,
+                preparedTrackIds = prepared.trackIds
+            ) ?: error("GMMP's native smart refill did not preserve/append the verified queue")
+            Log.i(TAG, "MIX NATIVE FILE QRZ | verified=true" +
+                " | requested=$needed | applied=${added.size}" +
+                " | trackIds=${added.joinToString(",")}" +
+                " | session=$nativeSessionId | current=${after.currentEntryId}" +
+                " | manualRetained=${before.entryIds.size - 1}")
+            check(verifyNativeFileNextSource(request, autoDj, seedEntryId)) {
+                "GMMP's native next AudioSource did not recover after the initial refill"
+            }
+            request.stage = "NATIVE_FILE_ARM"
+            refillHold.set(false)
+            if (added.isNotEmpty() && added.size < needed) {
+                initialSmartShortfall = InitialSmartShortfall(
+                    autoDj = WeakReference(autoDj),
+                    sessionId = nativeSessionId,
+                    seedEntryId = seedEntryId,
+                    generatedEntryIds = after.entryIds.filter { it !in before.entryIds.toSet() }.toSet()
+                )
+            }
+            sendCommand(request.context, COMMAND_AUTO_DJ)
+            // The file-command path finishes immediately after AUTO_DJ.
+            // Keep the same short native-toast grace used by the original
+            // Track Mix path, otherwise GMMP's delayed "rules changed" Toast
+            // can appear right after our own confirmation.
+            nativeToastSuppressionUntilMs =
+                SystemClock.elapsedRealtime() + 3_000L
+            managedSessionReady = true
+            Log.i(TAG, "MIX NATIVE FILE VERIFIED | currentSeed=${target.id} | " +
+                "enqueued=${added.size} | owner=GMMP-qr.z | " +
+                "manualQueueChanges=allowed")
+            events.reportEvent(
+                GoneSmartRuntimeContract.CATEGORY_TRACK_MIX,
+                "${request.menuLabel}: ${added.size} recommendations added during playback."
+            )
+            toast(request.context, request.confirmation)
+        } catch (failure: Throwable) {
+            initialSmartShortfall = null
+            Log.e(TAG, "MIX NATIVE FILE FAILED | no further queue changes", failure)
+            events.reportEvent(
+                GoneSmartRuntimeContract.CATEGORY_TRACK_MIX,
+                "${request.menuLabel}: late recommendations cancelled; original playback retained."
+            )
+        } finally {
+            refillHold.set(false)
+            request.stage = "DONE"
+            request.preparedNextSourceGate.abort()
+            if (pending === request) pending = null
+            if (activePendingController?.get() === this) activePendingController = null
+            if (!managedSessionReady) {
+                initialSmartShortfall = null
+                disarmManagedAutoDjSession("native-file-not-verified")
+            }
+        }
+    }
+
     private fun runTrackMix(request: Pending) {
         var managedSessionReady = false
         try {
@@ -1552,6 +1873,12 @@ internal class TrackMixController(
                     fail("GMMP's predecoder Initial Size was not normalized correctly.", request.context)
                     return
                 }
+
+                // A queue-row postcondition alone did not previously protect
+                // GMMP's eager I2(next-source) read: it could run ~0.5s before
+                // the prepared rows existed and cache a null AudioSource.
+                // Release that one native call only after this exact proof.
+                request.preparedNextSourceGate.verifiedQueueReady()
 
                 if (managedAutoDj?.get() == null) {
                     armManagedAutoDjSession()
@@ -1764,6 +2091,7 @@ internal class TrackMixController(
             Log.e(TAG, "Track Mix failed", failure)
             fail("Could not complete ${request.menuLabel}.", request.context)
         } finally {
+            request.preparedNextSourceGate.abort()
             refillHold.set(false)
             request.stage = "DONE"
             if (pending === request) pending = null
@@ -2806,7 +3134,8 @@ internal class TrackMixController(
                 currentIndex,
                 context.items.map { it.queueEntryId },
                 context.currentResolutionSource,
-                context.currentQueuePosition
+                context.currentQueuePosition,
+                context.items.map { it.queuePosition }
             )
         }
 
@@ -2845,6 +3174,13 @@ internal class TrackMixController(
 
     private fun sendCommand(context: Context, action: String) {
         context.sendBroadcast(Intent(action).setPackage(GMMP_PACKAGE))
+    }
+
+    private fun sendFileCommand(context: Context, action: String, filePath: String) {
+        require(filePath.startsWith('/') && filePath.isNotBlank())
+        context.sendBroadcast(
+            Intent(action).setPackage(GMMP_PACKAGE).putExtra("filename", filePath)
+        )
     }
 
     private fun fail(message: String, context: Context) {

@@ -6,6 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
+import android.util.Log
+import androidx.core.content.ContextCompat
+import java.io.File
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -15,6 +20,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
@@ -80,6 +86,16 @@ class MainActivity : AppCompatActivity() {
     private var updateCheckRunning = false
     private lateinit var logTextView: TextView
     private lateinit var logCountText: TextView
+    private var diagnosticStatusText: TextView? = null
+    private var diagnosticRecordingButton: MaterialButton? = null
+    private var diagnosticRootButton: MaterialButton? = null
+    private var diagnosticCaptureBusy = false
+    private var diagnosticGrantBusy = false
+    private var diagnosticBufferBusy = false
+    private var diagnosticBufferStatusText: TextView? = null
+    private var diagnosticBufferChangeButton: MaterialButton? = null
+    private var diagnosticBufferRestoreButton: MaterialButton? = null
+    private var diagnosticBufferResetCheckedThisSession = false
     private var minimumRatingSlider: Slider? = null
     private var minimumRatingValueText: TextView? = null
     private var ratingFallbackRow: LinearLayout? = null
@@ -94,6 +110,23 @@ class MainActivity : AppCompatActivity() {
     private val tabButtons = linkedMapOf<Tab, LinearLayout>()
     private val tabIconBackgrounds = linkedMapOf<Tab, FrameLayout>()
     private val tabLabels = linkedMapOf<Tab, TextView>()
+
+    private val diagnosticNotificationRequest =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                startDiagnosticRecording()
+            } else {
+                AlertDialog.Builder(this)
+                    .setTitle("Notification required")
+                    .setMessage(
+                        "Continuous recording needs a visible Android notification so you can see " +
+                            "when logging is active and stop it. Allow notifications for GoneSmart to use this mode. " +
+                            "The Save last 5 minutes button remains available."
+                    )
+                    .setPositiveButton("OK", null)
+                    .show()
+            }
+        }
 
     private val handler = Handler(Looper.getMainLooper())
     private var activeTab = Tab.HOME
@@ -804,6 +837,9 @@ class MainActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(8) })
         container.addView(actions)
 
+        // Keep the copyable companion event history above the optional
+        // diagnostic recorder. Its own scroll area prevents long histories
+        // from stretching the entire Logs page.
         logCountText = textView("0 lines", 14f, COLOR_TEXT_SECONDARY).apply {
             setPadding(0, dp(14), 0, dp(8))
         }
@@ -815,15 +851,106 @@ class MainActivity : AppCompatActivity() {
             setTextIsSelectable(true)
             setLineSpacing(0f, 1.14f)
         }
-        logCard.addView(logTextView)
+        val logScroll = object : ScrollView(this) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        // Only reserve the gesture for the inner history when
+                        // there is actually something to scroll inside it.
+                        if (canScrollVertically(1) || canScrollVertically(-1)) {
+                            parent?.requestDisallowInterceptTouchEvent(true)
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                }
+                return super.dispatchTouchEvent(event)
+            }
+        }.apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        logScroll.addView(logTextView, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        logCard.addView(logScroll, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(260)
+        ))
         container.addView(logCard)
 
         container.addView(verticalGap(14))
         container.addView(textView(
-            "Shows high-signal GoneSmart activity such as verified actions, state changes, fallbacks and failures. For deeper diagnostics, capture Android Logcat and filter by GoneSmart, GoneSmartCompat, GoneSmartPlaylist, GoneSmartPlaylistBridge, GoneSmartFlip, GoneSmartTrackMix, GoneSmartAudioProfiles or GoneSmartAudioApply. When reporting a problem, copy this Logs view first and attach filtered Logcat when detailed diagnosis is needed.",
+            "The activity history above is a concise summary. For sporadic playback bugs, start a bounded diagnostic recording before listening. Snapshots are best effort: Android may have already overwritten older Logcat. Exported ZIPs can be attached to a bug report.",
             13f,
             COLOR_MUTED
         ))
+
+        container.addView(verticalGap(24))
+        container.addView(sectionTitle("DEBUG CAPTURE"))
+        diagnosticStatusText = textView("", 13f, COLOR_TEXT_SECONDARY)
+        container.addView(diagnosticStatusText)
+        container.addView(verticalGap(8))
+        container.addView(actionButton("Save available Logcat (up to 5 min)") {
+            saveDiagnosticSnapshot()
+        })
+        container.addView(verticalGap(8))
+        diagnosticRecordingButton = outlineButton("Start recording") {
+            toggleDiagnosticRecording()
+        }
+        container.addView(diagnosticRecordingButton)
+        container.addView(verticalGap(8))
+        container.addView(outlineButton("Share recorded log") {
+            shareDiagnosticRecording()
+        })
+        container.addView(verticalGap(8))
+        diagnosticRootButton = outlineButton("Use root for diagnostics") {
+            toggleRootDiagnosticCapture()
+        }
+        container.addView(diagnosticRootButton)
+        container.addView(verticalGap(16))
+        container.addView(textView(
+            "ANDROID LOGCAT BUFFER (OPTIONAL)", 12.5f, COLOR_TEXT_SECONDARY
+        ))
+        diagnosticBufferStatusText = textView(
+            "Not checked on this device. Checking does not change Android settings.",
+            13f, COLOR_TEXT_SECONDARY
+        )
+        container.addView(diagnosticBufferStatusText)
+        container.addView(verticalGap(8))
+        container.addView(outlineButton("Check current buffer sizes") {
+            inspectDiagnosticBuffers()
+        })
+        container.addView(verticalGap(8))
+        diagnosticBufferChangeButton = outlineButton("Increase main buffer to 8 MiB") {
+            confirmDiagnosticBufferChange()
+        }
+        container.addView(diagnosticBufferChangeButton)
+        container.addView(verticalGap(8))
+        diagnosticBufferRestoreButton = outlineButton("Restore previous main buffer size") {
+            GoneSmartDiagnosticCapture.previousMainBufferBytes(this)?.let {
+                confirmDiagnosticBufferRestore(it)
+            }
+        }
+        container.addView(diagnosticBufferRestoreButton)
+        container.addView(verticalGap(8))
+        container.addView(textView(
+            "Captures GMMP and GoneSmart Android Logcat, not only the activity history above. " +
+                "A snapshot requests the previous five minutes but Android may retain only seconds of them. " +
+                "The ZIP reports the earliest/latest captured entries and includes the companion event history. " +
+                "Continuous recording keeps up to 6 MB of rotating traces while its visible notification is active. " +
+                "Log access can be enabled with Root, on-device Shizuku + aShell, or PC ADB. " +
+                "Android 13+ limits background Logcat without Root; optionally enable the root recorder for longer captures. " +
+                "Buffer size checking is one-shot. Increasing the system-wide main ring buffer requires " +
+                "root and separate confirmation, uses additional RAM until restored or reset, and does not " +
+                "start a recording. It can extend history but cannot guarantee five minutes. " +
+                "Logs may contain track names and local paths.",
+            12.5f,
+            COLOR_MUTED
+        ))
+
         return scrollPage(container)
     }
 
@@ -973,14 +1100,14 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(12))
         container.addView(infoCard(
             title = "Xposed / LSPatch",
-            body = "The rooted setup targets the modern libxposed API 102 implementation in Vector 2.2 or newer. LSPatch 1.2 is documented as an experimental no-root path, but it has not yet been validated as thoroughly as the rooted Vector setup."
+            body = "The rooted setup targets the modern libxposed API 102 implementation in Vector 2.2 or newer. LSPatch 1.2 is documented as an experimental no-root path and has not been tested by the maintainer."
         ))
 
         container.addView(verticalGap(22))
         container.addView(sectionTitle("TROUBLESHOOTING"))
         container.addView(infoCard(
             title = "Module not active?",
-            body = "Make sure GoneSmart is enabled for gonemad.gmmp in your Xposed framework. If hooks do not refresh after a module update, use Restart GMMP below. The Logs tab is the first support view: it keeps concise verified actions, state changes, fallbacks and failures without per-track debug noise. Copy it when reporting an issue. If deeper diagnosis is needed, capture Android Logcat with the GoneSmart-family tags listed below the Logs view."
+            body = "Make sure GoneSmart is enabled for gonemad.gmmp in your Xposed framework. If hooks do not refresh after a module update, use Restart GMMP below. The Logs tab is the first support view: it keeps concise verified actions, state changes, fallbacks and failures without per-track debug noise. Copy it when reporting an issue. If deeper diagnosis is needed, use Logs → Debug Capture to export the UID-filtered GMMP and GoneSmart Logcat ZIP. Review the ZIP before sharing."
         ))
         container.addView(verticalGap(14))
         container.addView(outlineButton("Restart GMMP") { restartGmmp() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
@@ -1365,6 +1492,42 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshLogs() {
         if (!::logTextView.isInitialized) return
+        val access = GoneSmartDiagnosticCapture.hasLogAccess(this)
+        val recording = GoneSmartDiagnosticCapture.recordingRequested(this)
+        val root = GoneSmartDiagnosticCapture.rootCaptureApproved(this)
+        diagnosticStatusText?.text = when {
+            !access -> "Logcat permission required • tap a capture button to choose Root, Shizuku or ADB"
+            recording -> "Recording enabled (${if (root) "Root" else "READ_LOGS"}) • use notification to stop"
+            root -> "Ready • root Logcat enabled • recent snapshots depend on Android retention"
+            else -> "Ready • recent snapshots depend on Android retention"
+        }
+        diagnosticRecordingButton?.text = if (recording) "Stop recording" else "Start recording"
+        diagnosticRootButton?.visibility =
+            if (Build.VERSION.SDK_INT >= 33 && access) View.VISIBLE else View.GONE
+        diagnosticRootButton?.text =
+            if (root) "Disable root diagnostics" else "Use root for diagnostics"
+        diagnosticBufferChangeButton?.text = "Increase main buffer to 8 MiB"
+        val savedOriginalBuffer = GoneSmartDiagnosticCapture.previousMainBufferBytes(this)
+        diagnosticBufferRestoreButton?.visibility =
+            if (savedOriginalBuffer != null) {
+                View.VISIBLE
+            } else View.GONE
+        // Root is already opt-in. Check once per Activity whether Android
+        // reset logd across a reboot, without blocking the UI or changing
+        // the system-wide buffer implicitly.
+        if (savedOriginalBuffer != null && root && !diagnosticBufferResetCheckedThisSession) {
+            diagnosticBufferResetCheckedThisSession = true
+            Thread({
+                val cleared = runCatching {
+                    GoneSmartDiagnosticCapture.clearStaleMainBufferRestore(applicationContext)
+                }.getOrDefault(false)
+                if (cleared) runOnUiThread {
+                    diagnosticBufferStatusText?.text =
+                        "Android already reset main to its original size; Restore is no longer needed."
+                    refreshLogs()
+                }
+            }, "GoneSmartLogcatResetCheck").start()
+        }
         val text = localizedFeatureLogs(GoneSmartEventStore.logText(this))
         val lines = text.lineSequence().filter { it.isNotBlank() }.toList()
         val summary = GoneSmartEventStore.summary(this)
@@ -1376,6 +1539,439 @@ class MainActivity : AppCompatActivity() {
         } else {
             lines.joinToString("\n")
         }
+    }
+
+    private fun requireDiagnosticAccess(): Boolean {
+        if (GoneSmartDiagnosticCapture.hasLogAccess(this)) return true
+        AlertDialog.Builder(this)
+            .setTitle("Enable detailed GMMP logs")
+            .setMessage(
+                "Android restricts access to other apps' Logcat data. Choose how to grant " +
+                    "GoneSmart the READ_LOGS permission.\n\n" +
+                    "Root: approve one Magisk/SuperSU prompt; no PC needed.\n\n" +
+                    "Without root: use Shizuku + aShell on your phone, or a computer with ADB.\n\n" +
+                    "Logs can contain private information; only enable this on a device you control."
+            )
+            .setPositiveButton("Grant via root") { _, _ ->
+                confirmRootDiagnosticGrant()
+            }
+            .setNeutralButton("Without root") { _, _ ->
+                showNonRootDiagnosticSetup()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+        return false
+    }
+
+    private fun inspectDiagnosticBuffers() {
+        if (diagnosticBufferBusy) return
+        diagnosticBufferBusy = true
+        diagnosticBufferStatusText?.text = "Checking Android Logcat buffer capacities…"
+        Thread({
+            val result = runCatching {
+                val cleared = GoneSmartDiagnosticCapture.clearStaleMainBufferRestore(
+                    applicationContext
+                )
+                val display = LogcatBufferPolicy.display(
+                    GoneSmartDiagnosticCapture.inspectLogcatBuffers(applicationContext)
+                )
+                if (cleared) "$display\nAndroid already restored its original size; saved restore state cleared."
+                else display
+            }
+            runOnUiThread {
+                diagnosticBufferBusy = false
+                result.onSuccess {
+                    diagnosticBufferStatusText?.text = it
+                    refreshLogs()
+                }
+                    .onFailure {
+                        diagnosticBufferStatusText?.text =
+                            "Could not read sizes. Root or ADB log access may be required."
+                        showDiagnosticError(it)
+                    }
+            }
+        }, "GoneSmartLogcatBufferInspect").start()
+    }
+
+    private fun confirmDiagnosticBufferChange() {
+        if (diagnosticBufferBusy) return
+        if (!GoneSmartDiagnosticCapture.rootCaptureApproved(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("Root access required")
+                .setMessage(
+                    "Changing Android's system-wide Logcat buffer requires root. " +
+                        "Enable diagnostic root access first, then return to this button. " +
+                        "No buffer settings will change during permission setup."
+                )
+                .setPositiveButton("Enable root access") { _, _ -> confirmRootDiagnosticGrant() }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
+        diagnosticBufferBusy = true
+        diagnosticBufferStatusText?.text = "Checking the current size before offering a change…"
+        Thread({
+            val result = runCatching {
+                GoneSmartDiagnosticCapture.inspectLogcatBuffers(applicationContext)
+            }
+            runOnUiThread {
+                diagnosticBufferBusy = false
+                result.onSuccess { buffers ->
+                    diagnosticBufferStatusText?.text = LogcatBufferPolicy.display(buffers)
+                    val main = buffers.getValue("main").sizeBytes
+                    val savedOriginal = GoneSmartDiagnosticCapture.previousMainBufferBytes(this)
+                    if (savedOriginal != null && savedOriginal != main) {
+                        AlertDialog.Builder(this)
+                            .setTitle("Restore state still active")
+                            .setMessage(
+                                "GoneSmart saved ${LogcatBufferPolicy.format(savedOriginal)} " +
+                                    "as the previous buffer size. Android now reports " +
+                                    "${LogcatBufferPolicy.format(main)}. Restore the previous " +
+                                    "size or inspect the external change before increasing again."
+                            )
+                            .setPositiveButton("OK", null)
+                            .show()
+                    } else if (main >= LogcatBufferPolicy.TARGET_MAIN_BYTES) {
+                        AlertDialog.Builder(this)
+                            .setTitle("Already at least 8 MiB")
+                            .setMessage(
+                                "Android already uses ${LogcatBufferPolicy.format(main)} for " +
+                                    "the main Logcat buffer. GoneSmart has not changed it."
+                            )
+                            .setPositiveButton("OK", null)
+                            .show()
+                    } else if (!LogcatBufferPolicy.restorable(main)) {
+                        showDiagnosticError(IllegalStateException(
+                            "The original size cannot be safely saved for restoration."
+                        ))
+                    } else {
+                        AlertDialog.Builder(this)
+                            .setTitle("Increase Android main Logcat buffer?")
+                            .setMessage(
+                                "Current main buffer: ${LogcatBufferPolicy.format(main)}.\n" +
+                                    "Proposed: 8 MiB (only main; system/crash unchanged).\n\n" +
+                                    "This system-wide setting may use up to " +
+                                    "${LogcatBufferPolicy.format(LogcatBufferPolicy.TARGET_MAIN_BYTES - main)} " +
+                                    "additional RAM while active. No recording service will run. " +
+                                    "This helps retain future logs, but does not guarantee five " +
+                                    "minutes or recover already overwritten messages.\n\n" +
+                                    "GoneSmart will remember the previous size and provide a " +
+                                    "separate Restore button. If Android already reset the " +
+                                    "buffer to its saved original after a reboot, the stale " +
+                                    "restore record will be cleared before increasing again."
+                            )
+                            .setPositiveButton("Increase to 8 MiB") { _, _ ->
+                                executeDiagnosticBufferChange(restore = false)
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                }.onFailure(::showDiagnosticError)
+            }
+        }, "GoneSmartLogcatBufferPrecheck").start()
+    }
+
+    private fun confirmDiagnosticBufferRestore(previous: Long) {
+        if (diagnosticBufferBusy) return
+        diagnosticBufferBusy = true
+        diagnosticBufferStatusText?.text = "Checking current buffer size before restoration…"
+        Thread({
+            val result = runCatching {
+                GoneSmartDiagnosticCapture.inspectLogcatBuffers(applicationContext)
+            }
+            runOnUiThread {
+                diagnosticBufferBusy = false
+                result.onSuccess { buffers ->
+                    diagnosticBufferStatusText?.text = LogcatBufferPolicy.display(buffers)
+                    val current = buffers.getValue("main").sizeBytes
+                    val applied = GoneSmartDiagnosticCapture.appliedMainBufferBytes(this)
+                    val state = LogcatBufferPolicy.restoreState(previous, applied, current)
+                    if (state == LogcatBufferPolicy.RestoreState.CHANGED_EXTERNALLY) {
+                        AlertDialog.Builder(this)
+                            .setTitle("Main buffer changed elsewhere")
+                            .setMessage(
+                                "GoneSmart last applied ${LogcatBufferPolicy.format(applied!!)}, " +
+                                    "but Android now reports ${LogcatBufferPolicy.format(current)}. " +
+                                    "To avoid overwriting another setting, no restoration " +
+                                    "will be attempted."
+                            )
+                            .setPositiveButton("OK", null)
+                            .show()
+                        return@onSuccess
+                    }
+                    val legacy = state ==
+                        LogcatBufferPolicy.RestoreState.LEGACY_APPLIED_SIZE_UNKNOWN
+                    val explanation = when {
+                        state == LogcatBufferPolicy.RestoreState.ALREADY_ORIGINAL ->
+                            "Android already reports the saved original size " +
+                                "(${LogcatBufferPolicy.format(previous)}). " +
+                                "GoneSmart will only clear the saved restore state."
+                        legacy ->
+                            "The older GoneSmart build saved the original main buffer size " +
+                                "(${LogcatBufferPolicy.format(previous)}), but not the size " +
+                                "Android actually accepted. Android now reports " +
+                                "${LogcatBufferPolicy.format(current)}.\n\n" +
+                                "Restoring will replace that current size with the saved " +
+                                "original. If you changed the buffer manually afterward, " +
+                                "that newer setting will also be overwritten."
+                        else ->
+                            "GoneSmart previously changed main to " +
+                                "${LogcatBufferPolicy.format(current)}. " +
+                                "Restore the saved original " +
+                                "${LogcatBufferPolicy.format(previous)}?"
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle(if (legacy) "Restore size saved by older build?"
+                            else "Restore main Logcat buffer?")
+                        .setMessage("$explanation\n\nSystem/crash buffers will remain unchanged.")
+                        .setPositiveButton("Restore") { _, _ ->
+                            executeDiagnosticBufferChange(
+                                restore = true,
+                                confirmedCurrentBytes = current,
+                                allowLegacyUnverified = legacy
+                            )
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }.onFailure(::showDiagnosticError)
+            }
+        }, "GoneSmartLogcatBufferRestorePrecheck").start()
+    }
+
+    private fun executeDiagnosticBufferChange(
+        restore: Boolean,
+        confirmedCurrentBytes: Long? = null,
+        allowLegacyUnverified: Boolean = false
+    ) {
+        if (diagnosticBufferBusy) return
+        diagnosticBufferBusy = true
+        diagnosticBufferStatusText?.text =
+            if (restore) "Restoring main Logcat buffer…" else "Setting main Logcat buffer…"
+        Thread({
+            val result = runCatching {
+                val message = if (restore) {
+                    GoneSmartDiagnosticCapture.restoreMainBuffer(
+                        applicationContext,
+                        requireNotNull(confirmedCurrentBytes),
+                        allowLegacyUnverified
+                    )
+                } else {
+                    val (before, after) = GoneSmartDiagnosticCapture.enlargeMainBuffer(applicationContext)
+                    if (before == after) "Already at ${LogcatBufferPolicy.format(after)}; unchanged."
+                    else "Main Logcat buffer: ${LogcatBufferPolicy.format(before)} → " +
+                        "${LogcatBufferPolicy.format(after)}" +
+                        (if (after < LogcatBufferPolicy.TARGET_MAIN_BYTES) {
+                            " (Android accepted less than the requested 8 MiB; restore available)."
+                        } else " (restore available).")
+                }
+                val sizes = LogcatBufferPolicy.display(
+                    GoneSmartDiagnosticCapture.inspectLogcatBuffers(applicationContext)
+                )
+                "$message\n$sizes"
+            }
+            runOnUiThread {
+                diagnosticBufferBusy = false
+                result.onSuccess { diagnosticBufferStatusText?.text = it }
+                    .onFailure {
+                        diagnosticBufferStatusText?.text =
+                            "Could not verify the buffer change; check sizes before retrying."
+                        showDiagnosticError(it)
+                    }
+                refreshLogs()
+            }
+        }, "GoneSmartLogcatBufferChange").start()
+    }
+
+    private fun toggleRootDiagnosticCapture() {
+        if (GoneSmartDiagnosticCapture.recordingRequested(this)) {
+            Toast.makeText(
+                this, "Stop recording before changing the capture mode.", Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        if (GoneSmartDiagnosticCapture.rootCaptureApproved(this)) {
+            val previous = GoneSmartDiagnosticCapture.previousMainBufferBytes(this)
+            if (previous != null) {
+                AlertDialog.Builder(this)
+                    .setTitle("Leave the enlarged Logcat buffer active?")
+                    .setMessage(
+                        "Disabling diagnostic root access will not undo the system-wide " +
+                            "main Logcat buffer change. Restore the saved previous size " +
+                            "(${LogcatBufferPolicy.format(previous)}) first if you want " +
+                            "to release that extra buffer capacity."
+                    )
+                    .setPositiveButton("Disable root anyway") { _, _ ->
+                        GoneSmartDiagnosticCapture.setRootCaptureApproved(this, false)
+                        refreshLogs()
+                    }
+                    .setNegativeButton("Keep root access", null)
+                    .show()
+            } else {
+                GoneSmartDiagnosticCapture.setRootCaptureApproved(this, false)
+                refreshLogs()
+            }
+        } else {
+            confirmRootDiagnosticGrant()
+        }
+    }
+
+    private fun confirmRootDiagnosticGrant() {
+        if (diagnosticGrantBusy) return
+        AlertDialog.Builder(this)
+            .setTitle("Enable privileged diagnostic logging?")
+            .setMessage(
+                "GoneSmart will ask Magisk/SuperSU for root access. It will verify the root identity " +
+                    "and, if necessary, grant:\n\n" +
+                    DiagnosticPermissionCommands.LOCAL_SHELL_GRANT +
+                    "\n\nAfter approval, GoneSmart will also run UID-filtered Logcat under root " +
+                    "when you explicitly save logs or start a recording. This avoids Android 13+ " +
+                    "background restrictions. Only GMMP and GoneSmart UIDs are requested, " +
+                    "exports stay local until you share them, and recording can be stopped. " +
+                    "A separate, explicitly confirmed button can also change the system-wide " +
+                    "main Logcat buffer size; granting root alone never changes it. " +
+                    "System logs can still contain private information."
+            )
+            .setPositiveButton("Request root") { _, _ -> grantDiagnosticViaRoot() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun grantDiagnosticViaRoot() {
+        if (diagnosticGrantBusy) return
+        diagnosticGrantBusy = true
+        diagnosticStatusText?.text = "Waiting for root approval (Magisk)…"
+        Thread({
+            val result = runCatching {
+                GoneSmartLogPermissionSetup.grantViaRoot(applicationContext)
+            }
+            runOnUiThread {
+                diagnosticGrantBusy = false
+                result.onSuccess {
+                    Toast.makeText(
+                        this, "Logcat access granted. You can now capture logs.", Toast.LENGTH_LONG
+                    ).show()
+                }.onFailure(::showDiagnosticError)
+                refreshLogs()
+            }
+        }, "GoneSmartRootLogGrant").start()
+    }
+
+    private fun showNonRootDiagnosticSetup() {
+        AlertDialog.Builder(this)
+            .setTitle("Enable logs without root")
+            .setMessage(
+                "No PC (Android 11+): Install Shizuku and start it through Android's " +
+                    "Wireless debugging developer option, then use aShell with Shizuku " +
+                    "access. In aShell run:\n\n" +
+                    DiagnosticPermissionCommands.LOCAL_SHELL_GRANT +
+                    "\n\nShizuku setup: https://shizuku.rikka.app/guide/setup/\n\n" +
+                    "Alternatively, on a PC with USB debugging run:\n\n" +
+                    DiagnosticPermissionCommands.ADB_GRANT +
+                    "\n\nA normal Android app cannot directly approve READ_LOGS without " +
+                    "root, shell/ADB or a privileged service. Once granted, return here and " +
+                    "use Save last 5 minutes or Start recording."
+            )
+            .setPositiveButton("Copy phone command") { _, _ ->
+                copyDiagnosticCommand(DiagnosticPermissionCommands.LOCAL_SHELL_GRANT)
+            }
+            .setNeutralButton("Copy PC command") { _, _ ->
+                copyDiagnosticCommand(DiagnosticPermissionCommands.ADB_GRANT)
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun copyDiagnosticCommand(command: String) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("GoneSmart Logcat access", command))
+        Toast.makeText(this, "Permission command copied", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun saveDiagnosticSnapshot() {
+        if (!requireDiagnosticAccess() || diagnosticCaptureBusy) return
+        diagnosticCaptureBusy = true
+        diagnosticStatusText?.text = "Collecting available Logcat (up to 5 minutes)…"
+        Thread({
+            val result = runCatching { GoneSmartDiagnosticCapture.snapshot(applicationContext) }
+            runOnUiThread {
+                diagnosticCaptureBusy = false
+                result.onSuccess { shareDiagnosticZip(it) }
+                    .onFailure { showDiagnosticError(it) }
+                refreshLogs()
+            }
+        }, "GoneSmartSnapshotExport").start()
+    }
+
+    private fun toggleDiagnosticRecording() {
+        if (GoneSmartDiagnosticCapture.recordingRequested(this)) {
+            GoneSmartDiagnosticCapture.setRecordingRequested(this, false)
+            stopService(Intent(this, GoneSmartLogCaptureService::class.java))
+            refreshLogs()
+            return
+        }
+        if (!requireDiagnosticAccess()) return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+        ) {
+            diagnosticNotificationRequest.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        startDiagnosticRecording()
+    }
+
+    private fun startDiagnosticRecording() {
+        val launched = runCatching {
+            GoneSmartDiagnosticCapture.setRecordingRequested(this, true)
+            ContextCompat.startForegroundService(
+                this, Intent(this, GoneSmartLogCaptureService::class.java)
+                    .setAction(GoneSmartLogCaptureService.ACTION_START)
+            )
+        }
+        launched.onFailure {
+            GoneSmartDiagnosticCapture.setRecordingRequested(this, false)
+            showDiagnosticError(it)
+        }
+        refreshLogs()
+    }
+
+    private fun shareDiagnosticRecording() {
+        if (diagnosticCaptureBusy) return
+        diagnosticCaptureBusy = true
+        diagnosticStatusText?.text = "Preparing recorded trace…"
+        Thread({
+            val result = runCatching {
+                GoneSmartDiagnosticCapture.exportRecording(applicationContext)
+            }
+            runOnUiThread {
+                diagnosticCaptureBusy = false
+                result.onSuccess { shareDiagnosticZip(it) }
+                    .onFailure { showDiagnosticError(it) }
+                refreshLogs()
+            }
+        }, "GoneSmartRecordingExport").start()
+    }
+
+    private fun shareDiagnosticZip(file: File) {
+        runCatching {
+            val uri = GoneSmartDiagnosticCapture.shareUri(this, file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/zip"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                clipData = ClipData.newUri(contentResolver, "GoneSmart diagnostics", uri)
+            }
+            startActivity(Intent.createChooser(intent, "Share GoneSmart diagnostic logs"))
+        }.onFailure(::showDiagnosticError)
+    }
+
+    private fun showDiagnosticError(error: Throwable) {
+        Log.w("GoneSmartDiagnostics", "Diagnostic action failed", error)
+        AlertDialog.Builder(this)
+            .setTitle("Diagnostic capture unavailable")
+            .setMessage(error.message ?: "Unable to capture logs. Please check ADB permission and try again.")
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun showGmmpUpdateWarningIfNeeded() {

@@ -12,7 +12,7 @@ I'll keep this first post updated and use the thread replies for future releases
 [url=https://github.com/alagga/GoneSmart]https://github.com/alagga/GoneSmart[/url]
 
 [b]Current release:[/b]
-[url=https://github.com/alagga/GoneSmart/releases/tag/v0.5.0-rc.1]GoneSmart v0.5.0-rc.1[/url]
+[url=https://github.com/alagga/GoneSmart/releases/tag/v0.5.0]GoneSmart v0.5.0[/url]
 
 
 [b]What is GoneSmart?[/b]
@@ -26,7 +26,7 @@ GoneSmart keeps GMMP as the actual music player and adds extra functionality aro
 • Session-aware recommendations based on the current and recently selected tracks
 • Local Playlist Affinity + ListenBrainz + Last.fm
 • Smart defaults plus optional Custom provider controls
-• Controlled variety, rating/matching preferences and recommendation caching
+• Controlled variety, improved remix/genre matching and asynchronous recommendation caching
 • Only selects music that exists in your GMMP library
 • Optional fallback to GMMP's normal Auto-DJ
 • Player indicator showing GoneSmart Auto-DJ status
@@ -39,7 +39,7 @@ GoneSmart keeps GMMP as the actual music player and adds extra functionality aro
 • Individual Effects overrides such as Balance, Limiter, Bass boost, Tempo, Virtualizer and Amplifier
 
 [b]Playlist & Smart-Playlist tools[/b]
-• Playlist folders and Smart-Playlist folders
+• Native-style Playlist and Smart-Playlist folder navigation, creation and moving
 • Multi-selection
 • Playlist Link – use a normal playlist as a live source inside a Smart Playlist
 
@@ -52,13 +52,13 @@ GoneSmart keeps GMMP as the actual music player and adds extra functionality aro
 • Module and GMMP status
 • Smart DJ, Audio Profiles and UI settings
 • Compatibility information
-• High-level activity/error logs
+• High-level activity/error logs, recent Logcat export and optional bounded recording
 • Update checking and built-in help
 
 
 [b]Current compatibility[/b]
 
-• [b]GoneSmart:[/b] v0.5.0-rc.1
+• [b]GoneSmart:[/b] v0.5.0
 • [b]Tested GMMP version:[/b] 4.2.1
 • [b]Android:[/b] 8.0+
 • [b]Hooking API:[/b] libxposed API 102
@@ -79,9 +79,16 @@ If you run into something that looks like a GMMP bug, please disable GoneSmart f
 GoneSmart integrates with GMMP internals, so a future GMMP update can temporarily break compatibility. I recommend disabling automatic Play Store updates for GMMP and checking the tested GMMP version here or on GitHub before updating manually. GoneSmart also warns when it detects a different GMMP version.
 
 
-[b]0.5.0 release candidate[/b]
+[b]What's new in 0.5.0[/b]
 
-The 0.5.0 candidate combines Bluetooth Audio Profiles, the smarter Auto-DJ provider blend and the accepted GMMP 4.2.1 Playlist Link / Track Auto-DJ compatibility work. The release candidate is for combined testing before the stable 0.5.0 release.
+Faster asynchronous Smart Auto-DJ and Track Auto-DJ, more reliable playback transitions, improved recommendation matching, a more native GMMP-style folder UI, Bluetooth Audio Profiles, easier log exports and numerous bug fixes.
+
+[b]What's next[/b]
+
+GMMP Wrapped (working title): exploring a Spotify Wrapped-inspired annual listening recap.
+Local Folder Affinity: exploring local music folder structure as an additional Smart Auto-DJ recommendation signal.
+Smart Playlist Affinity: exploring optional Smart Playlist-based recommendations.
+These ideas are not included in the current release.
 
 
 [b]Feedback & bug reports[/b]

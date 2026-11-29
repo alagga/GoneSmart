@@ -64,7 +64,7 @@ internal class PlaylistMultiSelectController {
         var livePrimary: Int? = null
         var liveAccent: Int? = null
         var liveFabAccent: Int? = null
-        var fabPaletteSubscribed = false
+        var fabPaletteSubscription: NativeGmmpAccent.Subscription? = null
         var nativeTheme: Any? = null
         var nativeAccentAttr: Int = 0
         var nativePrimaryAttr: Int = 0
@@ -124,6 +124,10 @@ internal class PlaylistMultiSelectController {
 
     fun nativeContextBarColor(list: ViewGroup): Int? =
         (findContextBar(list.rootView)?.background as? ColorDrawable)?.color
+
+    /** Current verified GMMP playlist FAB identity, not its stale theme attr. */
+    fun nativePlaylistFabTint(view: View): Int? =
+        semanticNativeFabTint(view)
 
     /**
      * Normal Playlists multi-select is GMMP-owned and therefore the strongest
@@ -333,6 +337,10 @@ internal class PlaylistMultiSelectController {
         message: CharSequence?
     ) {
         if (toast == null || context == null || message == null) return
+        // The combined summary uses a different text, but an explicit
+        // construction guard keeps it independent of host string variants.
+        if (constructingSummaryToast.get() == true) return
+        identifyNativeMultiResultToast(toast, context, message.toString())
         val insideCreate = pickerCreateOnlyScope.isActive()
         val now = android.os.SystemClock.elapsedRealtime()
         val pending = synchronized(nativeZeroToastLock) {
@@ -361,6 +369,57 @@ internal class PlaylistMultiSelectController {
             if (insideCreate) zeroToastInCurrentCreate.set(true)
             Log.i(TAG, "PICKER CREATE ONLY | native 0-file toast identified")
         }
+    }
+
+    private fun identifyNativeMultiResultToast(
+        toast: Toast,
+        context: Context,
+        message: String
+    ) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val batch = synchronized(navigationLock) {
+            pendingNativeToastBatch?.takeIf {
+                it.toastScopeExpiresAtMs >= now &&
+                    it.context.packageName == context.packageName &&
+                    it.requestedDestinations > 1
+            }
+        } ?: return
+
+        val nativeId = context.resources.getIdentifier(
+            "add_to_playlist_toast", "string", context.packageName
+        )
+        if (nativeId == 0) return
+        // GMMP 4.2.1's native picker is io3(List), not the historical
+        // io3(ho3,boolean). Determine track count from GMMP's actual
+        // localized native result, never from obsolete R8 fields.
+        val nativeCount = NativeMultiPlaylistToastPolicy.resolveNativeCount(
+            actualMessage = message,
+            knownCount = batch.sourceCount,
+            localizedMessage = { count ->
+                runCatching { context.getString(nativeId, count) }.getOrNull()
+            }
+        ) ?: return
+
+        synchronized(navigationLock) {
+            if (pendingNativeToastBatch !== batch ||
+                !NativeMultiPlaylistToastPolicy.shouldTag(
+                    actualMessage = message,
+                    nativeMessage = message,
+                    sourceCount = nativeCount,
+                    requestedDestinations = batch.requestedDestinations,
+                    taggedCount = batch.nativeToastsIdentified,
+                    nowMs = now,
+                    expiresAtMs = batch.toastScopeExpiresAtMs
+                ) || (batch.sourceCount > 0 && batch.sourceCount != nativeCount)
+            ) return
+            if (batch.sourceCount == 0) {
+                batch.sourceCount = nativeCount
+                Log.i(TAG, "MULTI TOAST | sourceCount verified from native result=$nativeCount")
+            }
+            nativeMultiToastCandidates[toast] = batch
+            batch.nativeToastsIdentified++
+        }
+        Log.i(TAG, "MULTI TOAST | exact native result identified")
     }
 
     fun shouldSuppressPickerCreateCloseEvent(event: Any?): Boolean {
@@ -417,21 +476,36 @@ internal class PlaylistMultiSelectController {
      * j83 can detach its fragment before later Rx callbacks finish.
      */
     private class NativeNavigationBatch(
-        val sourceCount: Int,
-        val context: Context
+        var sourceCount: Int,
+        val context: Context,
+        val requestedDestinations: Int,
+        val awaitNativeToasts: Boolean
     ) {
         var closeEventSent = false
+        var nativeCloseEventsObserved = 0
         var successfulDestinations = 0
         var callbacksFinished = 0
         var dispatchFinished = false
         var acceptedDestinations = 0
         var nativeToastsSuppressed = 0
+        var nativeToastsIdentified = 0
+        var toastScopeExpiresAtMs = 0L
+        var nativeToastDeadlineReached = false
         var summaryScheduled = false
     }
 
     private val navigationLock = Any()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val nativeCallbacks = WeakHashMap<Any, NativeNavigationBatch>()
+    // GMMP can construct a native success Toast inside its Rx callback and
+    // call Toast.show() later on another thread. A ThreadLocal on show() is
+    // therefore insufficient: retain *Toast object identity* from makeText().
+    // Only the exact host-localized native result of the active multi-add may
+    // be tagged. The bounded scope never applies to normal single adds.
+    private val nativeMultiToastCandidates =
+        WeakHashMap<Toast, NativeNavigationBatch>()
+    private var pendingNativeToastBatch: NativeNavigationBatch? = null
+    private val constructingSummaryToast = ThreadLocal<Boolean>()
     private val constructingNativeCallback = ThreadLocal<NativeNavigationBatch?>()
     private val runningNativeCallback = ThreadLocal<NativeNavigationBatch?>()
 
@@ -469,21 +543,50 @@ internal class PlaylistMultiSelectController {
         }
     }
 
+    /**
+     * The GMMP 4.2.1 close event can arrive asynchronously, after the
+     * source callback and even after the picker RecyclerView detaches.
+     * The old jd(mode=4) callback ABI is therefore optional evidence.
+     *
+     * A bounded, user-initiated >1-destination transaction is the only
+     * fallback authority. Recognize only the proven native j83 event and
+     * allow its FIRST occurrence; suppress later ones for this transaction
+     * so GMMP cannot pop extra screens and lose its toolbar.
+     */
     fun shouldSuppressNativeCloseEvent(event: Any?): Boolean {
         if (event?.javaClass?.name != "j83") return false
-        val batch = runningNativeCallback.get() ?: return false
+        val now = android.os.SystemClock.elapsedRealtime()
+        val batch = runningNativeCallback.get()
+            ?: constructingNativeCallback.get()
+            ?: synchronized(navigationLock) {
+                pendingNativeToastBatch?.takeIf {
+                    it.dispatchFinished &&
+                        it.acceptedDestinations > 1 &&
+                        now <= it.toastScopeExpiresAtMs
+                }
+            }
+            ?: return false
 
         val suppress = synchronized(navigationLock) {
+            if (!NativePlaylistCloseEventPolicy.eligible(
+                    eventMatches = true,
+                    requestedDestinations = batch.requestedDestinations,
+                    acceptedDestinations = batch.acceptedDestinations,
+                    eventsObserved = batch.nativeCloseEventsObserved,
+                    beforeDeadline = now <= batch.toastScopeExpiresAtMs
+                )
+            ) return false
+            batch.nativeCloseEventsObserved++
             batch.successfulDestinations++
-            if (!batch.closeEventSent) {
-                batch.closeEventSent = true
-                Log.i(TAG, "MULTI NAV | first native close event allowed")
-                false
-            } else {
-                Log.i(TAG, "MULTI NAV | duplicate native close event suppressed")
-                true
-            }
+            val duplicate = batch.closeEventSent
+            batch.closeEventSent = true
+            duplicate
         }
+        Log.i(
+            TAG,
+            if (suppress) "MULTI NAV | duplicate native close suppressed"
+            else "MULTI NAV | first native close allowed"
+        )
         maybeShowNativeSummary(batch)
         return suppress
     }
@@ -505,15 +608,19 @@ internal class PlaylistMultiSelectController {
             Log.i(TAG, "PICKER CREATE ONLY | native 0-file toast suppressed")
             return true
         }
-        // Ordinary multiple-destination native successes are still scoped
-        // to their original jd(mode=4) callback, unchanged by this fix.
-        val batch = runningNativeCallback.get()
-            ?: constructingNativeCallback.get()
-            ?: return false
+        // Async Toast.show() may run after jd.invoke returned. Identity
+        // recorded at makeText() survives the native callback ThreadLocal.
+        val batch = synchronized(navigationLock) {
+            toast?.let { nativeMultiToastCandidates.remove(it) }
+        } ?: return false
         synchronized(navigationLock) {
             batch.nativeToastsSuppressed++
+            // Keep the bounded event guard alive even after the last
+            // native result Toast. The corresponding j83 close event may
+            // still be queued and must not pop a second Playlist screen.
         }
         Log.i(TAG, "MULTI TOAST | individual GMMP result hidden")
+        maybeShowNativeSummary(batch)
         return true
     }
 
@@ -525,6 +632,27 @@ internal class PlaylistMultiSelectController {
         synchronized(navigationLock) {
             batch.acceptedDestinations = accepted
             batch.dispatchFinished = true
+            if (accepted <= 0) {
+                if (pendingNativeToastBatch === batch) pendingNativeToastBatch = null
+            } else {
+                // Covers late native makeText()/show() after the Rx callback.
+                batch.toastScopeExpiresAtMs =
+                    android.os.SystemClock.elapsedRealtime() + 12_000L
+            }
+        }
+        if (accepted > 0) {
+            // End BOTH the pending native Toast and close-event windows.
+            // Zero verified results never produce a fabricated success.
+            // This is not repeated polling or a second native dispatch.
+            mainHandler.postDelayed({
+                synchronized(navigationLock) {
+                    batch.nativeToastDeadlineReached = true
+                    if (pendingNativeToastBatch === batch) {
+                        pendingNativeToastBatch = null
+                    }
+                }
+                maybeShowNativeSummary(batch)
+            }, 5_000L)
         }
         maybeShowNativeSummary(batch)
     }
@@ -534,17 +662,21 @@ internal class PlaylistMultiSelectController {
         // GMMP confirmed zero successful destinations". Emit one final
         // event for either outcome, never intermediate optimistic results.
         val completed = synchronized(navigationLock) {
+            val nativeToastDone = batch.nativeToastsSuppressed >=
+                batch.acceptedDestinations || batch.nativeToastDeadlineReached
             if (batch.summaryScheduled ||
                 !batch.dispatchFinished ||
                 batch.acceptedDestinations <= 0 ||
-                batch.callbacksFinished < batch.acceptedDestinations
+                (batch.awaitNativeToasts && !nativeToastDone) ||
+                (!batch.awaitNativeToasts &&
+                    batch.callbacksFinished < batch.acceptedDestinations)
             ) {
                 null
             } else {
                 batch.summaryScheduled = true
-                batch.successfulDestinations.coerceAtMost(
-                    batch.acceptedDestinations
-                )
+                (if (batch.awaitNativeToasts) batch.nativeToastsSuppressed
+                 else maxOf(batch.successfulDestinations, batch.nativeToastsSuppressed))
+                    .coerceAtMost(batch.acceptedDestinations)
             }
         } ?: return
         if (completed == 0) {
@@ -600,7 +732,14 @@ internal class PlaylistMultiSelectController {
         // Post outside the jd callback's thread-local scope. Otherwise our
         // own summary Toast would be swallowed by the native Toast hook.
         mainHandler.post {
-            Toast.makeText(batch.context, message, Toast.LENGTH_SHORT).show()
+            val previous = constructingSummaryToast.get()
+            constructingSummaryToast.set(true)
+            try {
+                Toast.makeText(batch.context, message, Toast.LENGTH_SHORT).show()
+            } finally {
+                if (previous == null) constructingSummaryToast.remove()
+                else constructingSummaryToast.set(previous)
+            }
             Log.i(
                 TAG,
                 "MULTI TOAST | combined=$message" +
@@ -648,6 +787,8 @@ internal class PlaylistMultiSelectController {
         if (resourceName(fab) != "playlistFab") return
         if (session.fab === fab) return
 
+        session.fabPaletteSubscription?.dispose()
+        session.fabPaletteSubscription = null
         session.fab = fab
         materialFabTint(fab)?.let { nativeColor ->
             session.liveFabAccent = nativeColor
@@ -1257,127 +1398,37 @@ internal class PlaylistMultiSelectController {
      * so our queue-style selection cannot get stuck on an old color.
      */
     private fun observeNativeFabColor(session: Session) {
-        if (session.fabPaletteSubscribed) return
+        if (session.fabPaletteSubscription != null) return
         val fab = session.fab ?: return
-        val theme = session.nativeTheme ?: return
-        val list = session.list ?: return
-        val loader = session.fragment.javaClass.classLoader ?: return
-
         runCatching {
-            val getter = generateSequence<Class<*>>(fab.javaClass) {
-                it.superclass
-            }.mapNotNull { klass ->
-                klass.declaredMethods.firstOrNull {
-                    it.name == "getColorValue" && it.parameterCount == 0
-                }
-            }.firstOrNull() ?: return
-
+            val getter = generateSequence<Class<*>>(fab.javaClass) { it.superclass }
+                .mapNotNull { klass -> klass.declaredMethods.firstOrNull {
+                    it.name == "getColorValue" && it.parameterCount == 0 &&
+                        it.returnType == String::class.java
+                } }.firstOrNull() ?: return
             getter.isAccessible = true
-            val rawColorValue = getter.invoke(fab) as? String
-                ?: return
-
-            // A regular static FAB color must not override the genuinely
-            // dynamic primary observable (otherwise selection freezes on
-            // whatever accent was active when the picker opened).
-            val dynamicField = generateSequence<Class<*>>(fab.javaClass) {
-                it.superclass
-            }.mapNotNull { klass ->
-                klass.declaredFields.firstOrNull {
-                    it.name == "dynamicColorValue"
-                }
-            }.firstOrNull()
-            dynamicField?.isAccessible = true
-            val dynamicAttribute = dynamicField?.get(fab) as? String
-            if (dynamicAttribute.isNullOrBlank() ||
-                dynamicAttribute != rawColorValue
-            ) {
-                Log.i(
-                    TAG,
-                    "MULTI PALETTE | FAB has no active dynamic color; " +
-                        "following GMMP primary/accent observables"
-                )
-                return
-            }
-            val accentAttr = session.nativeAccentAttr
-            if (accentAttr == 0) return
-
-            val fallback = theme.javaClass.getDeclaredMethod(
-                "b",
-                Int::class.javaPrimitiveType
-            ).apply {
-                isAccessible = true
-            }.invoke(theme, accentAttr) ?: return
-
-            // The obfuscated utility oy0.h(theme, rawAttr, fallback)
-            // is precisely the path used by AestheticFab.onAttachedToWindow.
-            val utility = loader.loadClass("oy0")
-            val observableMethod = utility.declaredMethods.firstOrNull {
-                it.name == "h" &&
-                    it.parameterCount == 3 &&
-                    it.parameterTypes[0].isAssignableFrom(theme.javaClass) &&
-                    it.parameterTypes[1] == String::class.java
-            }?.apply { isAccessible = true } ?: run {
-                Log.i(
-                    TAG,
-                    "MULTI PALETTE | dynamic FAB resolver unavailable; " +
-                        "following verified native palette fallbacks"
-                )
-                return
-            }
-            val observable = observableMethod.invoke(
-                null,
-                theme,
-                rawColorValue,
-                fallback
-            ) ?: return
-
-            val observerType = loader.loadClass("nf3")
-            val observer = Proxy.newProxyInstance(
-                observerType.classLoader,
-                arrayOf(observerType)
-            ) { _, method, args ->
-                when (method.name) {
-                    "a" -> {
-                        val next = args?.firstOrNull() as? Number
-                        if (next != null) {
-                            list.post {
-                                if (active === session) {
-                                    receiveNativePalette(
-                                        session,
-                                        "fab",
-                                        next.toInt()
-                                    )
-                                }
-                            }
-                        }
+            val name = getter.invoke(fab) as? String ?: return
+            val field = generateSequence<Class<*>>(fab.javaClass) { it.superclass }
+                .mapNotNull { klass -> klass.declaredFields.firstOrNull {
+                    it.name == "dynamicColorValue" && it.type == String::class.java
+                } }.firstOrNull() ?: return
+            field.isAccessible = true
+            // Only subscribe if the original native FAB independently
+            // declares this exact dynamic color name.
+            if (name.isBlank() || field.get(fab) != name) return
+            session.fabPaletteSubscription = NativeGmmpAccent.observeVerifiedNamedAccent(
+                fab, name,
+                onColor = { color ->
+                    if (active === session && session.fab === fab) {
+                        receiveNativePalette(session, "fab", color)
                     }
-                    "c" -> args?.firstOrNull()?.let {
-                        session.themeDisposables.add(it)
-                    }
-                    "onError" -> Log.w(
-                        TAG,
-                        "MULTI PALETTE | native FAB observer error",
-                        args?.firstOrNull() as? Throwable
-                    )
+                },
+                onError = { error ->
+                    Log.w(TAG, "MULTI PALETTE | native FAB stream unavailable", error)
                 }
-                null
-            }
-            session.themeObservers.add(observer)
-            observable.javaClass.getMethod("b", observerType)
-                .invoke(observable, observer)
-            session.fabPaletteSubscribed = true
-            Log.i(
-                TAG,
-                "MULTI PALETTE | observing native FAB dynamic color" +
-                    " | rawAttribute=$rawColorValue"
             )
         }.onFailure {
-            Log.w(
-                TAG,
-                "MULTI PALETTE | no native FAB color observable; " +
-                    "using Aesthetic primary/accent",
-                it
-            )
+            Log.w(TAG, "MULTI PALETTE | native FAB color unavailable; retaining native tint", it)
         }
     }
 
@@ -1460,7 +1511,8 @@ internal class PlaylistMultiSelectController {
         session.themeDisposables.clear()
         session.themeObservers.clear()
         session.nativeTheme = null
-        session.fabPaletteSubscribed = false
+        session.fabPaletteSubscription?.dispose()
+        session.fabPaletteSubscription = null
     }
 
     /**
@@ -2009,11 +2061,22 @@ internal class PlaylistMultiSelectController {
 
         val sourceCount = handler?.let(::sourceCount)
             ?.takeIf { it > 0 } ?: 0
-        val navigationBatch = if (targets.size > 1 && sourceCount > 0) {
+        val navigationBatch = if (targets.size > 1) {
             NativeNavigationBatch(
                 sourceCount = sourceCount,
-                context = fab.context
-            )
+                context = fab.context,
+                requestedDestinations = targets.size,
+                awaitNativeToasts = sourceCount == 0 || !pickerCloseGuardReady
+            ).also { batch ->
+                synchronized(navigationLock) {
+                    pendingNativeToastBatch = batch
+                    // A synchronous native result can construct its Toast
+                    // before markNativeDispatchFinished() executes.
+                    batch.acceptedDestinations = targets.size
+                    batch.toastScopeExpiresAtMs =
+                        android.os.SystemClock.elapsedRealtime() + 12_000L
+                }
+            }
         } else null
 
         val originalRuntimeModel =

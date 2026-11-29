@@ -106,7 +106,7 @@ Yes. Playlist/Smart-Playlist folders, both multi-selection options, Playlist Lin
 
 ## How does Track Auto-DJ work, and can I turn it off?
 
-**Track Auto-DJ** appears after **Play next** in an individual song's three-dot menu. It starts that song, keeps it as the first entry of a fresh queue, enables Smart DJ if necessary and lets GMMP Auto-DJ fill the queue to its configured Initial Size. Turn this feature on or off independently under **GoneSmart → UI → Track Auto-DJ**. It is enabled by default for existing users.
+**Track Auto-DJ** appears after **Play next** in an individual song's three-dot menu. It starts the verified selected song, enables Smart DJ if necessary and lets GMMP Auto-DJ build a fresh queue using its configured Initial Size. On the tested async file-start path, recommendations are prepared in the background after playback starts; a cold search can temporarily leave only the seed or a partial queue. Turn this feature on or off independently under **GoneSmart → UI → Track Auto-DJ**. It is enabled by default for existing users.
 
 After a successful, verified mix, GoneSmart displays just **one short confirmation**. GMMP's intermediate Play/Auto-DJ Toasts and Snackbars—including delayed Auto-DJ-rules-changed status UI—are suppressed only during the bounded Track Auto-DJ startup window. A genuine error still produces one warning and detailed information in the Logs tab. If Auto-DJ starts refilling the old queue while a mix is being prepared, GoneSmart temporarily defers further old-session refills, then atomically removes the other native queue entries by their unique queue IDs. No repeated asynchronous queue-clearing commands are needed; the selected song and native playback pointer are verified before filling.
 
@@ -119,13 +119,31 @@ GoneSmart's companion app remains English: its UI, Logs and Help always call the
 The companion app checks the latest published stable GitHub Release at launch and shows the result on **Home → Updates**, without downloading APKs. **Add to Obtainium** opens GoneSmart's GitHub repository in Obtainium; Obtainium then handles notifications, downloads and future APK installation. Prerelease and locally built versions may display as development builds or not compare with stable releases.
 
 
+## How do I capture a sporadic bug without keeping a PC connected?
+
+Open **GoneSmart → Logs → Debug Capture** and tap **Save available Logcat (up to 5 min)** as soon as the bug occurs. The ZIP reports the earliest/latest included Logcat timestamps, so you can see whether the intended period actually survived Android's ring buffer. It also includes the separately retained GoneSmart Logs timeline, which may contain older events. A snapshot cannot retrieve overwritten messages. For intermittent bugs, tap **Start recording** *before* listening and later **Share recorded log**; that opt-in recorder keeps up to approximately 6 MB of trace data, with a visible notification and a Stop action.
+
+When you first try to capture logs, choose an explicit permission-setup method:
+
+- **Grant via root:** rooted devices (e.g. Magisk) can grant `READ_LOGS` directly after confirmation. This also enables an explicitly approved, GMMP/GoneSmart-UID-filtered root Logcat backend for longer recordings. The root backend can be disabled independently in the Logs tab.
+- **Without root or PC:** on Android 11+, configure **Shizuku** with Wireless debugging and use **aShell** to run the copied `pm grant io.github.alagga.gonesmart android.permission.READ_LOGS` command. This needs those other apps but no computer.
+- **With a computer:** use `adb shell pm grant io.github.alagga.gonesmart android.permission.READ_LOGS`.
+
+On **Android 13+**, a non-root READ_LOGS recorder can require additional one-time Android access approval and cannot reliably keep reading after the app goes into the background. For long recordings, explicitly authorized root Logcat is more reliable. Behavior on individual ROMs must still be tested.
+
+The existing **Copy** button copies only GoneSmart's concise event history. Logs may include private file paths and track names; inspect them before sharing. Recording never starts automatically and traces are not uploaded without user action.
+
 ## What are Audio Profiles?
 
 Audio Profiles let GoneSmart remember optional GMMP Equalizer and Effects overrides for Bluetooth outputs. **Standard** is the normal no-Bluetooth GMMP state and remains GMMP-owned. A Bluetooth profile only replaces the groups you explicitly enable; everything else continues to inherit Standard.
 
 ## What happens when I connect, disconnect or switch Bluetooth outputs?
 
-GoneSmart rebuilds the effective audio state from Standard plus the enabled overrides for the active remembered output. Disconnecting restores Standard; switching to another remembered output applies that output's overrides. The normal one-active-Bluetooth-output case is the accepted path. Two different devices that expose exactly the same product name currently share one profile identity.
+GoneSmart rebuilds the effective audio state from Standard plus the enabled overrides for the active remembered output. Disconnecting restores Standard; switching to another remembered output applies that output's overrides. The normal one-active-Bluetooth-output case is the accepted path. Devices with the same model name have separate profiles when Android exposes their distinct Bluetooth addresses. If Android hides the address, an identical product name still falls back to a shared identity.
+
+## How can I remove an old or duplicate Bluetooth profile?
+
+In **Audio Profiles**, select the saved output and choose **Delete saved Bluetooth profile** at the bottom. Confirm to remove that output and its saved Equalizer/Effects overrides from GoneSmart. Disconnect an active output before deleting it. This does not unpair the Bluetooth device or change Standard. A device reconnected later gets a new default profile.
 
 ## What happens if I change the Equalizer band count in GMMP?
 

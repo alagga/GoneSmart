@@ -7,6 +7,29 @@ import org.junit.Test
 import java.util.Locale
 
 class GoneSmartGmmpStringsTest {
+    @Test fun coversAllInstalledGmmp421ResourceLanguages() {
+        val languages = (
+            "af,am,ar,as,az,be,bg,bn,bs,ca,cs,da,de,el,en,es,et,eu,fa,fi,fil," +
+                "fr,gl,gu,he,hi,hr,hu,hy,id,in,is,it,iw,ja,ka,kk,km,kn,ko,ky,lo,lt,lv," +
+                "mk,ml,mn,mr,ms,my,nb,ne,nl,or,pa,pl,pt,ro,ru,si,sk,sl,sq,sr,sv,sw," +
+                "ta,te,th,tl,tr,uk,ur,uz,vi,zh,zu"
+            ).split(",")
+        assertEquals(77, languages.distinct().size)
+        for (raw in languages) {
+            val locale = Locale.forLanguageTag(raw)
+            assertTrue("Move: $raw", GoneSmartGmmpStrings.hasMoveTranslation(locale))
+            assertTrue("Other Locations: $raw", GoneSmartGmmpStrings.hasOtherLocationsTranslation(locale))
+            assertTrue("Creation: $raw", GoneSmartGmmpStrings.hasCreationDialogTranslation(locale))
+        }
+        val filipino = Locale.forLanguageTag("fil-PH")
+        val tagalog = Locale.forLanguageTag("tl-PH")
+        assertEquals("Ilipat", GoneSmartGmmpStrings.move(filipino))
+        assertEquals(GoneSmartGmmpStrings.otherLocations(tagalog),
+            GoneSmartGmmpStrings.otherLocations(filipino))
+        assertEquals(GoneSmartGmmpStrings.creationDialog(tagalog, "New folder"),
+            GoneSmartGmmpStrings.creationDialog(filipino, "New folder"))
+    }
+
     @Test
     fun includesEveryLanguageCodeFromTheVerifiedGmmp420ResourceTable() {
         // Original tested base.apk exposes 76 distinct locale language

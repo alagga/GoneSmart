@@ -69,14 +69,24 @@ class AudioProfileContractTest {
     }
 
     @Test
-    fun bluetoothRouteIdentityCollapsesMultipleAudioTypesForSameNamedDevice() {
-        val a2dp = GoneSmartAudioProfiles.bluetoothRouteId(8, "00:11:22:33:44:55", "SOUNDPEATS Air3 Deluxe HS")
-        val alternateType = GoneSmartAudioProfiles.bluetoothRouteId(26, "", "SOUNDPEATS Air3 Deluxe HS")
-        val other = GoneSmartAudioProfiles.bluetoothRouteId(8, "66:77:88:99:AA:BB", "Car Audio")
+    fun bluetoothRouteIdentityUsesAddressRatherThanSharedModelName() {
+        val first = GoneSmartAudioProfiles.bluetoothRouteId(8, "00:11:22:33:44:55", "Esinkin BT Adapter")
+        val second = GoneSmartAudioProfiles.bluetoothRouteId(8, "66:77:88:99:AA:BB", "Esinkin BT Adapter")
+        val otherAudioType = GoneSmartAudioProfiles.bluetoothRouteId(26, "00:11:22:33:44:55", "Renamed receiver")
 
-        assertEquals(a2dp, alternateType)
-        assertNotEquals(a2dp, other)
-        assertTrue(a2dp.startsWith("bt_"))
+        assertNotEquals(first, second)
+        assertEquals(first, otherAudioType)
+        assertTrue(first.startsWith("bt_"))
+    }
+
+    @Test
+    fun bluetoothRouteIdentityUsesLegacyLabelOnlyWhenAddressIsHidden() {
+        val fallback = GoneSmartAudioProfiles.bluetoothRouteId(8, "", "Esinkin BT Adapter")
+        val sameName = GoneSmartAudioProfiles.bluetoothRouteId(26, null, "esinkin bt adapter")
+        val knownAddress = GoneSmartAudioProfiles.bluetoothRouteId(8, "00:11:22:33:44:55", "Esinkin BT Adapter")
+
+        assertEquals(fallback, sameName)
+        assertNotEquals(fallback, knownAddress)
     }
 
     @Test
@@ -87,6 +97,55 @@ class AudioProfileContractTest {
 
         assertEquals(first, same)
         assertNotEquals(first, other)
+    }
+
+    @Test
+    fun deletingProfileOnlySelectsKeysOwnedByThatBluetoothRoute() {
+        val first = "bt_first"
+        val second = "bt_second"
+        val all = setOf(
+            GoneSmartAudioProfiles.routeLabelKey(first),
+            GoneSmartAudioProfiles.routeBluetoothKey(first),
+            GoneSmartAudioProfiles.routeLastSeenKey(first),
+            GoneSmartAudioProfiles.overrideKey(first, "equalizer"),
+            GoneSmartAudioProfiles.valueKey(first, "eq.preset"),
+            GoneSmartAudioProfiles.overrideKey(second, "equalizer"),
+            GoneSmartAudioProfiles.valueKey(second, "eq.preset"),
+            GoneSmartAudioProfiles.routeLabelKey(second),
+            GoneSmartAudioProfiles.routeLabelKey(GoneSmartAudioProfiles.LOCAL_ROUTE_ID),
+            GoneSmartAudioProfiles.KEY_ACTIVE_ROUTE,
+            "standard.eq.preset",
+            "native.eq.preset",
+            "local.pending_keys"
+        )
+        val deleted = GoneSmartAudioProfiles.keysForRouteDeletion(first, all)
+
+        assertEquals(
+            setOf(
+                GoneSmartAudioProfiles.routeLabelKey(first),
+                GoneSmartAudioProfiles.routeBluetoothKey(first),
+                GoneSmartAudioProfiles.routeLastSeenKey(first),
+                GoneSmartAudioProfiles.overrideKey(first, "equalizer"),
+                GoneSmartAudioProfiles.valueKey(first, "eq.preset")
+            ),
+            deleted
+        )
+        assertTrue(GoneSmartAudioProfiles.keysForRouteDeletion("local", all).isEmpty())
+        assertTrue(GoneSmartAudioProfiles.keysForRouteDeletion("bt_missing", all).isEmpty())
+    }
+
+    @Test
+    fun deletionDoesNotTouchKeysFromRouteIdWithSharedPrefix() {
+        val keys = setOf(
+            GoneSmartAudioProfiles.routeLabelKey("bt_a"),
+            GoneSmartAudioProfiles.routeLabelKey("bt_a_extra"),
+            GoneSmartAudioProfiles.overrideKey("bt_a_extra", "equalizer"),
+            GoneSmartAudioProfiles.valueKey("bt_a_extra", "eq.preset")
+        )
+        assertEquals(
+            setOf(GoneSmartAudioProfiles.routeLabelKey("bt_a")),
+            GoneSmartAudioProfiles.keysForRouteDeletion("bt_a", keys)
+        )
     }
 
     @Test

@@ -2,7 +2,9 @@
 
 **Purpose:** Canonical entry point for assistants and contributors. Read this file before changing code, then inspect the relevant source, current branch head, compatibility docs and exact-head CI.
 
-**Last consolidated:** 2026-10-17. **Release line:** 0.5.0 (release candidate `0.5.0-rc.1`). **Accepted GMMP target:** 4.2.1. **0.5.0 integration status:** Bluetooth Audio Profiles, Auto-DJ Providers and the GMMP 4.2.1 compatibility work are combined; release still requires exact-head RC CI, merged-main CI and prerelease publication.
+**Last consolidated:** 2026-11-29. **Release line:** 0.5.0 (stable release preparation). **Accepted GMMP target:** 4.2.1. **Integration status:** the maintainer accepts the combined async Auto-DJ, Bluetooth Audio Profiles and native folder UI behavior for stable release preparation. Exact-head feature CI, reviewed integration to main, exact merged-main CI and signed publication remain separate gates. See `docs/RELEASE_050_STABLE_AUDIT.md` for current evidence and limitations.
+
+**2026-10-18 Bluetooth Audio Profiles RC follow-up:** The maintainer device-accepted address-backed identification of two same-name Esinkin receivers and explicit deletion of saved/legacy duplicate Bluetooth profiles on `fix/audio-profiles-device-identity`. The implementation head `6aa7a92` passed Build #1426. Treat these fixes as working and preserve their semantics; the fix branch has not yet been merged or released. See `docs/AUDIO_PROFILES_COMPLETION.md` for evidence and acceptance details.
 
 ## 1. Collaboration and repository discipline
 
@@ -64,6 +66,8 @@ Queue Flip and Play flipped are accepted on 4.2.1. Once a writer/readback has be
 ## 5. Track Auto-DJ
 
 The GMMP 4.2.1 prepared-match and zero-provider/native-fallback Track Auto-DJ flows are device-accepted across normal playlists, Queue, file-browser files and large Smart Playlists. Any playback/refill boundary change requires device re-acceptance.
+
+- The 2026-11-11 **bare** late `qr.z` initial-refill experiment was **device-disproven**: GMMP's native E2/`MusicService.I2` path cached `next audio source is null` before the deferred search returned, and a later correct native queue append did not make the second song playable. The current **GMMP 4.2.1 device-tested file-transition path** preserves immediate `PLAY_FILE` but returns the smart initial append to verified native `qr.z`, then (only if the first native E2 actually set null) invokes the existing APK-verified native `MusicService.E2(service)` CURRENT+1 recalculation *once* after a strict native queue append/session/current postcondition. The source setter must independently report non-null and the entire queue must remain unchanged; no wait/replay/new recommendation request is permitted. The maintainer subsequently confirmed audible second-song playback on GMMP 4.2.1 for the tested file flow; other playback contexts and later GMMP versions still require their own device acceptance. The former `ENQUEUE_FILE` per-song route is historical rollback evidence, not the active candidate. A partial smart initial fill must not receive immediate native random padding while the original selected Current and all initial smart followers remain; release that session/Current-owned hold at the first real Current/queue transition. The separate **zero-match** native fallback and normal ongoing GMMP-owned `qr.z` refills remain enabled. Never retarget a materialized AudioSource.
 
 - Dispatch GMMP's exact native Play action for the clicked row.
 - Treat the first CURRENT from the generic track menu as provisional during the bounded Smart-Playlist completion guard. If a unique pre-Play target is already resolved, a different CURRENT track may prove only that native Play entered a transition; it must not become Track Mix's selected identity. During the same bounded guard, retain its queue entry only as a rebind anchor. If that temporary entry disappears, the exact pre-Play target path may recover the target only when the recovered Track ID also equals the pre-Play target. After that promotion, the normal one-shot exact-path rebind remains available for one further native source rebuild.
@@ -138,6 +142,8 @@ The Home status UI is one large Status card. Aggregate health uses the worst sta
 
 ## 9. Smart Auto-DJ performance invariants
 
+- Version-specific remix/bootleg producers take precedence over original artists as recommendation identity. A failed version match must not promote the original artist's unverified similar-artist graph as if it described the remix.
+- External genre evidence comes from recognized provider community tags, **not automatically from the local MP3 genre field**. Exclude non-musical tags, keep genre-based discovery lower-weight than exact track similarity, cap extra network requests and reuse cached tag results. Unknown/missing genres must not block native playback or force hard genre exclusions.
 - Normal GMMP playlists are a first-class local recommendation signal: use read-only indexed playlist identities, cache membership by file fingerprint, weight focused playlists more strongly than huge catch-all lists, and reward independent playlist co-occurrence. Smart Playlists are not part of this signal unless a future explicitly weaker opt-in policy is implemented.
 - Smart recommendation mode is the default and owns conservative stable-provider enablement/weights. Custom mode may expose provider enablement, bounded ranking weights and playlist-size weighting, but provider request order is not a user preference.
 - Independent network providers should run in parallel inside one deterministic pool-fill pipeline when this reduces latency. Weight/ranking priority must not be implemented by serially delaying one enabled provider behind another.
@@ -146,8 +152,20 @@ The Home status UI is one large Status card. Aggregate health uses the worst sta
 - Revalidate large-library caches with cheap read-only revision signals before repeating an expensive full-library scan; retain a bounded hard refresh for metadata changes the revision signal may miss.
 - Recommendation-side GMMP reads must not require one obfuscated TrackDao field or method. Tested R8 names may remain optional fast paths, but the structural read-only Room/Cursor resolver and semantic playlist-catalogue discovery must remain sufficient and fail closed on ambiguity.
 - Keep the recommendation pool ahead of GMMP's visible queue through background prewarm/low-water top-up, including local-only prewarm when the network is unavailable.
+- **GMMP owns normal and managed ongoing queue-tail refill timing.** A passive natural CURRENT/queue-position event must never speculatively invoke `qr.z(int)`: on 2026-11-10 two such early workers raced GMMP's own `qr.z`, causing the native next-source lookup to cache null before insertion. Intercept the naturally invoked `qr.z` and replace its `kr.F1` selections; only a truly deferred cold-pool request may resume that exact verified native refill after the same search completes. Track Mix's verified initial bootstrap/native fallback are separate exceptions. Do not reintroduce a timed early-refill workaround.
 - Provider backoff applies to **unproductive** fills, not successful ones.
 - Native queue insertion remains owned by GMMP's verified Auto-DJ refill path.
+- A cold normal Auto-DJ refill at an already-ended queue tail may send one
+  public GMMP NEXT only after native insertion, retained session/Current
+  identity, audio-inactive and upcoming-entry checks. Never skip active audio.
+- Cold normal Auto-DJ refills may finish asynchronously after GMMP advances to
+  the last song. Any deliberately deferred extra Next action is replayed only
+  through GMMP's public command after verified native additions, same-session
+  queue ownership and a nonempty upcoming queue; never infer a decoder method
+  or replay an unverified click. Limit retries/readbacks and cancel on a new
+  playback session. Hardware/UI actions without proven identity remain native.
+- Normal GoneSmart `qr.z(int)` refills are single-flight: two concurrent GMMP callbacks can wait for the same pool fill, select the same pending Track ID, and each append a native row. Coalesce the overlapping normal refill before pool selection, releasing the gate on every return/error. Do not gate Track Mix's special native continuity/pre-play bootstrap paths; log coalesced calls for device verification.
+- GMMP Auto-DJ selection objects are mutable native rows. If returned list slots alias the same object, never assign separate smart Track IDs to those slots; a later write can silently turn both into the same Track ID. Fail closed for Track Mix bootstrap, or return only identity-distinct successfully selected rows in an ordinary partial smart refill. Detect confirmed new duplicate Track IDs from queue-entry readback rather than guessing from a repeated song title.
 - Latency diagnostics distinguish queue-read-before, pool hit/fill, provider rounds/playlist affinity, native refill, queue-read-after and total time.
 - Reuse the already passively proved current-position hint for queue snapshots; do not restart broad getter discovery on transient CURRENT ambiguity.
 - Pre-action Queue/Room race barriers run off GMMP's main thread.
@@ -160,6 +178,7 @@ Every device-debug build exposes the exact local Git revision through `BuildConf
 
 - **Companion Logs tab:** bounded, copyable, high-signal support history. Record meaningful state changes, verified user actions, fallbacks/degraded states, feature-unavailable conditions and failures with enough context to identify the broad failure class. Routine per-track/per-refill success, candidate lists, reflection inventories and other hot-path detail do not belong here. Keep categories, duplicate suppression, retention, Copy/Clear behavior, Help copy and the displayed Logcat-filter guidance current as features evolve.
 - **Android Logcat:** detailed developer diagnostics. Normal logs record meaningful runtime decisions, resolver success/failure, verified mutation/rollback, Track Auto-DJ phases, provider/fallback decisions and useful latency summaries. Accepted-version normal logs use compact summaries rather than per-candidate recommendation/result dumps. Stable GoneSmart-family tags should make feature-specific filtering practical; whenever tags are added/renamed/retired, update the companion Logs/Help guidance in the same change.
+- A "last five minutes" snapshot only requests that range from Android's bounded Logcat ring. Exports must state first/last actually observed timestamps and not claim complete coverage. Keep optional continuous recording user-initiated; retain the separate companion event timeline as a useful fallback when old Logcat messages were evicted.
 
 Broad class/method/recycler inventories and detailed candidate/result dumps are gated to unknown/failing compatibility or explicit debug boundaries. Do not hide native GMMP tags such as `w6`; remove GoneSmart-caused unnecessary work instead.
 

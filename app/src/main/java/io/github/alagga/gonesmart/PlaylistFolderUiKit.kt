@@ -17,12 +17,15 @@ import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.DefaultItemAnimator
 
 /**
  * Shared native-looking folder chrome for both Playlist and Smart-Playlist
@@ -57,6 +60,28 @@ internal object PlaylistFolderUiKit {
         val key: String,
         val label: String
     )
+
+    /**
+     * The installed Files fragment uses a one-span horizontal GridLayoutManager.
+     * Its SafeGridLayoutManager merely catches layout exceptions; do not
+     * silently swallow an inconsistent module adapter transaction.
+     */
+    fun newQuickNav(host: View): RecyclerView = RecyclerView(host.context).apply {
+        layoutManager = GridLayoutManager(context, 1, RecyclerView.HORIZONTAL, false)
+        itemAnimator = DefaultItemAnimator()
+        isHorizontalScrollBarEnabled = false
+        visibility = View.GONE
+        NativeQuickNavLoadingSource.applyHeaderXml(this)
+    }
+
+    /** Files XML places progress at BOTTOM in the same wrap-content frame. */
+    fun wrapQuickNav(header: RecyclerView): FrameLayout = FrameLayout(header.context).apply {
+        elevation = header.elevation
+        header.elevation = 0f
+        addView(header, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+    }
 
     data class BreadcrumbAlignment(
         val measuredTextStart: Int,
@@ -146,17 +171,263 @@ internal object PlaylistFolderUiKit {
         }
     }
 
+    /**
+     * A root-level folder header is GONE, not a visible quickNav with an
+     * animated empty dataset. Retire its old holders and pending removal
+     * animations while hidden. Reopening starts a fresh native layout;
+     * nested visible navigation keeps the ordinary native item animation.
+     */
+    fun hideAndResetBreadcrumb(
+        header: RecyclerView,
+        adapter: NativeFolderBreadcrumbAdapter,
+        styleSignature: String
+    ) {
+        adapter.rootClosing = false
+        cancelRootOpening(header, adapter)
+        header.visibility = View.GONE
+        if (header.adapter !== adapter ||
+            !NativeQuickNavDiff.needsHiddenReset(adapter.itemCount)
+        ) return
+        header.stopScroll()
+        header.itemAnimator?.endAnimations()
+        // Detach only our own adapter. RecyclerView removes/recycles its
+        // existing children and clears pending adapter updates natively.
+        header.adapter = null
+        adapter.submit(emptyList(), styleSignature)
+        header.adapter = adapter
+        header.scrollToPosition(0)
+    }
+
+    /**
+     * Use RecyclerView's own smooth-scrolling path after the new holder
+     * layout, without forcing an early scrollToPosition jump. Generation
+     * and detach terminate the observer; no posted retry loop.
+     */
+    /**
+     * Files keeps Storage visible at its root. Our root hides the whole
+     * strip, but only after the same native suffix-removal transaction
+     * finishes. A new navigation cancels the retiring strip before it
+     * can expose a stale holder from the previous folder.
+     */
+    fun returnBreadcrumbToRoot(
+        header: RecyclerView,
+        adapter: NativeFolderBreadcrumbAdapter,
+        styleSignature: String,
+        onHidden: () -> Unit = {}
+    ) {
+        if (adapter.rootClosing) return
+        val root = adapter.rootSegment()
+        if (header.visibility != View.VISIBLE || root == null ||
+            !header.isAttachedToWindow || !header.isShown || adapter.itemCount <= 1
+        ) {
+            hideAndResetBreadcrumb(header, adapter, styleSignature)
+            onHidden()
+            return
+        }
+        cancelRootOpening(header, adapter)
+        adapter.rootClosing = true
+        header.stopScroll()
+        adapter.submit(listOf(root), styleSignature)
+        header.scrollToPosition(0)
+        val revision = adapter.pathRevision
+        val tree = header.viewTreeObserver
+        fun valid() = adapter.rootClosing && adapter.pathRevision == revision &&
+            header.adapter === adapter && header.isAttachedToWindow
+        fun complete() {
+            if (!valid()) return
+            hideAndResetBreadcrumb(header, adapter, styleSignature)
+            onHidden()
+        }
+        if (!tree.isAlive) {
+            complete()
+            return
+        }
+        var attempts = 0
+        lateinit var listener: ViewTreeObserver.OnPreDrawListener
+        lateinit var detach: View.OnAttachStateChangeListener
+        fun stop() {
+            if (tree.isAlive) tree.removeOnPreDrawListener(listener)
+            val live = header.viewTreeObserver
+            if (live !== tree && live.isAlive) live.removeOnPreDrawListener(listener)
+            header.removeOnAttachStateChangeListener(detach)
+        }
+        detach = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) = stop()
+        }
+        listener = ViewTreeObserver.OnPreDrawListener {
+            if (!valid()) {
+                stop()
+            } else if ((!header.hasPendingAdapterUpdates() &&
+                    !header.isLayoutRequested && !header.isComputingLayout) ||
+                    ++attempts >= 12
+            ) {
+                stop()
+                // RecyclerView schedules its animator runner on the next
+                // frame. Observe the actual animator after layout; never
+                // call animateRemove or invent a timeout/duration.
+                header.postOnAnimation {
+                    if (valid()) {
+                        val animator = header.itemAnimator
+                        if (animator == null) complete()
+                        else animator.isRunning { complete() }
+                    }
+                }
+            }
+            true
+        }
+        header.addOnAttachStateChangeListener(detach)
+        tree.addOnPreDrawListener(listener)
+    }
+
+    private fun cancelRootOpening(
+        header: RecyclerView,
+        adapter: NativeFolderBreadcrumbAdapter
+    ) {
+        if (!adapter.rootOpening) return
+        adapter.rootOpening = false
+        header.animate().cancel()
+        header.alpha = 1f
+    }
+
+    fun submitBreadcrumb(
+        header: RecyclerView,
+        adapter: NativeFolderBreadcrumbAdapter,
+        next: List<BreadcrumbSegment>,
+        styleSignature: String,
+        animateRootOpening: Boolean,
+        isCurrent: () -> Boolean,
+        onCommitted: (Boolean) -> Unit
+    ) {
+        // A second navigation may arrive while the previous root return
+        // still owns disappearing holders. Retire them synchronously while
+        // hidden, and only then open the new path.
+        if (adapter.rootClosing) {
+            hideAndResetBreadcrumb(header, adapter, styleSignature)
+            header.visibility = View.VISIBLE
+        }
+        val plan = adapter.plan(next)
+        if (plan.insertedCount == 0 && plan.removedCount == 0) {
+            // Style-only refreshes must not cancel a running root appearance
+            // or invalidate an otherwise already committed path.
+            onCommitted(adapter.submit(next, styleSignature))
+            return
+        }
+        cancelRootOpening(header, adapter)
+        val transition = NativeQuickNavAppearancePolicy.select(
+            retainedItems = plan.retainedItems,
+            forward = plan.isForward,
+            allowRootAppearance = animateRootOpening && header.isAttachedToWindow
+        )
+        if (transition == NativeQuickNavAppearancePolicy.Transition.ROOT_APPEAR) {
+            // Files never has a GONE-to-visible Storage header. RecyclerView
+            // does not animate its first layout reliably; rather than
+            // revealing an intermediate Storage-only frame, populate the
+            // complete path at alpha=0 and animate the header's appearance.
+            // Use the same installed add duration as the native item animator.
+            adapter.rootOpening = true
+            header.alpha = 0f
+        }
+        val changed = adapter.submit(next, styleSignature)
+        if (changed) scrollBreadcrumbToNativeEnd(header)
+        onCommitted(changed)
+        if (transition == NativeQuickNavAppearancePolicy.Transition.ROOT_APPEAR) {
+            appearAfterLayout(header, adapter, isCurrent)
+        }
+    }
+
+    private fun appearAfterLayout(
+        header: RecyclerView,
+        adapter: NativeFolderBreadcrumbAdapter,
+        isCurrent: () -> Boolean
+    ) {
+        val revision = adapter.pathRevision
+        val tree = header.viewTreeObserver
+        if (!tree.isAlive) {
+            cancelRootOpening(header, adapter)
+            return
+        }
+        var attempts = 0
+        lateinit var listener: ViewTreeObserver.OnPreDrawListener
+        lateinit var detach: View.OnAttachStateChangeListener
+        fun ownsAppearance() = adapter.rootOpening &&
+            header.adapter === adapter && adapter.pathRevision == revision
+        fun stop() {
+            if (tree.isAlive) tree.removeOnPreDrawListener(listener)
+            val live = header.viewTreeObserver
+            if (live !== tree && live.isAlive) live.removeOnPreDrawListener(listener)
+            header.removeOnAttachStateChangeListener(detach)
+        }
+        detach = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                stop()
+                if (ownsAppearance()) cancelRootOpening(header, adapter)
+            }
+        }
+        listener = ViewTreeObserver.OnPreDrawListener {
+            if (!ownsAppearance()) {
+                stop()
+            } else if (!header.isAttachedToWindow || header.visibility != View.VISIBLE) {
+                stop()
+                cancelRootOpening(header, adapter)
+            } else if (header.isShown && !header.isLayoutRequested &&
+                !header.hasPendingAdapterUpdates() && !header.isComputingLayout &&
+                header.childCount > 0
+            ) {
+                stop()
+                val duration = header.itemAnimator?.addDuration ?: 0L
+                // This is a GoneSmart-specific visibility transition, not a
+                // second animation of individual native RecyclerView holders.
+                if (duration > 0L) {
+                    if (BuildConfig.DEBUG && adapter.takeAnimationReport()) {
+                        android.util.Log.d("GoneSmartPlaylist",
+                            "FOLDER QUICKNAV APPEAR | items=" + adapter.itemCount +
+                                " | duration=" + duration)
+                    }
+                    header.animate().alpha(1f).setDuration(duration)
+                        .withEndAction {
+                            if (ownsAppearance()) {
+                                adapter.rootOpening = false
+                                header.alpha = 1f
+                            }
+                        }.start()
+                } else cancelRootOpening(header, adapter)
+            } else if (++attempts >= 12 || !isCurrent()) {
+                stop()
+                if (ownsAppearance()) cancelRootOpening(header, adapter)
+            }
+            true
+        }
+        header.addOnAttachStateChangeListener(detach)
+        tree.addOnPreDrawListener(listener)
+    }
+
+    /**
+     * Verified GMMP 4.2.1 mg1.t3 publishes the new list, dispatches DiffUtil
+     * updates, then calls scrollToPosition(last) in the SAME UI transaction.
+     * It does not post a smooth scroll or force manual add callbacks.
+     */
+    private fun scrollBreadcrumbToNativeEnd(header: RecyclerView) {
+        val last = (header.adapter?.itemCount ?: 0) - 1
+        if (last >= 0) header.scrollToPosition(last)
+    }
+
     fun alignBreadcrumbStart(
         header: RecyclerView,
         expectedTextStart: Int,
-        maxCorrectionPx: Int
+        maxCorrectionPx: Int,
+        allowCorrection: Boolean = true
     ): BreadcrumbAlignment? {
         if (!header.isAttachedToWindow || header.width <= 0 ||
             header.canScrollHorizontally(-1)
         ) return null
         val first = header.layoutManager?.findViewByPosition(0) ?: return null
         val label = findFirstTextView(first) ?: return null
-        if (first.width <= 0 || label.width <= 0 || header.isLayoutRequested) {
+        if (first.width <= 0 || label.width <= 0 || header.isLayoutRequested ||
+            first.translationX != 0f || label.translationX != 0f ||
+            header.itemAnimator?.isRunning == true
+        ) {
             return null
         }
         val headerLocation = IntArray(2)
@@ -165,12 +436,15 @@ internal object PlaylistFolderUiKit {
         label.getLocationOnScreen(labelLocation)
         val measured = labelLocation[0] - headerLocation[0] +
             label.compoundPaddingStart
-        val correction = NativeQuickNavInsetPolicy.correctedPadding(
-            currentPadding = header.paddingStart,
-            measuredTextStart = measured,
-            expectedTextStart = expectedTextStart,
-            maxCorrection = maxCorrectionPx
-        )
+        if (measured < 0 || expectedTextStart < 0) return null
+        val correction = if (allowCorrection) {
+            NativeQuickNavInsetPolicy.correctedPadding(
+                currentPadding = header.paddingStart,
+                measuredTextStart = measured,
+                expectedTextStart = expectedTextStart,
+                maxCorrection = maxCorrectionPx
+            )
+        } else null
         if (correction != null) {
             header.setPaddingRelative(
                 correction,
@@ -184,6 +458,65 @@ internal object PlaylistFolderUiKit {
             appliedPaddingStart = correction,
             aligned = correction == null
         )
+    }
+
+    /**
+     * Calibrate the real laid-out native metadata holder before its first
+     * corrected frame is drawn, not in a later animation callback. Only an
+     * actual padding change cancels one draw; RecyclerView/GMMP still owns
+     * layout, item animation and scrolling. No timer or forced redraw loop.
+     */
+    fun alignBreadcrumbBeforeDraw(
+        header: RecyclerView,
+        expectedTextStart: Int,
+        maxCorrectionPx: Int,
+        isCurrent: () -> Boolean,
+        onAlignment: (BreadcrumbAlignment) -> Unit = {}
+    ) {
+        if (!header.isAttachedToWindow) return
+        val originalTree = header.viewTreeObserver
+        if (!originalTree.isAlive) return
+        val alignment = NativeQuickNavInsetPolicy.DrawAlignment()
+        lateinit var listener: ViewTreeObserver.OnPreDrawListener
+        lateinit var detachListener: View.OnAttachStateChangeListener
+        fun stop() {
+            if (originalTree.isAlive) originalTree.removeOnPreDrawListener(listener)
+            val liveTree = header.viewTreeObserver
+            if (liveTree !== originalTree && liveTree.isAlive) {
+                liveTree.removeOnPreDrawListener(listener)
+            }
+            header.removeOnAttachStateChangeListener(detachListener)
+        }
+        detachListener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) = stop()
+        }
+        listener = ViewTreeObserver.OnPreDrawListener {
+            if (!isCurrent() || !header.isAttachedToWindow ||
+                header.visibility != View.VISIBLE ||
+                header.canScrollHorizontally(-1)
+            ) {
+                stop()
+                return@OnPreDrawListener true
+            }
+            val result = alignBreadcrumbStart(
+                header,
+                expectedTextStart,
+                maxCorrectionPx,
+                allowCorrection = alignment.mayCorrect
+            )
+            val step = alignment.onMeasurement(
+                measurementAvailable = result != null,
+                paddingApplied = result?.appliedPaddingStart != null
+            )
+            if (!step.keepPending) stop()
+            result?.let(onAlignment)
+            // setPaddingRelative requested native layout. Do not paint the
+            // now obsolete holder geometry for a single transitional frame.
+            step.draw
+        }
+        header.addOnAttachStateChangeListener(detachListener)
+        originalTree.addOnPreDrawListener(listener)
     }
 
     fun menuButtonId(host: View): Int =
@@ -635,6 +968,16 @@ internal class NativeFolderBreadcrumbAdapter(
     private val segments =
         arrayListOf<PlaylistFolderUiKit.BreadcrumbSegment>()
     private var styleSignature = ""
+    val appliedStyleSignature: String get() = styleSignature
+    var pathRevision = 0L
+        private set
+    var rootClosing = false
+    var rootOpening = false
+    val rootTransitionPending: Boolean get() = rootClosing || rootOpening
+    private var animationReports = 0
+    fun takeAnimationReport(): Boolean = animationReports++ < 12
+
+    fun rootSegment(): PlaylistFolderUiKit.BreadcrumbSegment? = segments.firstOrNull()
 
     init {
         setHasStableIds(true)
@@ -646,9 +989,11 @@ internal class NativeFolderBreadcrumbAdapter(
     override fun getItemViewType(position: Int): Int = position % 2
 
     override fun getItemId(position: Int): Long {
-        val segment = segments[position / 2]
-        return (segment.key.hashCode().toLong() shl 1) xor
-            (position % 2).toLong()
+        // Native pg1 uses position for the separator and path hash for
+        // metadata. Separate namespaces avoid a numeric collision while
+        // retaining the exact position/key identity semantics.
+        if (position % 2 != 0) return Long.MIN_VALUE + position
+        return segments[position / 2].key.hashCode().toLong()
     }
 
     override fun onCreateViewHolder(
@@ -711,27 +1056,34 @@ internal class NativeFolderBreadcrumbAdapter(
         }
     }
 
+    fun plan(next: List<PlaylistFolderUiKit.BreadcrumbSegment>): NativeQuickNavDiff.Plan =
+        NativeQuickNavDiff.between(
+            segments.map { it.key + "\u0000" + it.label },
+            next.map { it.key + "\u0000" + it.label }
+        )
+
     fun submit(
         next: List<PlaylistFolderUiKit.BreadcrumbSegment>,
         nextStyleSignature: String
     ): Boolean {
         val oldIds = segments.map { it.key + "\u0000" + it.label }
         val newIds = next.map { it.key + "\u0000" + it.label }
-        val diff = NativeQuickNavDiff.between(oldIds, newIds)
         val styleChanged = nextStyleSignature != styleSignature
         val pathChanged = oldIds != newIds
-        styleSignature = nextStyleSignature
-
-        if (diff.removedCount > 0) {
-            segments.subList(diff.sharedSegments, segments.size).clear()
-            notifyItemRangeRemoved(diff.retainedItems, diff.removedCount)
-        }
-        if (diff.insertedCount > 0) {
-            segments.addAll(next.drop(diff.sharedSegments))
-            notifyItemRangeInserted(diff.retainedItems, diff.insertedCount)
-        }
-        if (styleChanged && itemCount > 0 && !pathChanged) {
-            notifyItemRangeChanged(0, itemCount, "native-style")
+        if (pathChanged) {
+            val result = NativeQuickNavTransaction.calculate(oldIds, newIds)
+            // Publish the COMPLETE new snapshot before dispatch, as mg1.t3
+            // does. Never mutate the backing list between notifications.
+            ++pathRevision
+            segments.clear()
+            segments.addAll(next)
+            styleSignature = nextStyleSignature
+            result.dispatchUpdatesTo(this)
+        } else {
+            styleSignature = nextStyleSignature
+            if (styleChanged && itemCount > 0) {
+                notifyItemRangeChanged(0, itemCount, "native-style")
+            }
         }
         return pathChanged
     }
