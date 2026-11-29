@@ -297,7 +297,6 @@ internal object PlaylistFolderUiKit {
         styleSignature: String,
         animateRootOpening: Boolean,
         isCurrent: () -> Boolean,
-        isolateForwardLayout: Boolean = false,
         onCommitted: (Boolean) -> Unit
     ) {
         // A second navigation may arrive while the previous root return
@@ -318,8 +317,7 @@ internal object PlaylistFolderUiKit {
         val transition = NativeQuickNavAppearancePolicy.select(
             retainedItems = plan.retainedItems,
             forward = plan.isForward,
-            allowRootAppearance = animateRootOpening && header.isAttachedToWindow,
-            isolateForwardLayout = isolateForwardLayout
+            allowRootAppearance = animateRootOpening && header.isAttachedToWindow
         )
         if (transition == NativeQuickNavAppearancePolicy.Transition.ROOT_APPEAR) {
             // Files never has a GONE-to-visible Storage header. RecyclerView
@@ -329,20 +327,12 @@ internal object PlaylistFolderUiKit {
             // Use the same installed add duration as the native item animator.
             adapter.rootOpening = true
             header.alpha = 0f
-        } else if (transition == NativeQuickNavAppearancePolicy.Transition.ISOLATED_FORWARD) {
-            // Smart's native list inset/projection and folder rows can
-            // request parent layout in the same frame as a path append.
-            // The header has fixed measured dimensions; explicitly request
-            // a simple native layout animation for this real adapter diff.
-            header.layoutManager?.requestSimpleAnimationsInNextLayout()
         }
         val changed = adapter.submit(next, styleSignature)
         if (changed) scrollBreadcrumbToNativeEnd(header)
         onCommitted(changed)
         if (transition == NativeQuickNavAppearancePolicy.Transition.ROOT_APPEAR) {
             appearAfterLayout(header, adapter, isCurrent)
-        } else if (changed && plan.isForward) {
-            reportForwardFrame(header, adapter, transition)
         }
     }
 
@@ -411,31 +401,6 @@ internal object PlaylistFolderUiKit {
         }
         header.addOnAttachStateChangeListener(detach)
         tree.addOnPreDrawListener(listener)
-    }
-
-    /** Read-only bounded debug evidence, no callbacks into the animator. */
-    private fun reportForwardFrame(
-        header: RecyclerView,
-        adapter: NativeFolderBreadcrumbAdapter,
-        transition: NativeQuickNavAppearancePolicy.Transition
-    ) {
-        if (!BuildConfig.DEBUG || !adapter.takeAnimationReport()) return
-        val revision = adapter.pathRevision
-        header.postOnAnimation {
-            if (!header.isAttachedToWindow || header.adapter !== adapter ||
-                adapter.pathRevision != revision || !header.isShown
-            ) return@postOnAnimation
-            // The actual next traversal may still be pending. Record it
-            // explicitly rather than claiming that this proves pixels.
-            android.util.Log.d("GoneSmartPlaylist",
-                "FOLDER QUICKNAV FORWARD | mode=" + transition +
-                    " | items=" + adapter.itemCount +
-                    " | children=" + header.childCount +
-                    " | layoutPending=" + header.isLayoutRequested +
-                    " | updatesPending=" + header.hasPendingAdapterUpdates() +
-                    " | animatorRunning=" + (header.itemAnimator?.isRunning == true) +
-                    " | width=" + header.width)
-        }
     }
 
     /**

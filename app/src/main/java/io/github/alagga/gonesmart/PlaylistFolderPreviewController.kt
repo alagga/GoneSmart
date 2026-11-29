@@ -394,6 +394,7 @@ internal class PlaylistFolderPreviewController(
     private var sampledQuickNavRatio: Float? = null
     private val observedMenus = linkedSetOf<String>()
     private var playlistTabMenu: WeakReference<android.view.Menu>? = null
+    private val menuCapturePending = WeakHashMap<ViewGroup, Boolean>()
     private val newFolderMenuId = View.generateViewId()
     private val movePlaylistMenuId = View.generateViewId()
     private val nativeContextPlaylist = ThreadLocal<String?>()
@@ -1812,7 +1813,7 @@ internal class PlaylistFolderPreviewController(
             rowTextColor = rowColor,
             preferRememberedAddTitle = false
         ) {
-            currentBrowser(picker = false)?.let(::requestNativeFolderCreation)
+            foregroundPlaylistBrowser()?.let(::requestNativeFolderCreation)
         }
         if (before == null && item != null) {
             Log.i(TAG, "FOLDER CREATE MENU | native icon/title installed")
@@ -5161,15 +5162,14 @@ internal class PlaylistFolderPreviewController(
         list: ViewGroup,
         attempt: Int = 0
     ) {
-        if (isPicker(list) || !list.isAttachedToWindow) return
+        if (!settings.enabled || isPicker(list) || !list.isAttachedToWindow ||
+            menuCapturePending.put(list, true) == true
+        ) return
         list.postDelayed({
-            if (!list.isAttachedToWindow || isPicker(list)) return@postDelayed
-            val existing = playlistTabMenu?.get()
-            if (existing != null) {
-                installNativeNewFolderMenu(existing, list.context)
-                updatePlaylistMenu()
-                return@postDelayed
-            }
+            menuCapturePending.remove(list)
+            if (!settings.enabled || !list.isAttachedToWindow || isPicker(list) ||
+                !isFrontFragmentView(list)
+            ) return@postDelayed
 
             var visited = 0
             data class MenuCandidate(
@@ -5184,7 +5184,7 @@ internal class PlaylistFolderPreviewController(
                 val isToolbarHost =
                     className.contains("Toolbar", ignoreCase = true) ||
                         className.contains("ActionMenu", ignoreCase = true)
-                if (isToolbarHost) {
+                if (isToolbarHost && view.isShown && view.isAttachedToWindow) {
                     val menu = runCatching {
                         view.javaClass.methods.firstOrNull {
                             it.name == "getMenu" &&
@@ -5200,14 +5200,12 @@ internal class PlaylistFolderPreviewController(
                                 menu.getItem(index).itemId
                             ) == "menuAdd"
                         }
-                        val score =
-                            (if (hasNativeAdd) 100 else 0) +
-                                (if (className.contains(
-                                        "ActionMenu",
-                                        ignoreCase = true
-                                    )
-                                ) 30 else 20)
-                        candidates += MenuCandidate(menu, score, className)
+                        if (hasNativeAdd) {
+                            val score = if (className.contains(
+                                    "ActionMenu", ignoreCase = true
+                                )) 30 else 20
+                            candidates += MenuCandidate(menu, score, className)
+                        }
                     }
                 }
                 if (view is ViewGroup) {
@@ -5217,9 +5215,15 @@ internal class PlaylistFolderPreviewController(
                 }
             }
             walk(list.rootView, 0)
-            val best = candidates.maxByOrNull { it.score }
+            val distinct = candidates.sortedByDescending { it.score }
+                .fold(arrayListOf<MenuCandidate>()) { result, candidate ->
+                    if (result.none { it.menu === candidate.menu }) result.add(candidate)
+                    result
+                }
+            val best = distinct.singleOrNull()
             val menu = best?.menu
             if (menu != null) {
+                val replaced = playlistTabMenu?.get() !== menu
                 playlistTabMenu = WeakReference(menu)
                 // 4.2.1 often exposes the real top-level menu only through
                 // the live ActionMenuView path, bypassing onMenuInflated().
@@ -5231,7 +5235,7 @@ internal class PlaylistFolderPreviewController(
                 )
                 installNativeNewFolderMenu(menu, list.context)
                 updatePlaylistMenu()
-                Log.i(
+                if (replaced) Log.i(
                     TAG,
                     "FOLDER CREATE MENU | captured live native menu host=" +
                         (best?.host ?: "unknown")
@@ -5247,9 +5251,52 @@ internal class PlaylistFolderPreviewController(
         }, if (attempt == 0) 0L else 120L)
     }
 
+    /**
+     * Actual AppCompat overflow-open boundary, verified in GMMP 4.2.1.
+     * Reconcile the menu the presenter is about to display, not a retained
+     * menu from the previous tab or a guessed submenu. No view-tree scan
+     * or polling on this user-action path.
+     */
+    fun onNativePlaylistOverflowOpening(menu: android.view.Menu, menuView: View) {
+        if (!settings.enabled || !menuView.isShown || !menuView.isAttachedToWindow) return
+        val browser = foregroundPlaylistBrowser()
+        val pending = if (browser == null) pendingForegroundPlaylistList() else null
+        val list = browser?.list ?: pending ?: return
+        if (menuView.rootView !== list.rootView) return
+        val hasNativeAdd = (0 until menu.size()).any {
+            resourceEntryName(list.resources, menu.getItem(it).itemId) == "menuAdd"
+        }
+        if (!hasNativeAdd) return
+        val replaced = playlistTabMenu?.get() !== menu
+        val missing = menu.findItem(newFolderMenuId) == null
+        playlistTabMenu = WeakReference(menu)
+        if (replaced || missing) {
+            NativeGmmpFolderCreator.observeMainPlaylistMenu(list.context, menu)
+            installNativeNewFolderMenu(menu, list.context)
+            if (BuildConfig.DEBUG) Log.i(TAG,
+                "FOLDER CREATE MENU | live overflow reconciled | replaced=" +
+                    replaced + " | missing=" + missing)
+        }
+        updatePlaylistMenu()
+    }
+
+    private fun foregroundPlaylistBrowser(): Browser? = browsers.values.firstOrNull {
+        !isPicker(it.list) && it.list.isAttachedToWindow &&
+            it.overlay.visibility == View.VISIBLE && it.list.isShown &&
+            isFrontFragmentView(it.list)
+    }
+
+    private fun pendingForegroundPlaylistList(): ViewGroup? =
+        knownLists.keys.firstOrNull {
+            it.isAttachedToWindow && it.isShown &&
+                resourceName(it) == "playlistListRecyclerView" &&
+                !isPicker(it) && isFrontFragmentView(it) &&
+                !browsers.containsKey(it)
+        }
+
     private fun updatePlaylistMenu() {
         val menu = playlistTabMenu?.get() ?: return
-        val normal = currentBrowser(picker = false)
+        val normal = foregroundPlaylistBrowser()
         val folderId = normal?.currentFolderId
         val state = if (normal == null) {
             // Before the folder browser attaches we cannot safely infer a
@@ -5271,9 +5318,17 @@ internal class PlaylistFolderPreviewController(
                 nativePhysicalCreateReady = nativeMainCreateRedirectReady
             )
         }
-        menu.findItem(newFolderMenuId)?.isVisible =
-            normal != null && nativeFolderCreator != null &&
-                physicalFolderParent(normal) != null
+        val folderAction = PlaylistNewFolderMenuPolicy.state(
+            foldersEnabled = settings.enabled,
+            creatorReady = nativeFolderCreator != null,
+            browserReady = normal != null,
+            writablePhysicalFolder = normal?.let { physicalFolderParent(it) != null } == true,
+            pendingForeground = normal == null && pendingForegroundPlaylistList() != null
+        )
+        menu.findItem(newFolderMenuId)?.let { item ->
+            if (item.isEnabled != folderAction.enabled) item.isEnabled = folderAction.enabled
+            if (item.isVisible != folderAction.visible) item.isVisible = folderAction.visible
+        }
         for (i in 0 until menu.size()) {
             val item = menu.getItem(i)
             val context = normal?.list?.context

@@ -1286,6 +1286,43 @@ class GoneSmartModule : XposedModule() {
     }
 
     private fun installQueueFlipHooks(param: PackageReadyParam) {
+        // GMMP 4.2.1: ActionMenuView.showOverflowMenu delegates to the
+        // ActionMenuPresenter's boolean showOverflowMenu(). The presenter
+        // reads its own mMenu.getNonActionItems() immediately. Reconcile the
+        // exact menu just before that read, including native menu rebuilds.
+        runCatching {
+            val presenter = param.classLoader.loadClass(
+                "androidx.appcompat.widget.ActionMenuPresenter"
+            )
+            val base = param.classLoader.loadClass(
+                "androidx.appcompat.view.menu.BaseMenuPresenter"
+            )
+            require(base.isAssignableFrom(presenter))
+            val method = presenter.getDeclaredMethod("showOverflowMenu")
+            require(method.returnType == Boolean::class.javaPrimitiveType)
+            val menuField = base.getDeclaredField("mMenu").apply { isAccessible = true }
+            val viewField = base.getDeclaredField("mMenuView").apply { isAccessible = true }
+            require(android.view.Menu::class.java.isAssignableFrom(menuField.type))
+            val actionMenuView = param.classLoader.loadClass(
+                "androidx.appcompat.widget.ActionMenuView"
+            )
+            require(viewField.type.isAssignableFrom(actionMenuView))
+            hook(method).intercept { chain ->
+                runCatching {
+                    val owner = chain.getThisObject()
+                    val menu = menuField.get(owner) as? android.view.Menu
+                    val view = viewField.get(owner) as? android.view.View
+                    if (menu != null && view != null && actionMenuView.isInstance(view)) {
+                        playlistFolderPreview.onNativePlaylistOverflowOpening(menu, view)
+                    }
+                }.onFailure {
+                    Log.w("GoneSmartPlaylist", "FOLDER CREATE MENU | overflow reconciliation unavailable", it)
+                }
+                chain.proceed()
+            }
+        }.onFailure {
+            Log.w("GoneSmartPlaylist", "FOLDER CREATE MENU | native overflow boundary unavailable", it)
+        }
         val menuInflaterClasses = listOf(
             android.view.MenuInflater::class.java,
             param.classLoader.loadClass(

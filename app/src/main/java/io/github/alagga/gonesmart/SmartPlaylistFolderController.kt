@@ -2417,14 +2417,6 @@ internal class SmartPlaylistFolderController(
             }.orEmpty()
         val adapter = browser.breadcrumb.adapter as? NativeFolderBreadcrumbAdapter
             ?: return
-        // The root is hidden by design; repeated snapshot/style renders
-        // of an unchanged path must not invalidate the animation generation.
-        if (next.size > 1) {
-            val plan = adapter.plan(next)
-            if (!adapter.rootClosing && plan.insertedCount == 0 &&
-                plan.removedCount == 0 && adapter.appliedStyleSignature == signature
-            ) return
-        }
         val generation = ++browser.breadcrumbAlignmentGeneration
         if (next.size <= 1) {
             PlaylistFolderUiKit.returnBreadcrumbToRoot(
@@ -2437,20 +2429,11 @@ internal class SmartPlaylistFolderController(
         } else {
             val strip = browser.breadcrumb
             playlistFolderPreview.applyNativeQuickNavPhysics(strip)
-            // Native QuickNav is independent of the currently bound Smart
-            // list rows. Keep its established height during folder projection;
-            // a verified Files sample can still update it.
             val height = playlistFolderPreview.nativeQuickNavHeight()
-                ?: strip.layoutParams.height.takeIf { it > 0 }
                 ?: browser.style?.rowHeight ?: dp(strip, 48)
             if (strip.layoutParams.height != height) {
                 strip.layoutParams = strip.layoutParams.apply { this.height = height }
             }
-            // With a positive explicit height and MATCH_PARENT width
-            // the strip's size is independent of adapter contents.
-            // Let RecyclerView consume its structural updates independently
-            // of the native Smart list/folder-band layout changes.
-            strip.setHasFixedSize(true)
             strip.visibility = View.VISIBLE
             val plan = adapter.plan(next)
             if (plan.retainedItems == 0 || adapter.appliedStyleSignature != signature) {
@@ -2463,8 +2446,7 @@ internal class SmartPlaylistFolderController(
             PlaylistFolderUiKit.submitBreadcrumb(
                 strip, adapter, next, signature,
                 animateRootOpening = browser.initialHeaderReady,
-                isCurrent = isCurrent,
-                isolateForwardLayout = true
+                isCurrent = isCurrent
             ) { }
         }
     }
