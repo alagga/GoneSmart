@@ -25,6 +25,10 @@
 - `feature/smart-autodj-local-affinity`: Local Affinity and match-history work.
 - `integration/feature-testing`: combined device-test APK. Merge updated feature heads into it with real merge commits; do not merge it back into individual feature branches or main wholesale without explicit maintainer approval. Feature changes belong on the corresponding feature branch; integration-only conflict resolutions and CI wiring belong here. Use normal exact-head Build gates.
 
+### Music-library maintenance continuation
+
+Before working on the ID3 Tag Checker, shared metadata normalization or Date Added Reconstruction, read [the durable implementation contract and open-task checklist](docs/LIBRARY_MAINTENANCE_HANDOFF.md) together with [ID3 Tag Checker](docs/ID3_TAG_CHECKER.md) and [Date Added Reconstruction](docs/DATE_ADDED_RECONSTRUCTION.md). Keep the handoff current when requirements or implementation status change. Preview is not write authority; no Apply without verified native writer and durable undo.
+
 ## 2. Native-first is mandatory
 
 GoneSmart extends GMMP; it does not replace existing GMMP behavior with parallel implementations.
