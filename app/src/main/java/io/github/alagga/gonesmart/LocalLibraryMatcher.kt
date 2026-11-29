@@ -167,6 +167,9 @@ class LocalLibraryMatcher(
             }
         }
 
+        val directTrackIds = directMatches.mapTo(hashSetOf()) { it.track.id }
+        val externalExcludedIds = excludedTrackIds + directTrackIds
+
         val preparedRecommendations =
             selectedRecommendations
                 .mapNotNull { recommendation ->
@@ -236,7 +239,7 @@ class LocalLibraryMatcher(
                     findExactCandidates(
                         prepared = prepared,
                         index = index,
-                        excludedTrackIds = excludedTrackIds
+                        excludedTrackIds = externalExcludedIds
                     )
 
                 val scored =
@@ -261,7 +264,7 @@ class LocalLibraryMatcher(
             0
 
         if (
-            exactRecommendationCount <
+            exactRecommendationCount + directTrackIds.size <
             TARGET_RESULTS_BEFORE_FUZZY
         ) {
 
@@ -303,7 +306,7 @@ class LocalLibraryMatcher(
                             recommendationTitleKey = primaryTitleKey,
                             prepared = prepared,
                             index = index,
-                            excludedTrackIds = excludedTrackIds
+                            excludedTrackIds = externalExcludedIds
                         )
 
                     collectedMatches +=
@@ -319,7 +322,6 @@ class LocalLibraryMatcher(
                 .sortedByDescending {
                     it.finalScore
                 }
-                .distinctBy { it.track.id }
                 .take(
                     MAX_RAW_RESULTS
                 )
