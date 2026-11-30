@@ -19,17 +19,27 @@ class DateAddedReconstructionTest {
         val late = (31..80).map { t(it, epoch("2022-01-01")) }
         val batch = DateAddedReconstruction.initialBatch(early + late, now)!!
         assertEquals(early.map { it.key }, batch.tracks.map { it.key })
-        assertNull(DateAddedReconstruction.initialBatch(listOf(t(0, epoch("2020-01-01"))) + early + late, now))
+        assertEquals(early.map { it.key }, DateAddedReconstruction.initialBatch(listOf(t(0, epoch("2020-01-01"))) + early + late, now)!!.tracks.map { it.key })
     }
 
-    @Test fun dominantInitialCandidateExcludesEarlierPreservedAndLaterDates() {
-        val older = (1..55).map { t(it, epoch("2007-08-23")) }
+    @Test fun earliestDenseCandidateWinsEvenWhenLaterBatchIsMuchLarger() {
+        val older = (1..55).map { t(it, epoch("2007-08-23") + it * 45_000L) }
         val bulk = (100..6299).map { t(it, start + (it - 100) * 2000L) }
         val later = (7000..7399).map { t(it, epoch("2022-01-01")) }
         val found = DateAddedReconstruction.detect(older + bulk + later, now)!!
-        assertTrue(found.dominantCandidate)
-        assertEquals(55, found.earlierTracks)
+        assertEquals(older.map { it.key }, found.batch.tracks.map { it.key })
+        assertEquals(bulk.map { it.key }, found.largestCandidate.tracks.map { it.key })
+        assertEquals(listOf(55, 6200, 400), found.candidates.map { it.tracks.size })
+        assertEquals(0, found.earlierTracks)
+    }
+
+    @Test fun isolatedAndSlowEarlierAdditionsDoNotBecomeMassImport() {
+        val sparse = (1..30).map { t(it, epoch("2010-01-01") + it * 600_000L) }
+        val bulk = (100..149).map { t(it, start + it * 1000L) }
+        val found = DateAddedReconstruction.detect(sparse + bulk, now)!!
+        assertEquals(30, found.earlierTracks)
         assertEquals(bulk.map { it.key }, found.batch.tracks.map { it.key })
+        assertNull(DateAddedReconstruction.detect(sparse, now))
     }
 
     @Test fun interruptedInitialScanCanSelectMultipleNearbyBatches() {
@@ -37,12 +47,24 @@ class DateAddedReconstructionTest {
         val continuation = (2001..2040).map { t(it, start + 4 * 60 * 60_000L + it * 100L) }
         val later = (2041..2140).map { t(it, start + 3 * 86_400_000L) }
         val detection = DateAddedReconstruction.detect(first + continuation + later, now)!!
-        assertEquals(listOf(2000, 40), detection.candidates.map { it.tracks.size })
-        val all = detection.candidates.map { it.start }.toSet()
-        assertEquals(2040, DateAddedReconstruction.combine(detection, all)!!.tracks.size)
-        assertEquals(40, DateAddedReconstruction.combine(detection, setOf(detection.candidates.last().start))!!.tracks.size)
-        assertNull(DateAddedReconstruction.combine(detection, emptySet()))
-        assertNull(DateAddedReconstruction.combine(detection, all + later.first().dateAdded!!))
+        assertEquals(listOf(2000, 40, 100), detection.candidates.map { it.tracks.size })
+        val firstTwo = detection.candidates.take(2).map { it.start }.toSet()
+        assertEquals(2040, DateAddedReconstruction.select(detection, firstTwo).sumOf { it.tracks.size })
+        assertEquals(40, DateAddedReconstruction.select(detection, setOf(detection.candidates[1].start)).sumOf { it.tracks.size })
+        assertTrue(DateAddedReconstruction.select(detection, emptySet()).isEmpty())
+        assertTrue(DateAddedReconstruction.select(detection, firstTwo + (start - 1)).isEmpty())
+    }
+
+    @Test fun selectedGroupsKeepSeparateCutoffsAndCannotSupplySuspectAnchors() {
+        val early = (1..30).map { t(it, start, album = "Collection") }
+        val later = (31..60).map { t(it, epoch("2024-01-01"), year = 2022, album = "Collection") }
+        val detection = DateAddedReconstruction.detect(early + later, now)!!
+        val selected = DateAddedReconstruction.select(detection, detection.candidates.map { it.start }.toSet())
+        val result = DateAddedReconstruction.proposeSelected(selected, DateAddedReconstruction.Mode.RELEASE, true, zone, early + later)
+        assertEquals(60, result.size)
+        assertTrue(result.filter { it.track.key.toInt() > 30 }.all { it.date == epoch("2022-01-01") })
+        val personal = DateAddedReconstruction.proposeSelected(selected, DateAddedReconstruction.Mode.PERSONAL, false, zone, early + later)
+        assertTrue(personal.all { it.date == null })
     }
 
     @Test fun folderEvidenceWorksWithoutSharedAlbumTag() {

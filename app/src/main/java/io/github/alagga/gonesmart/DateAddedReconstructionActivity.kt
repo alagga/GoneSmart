@@ -22,7 +22,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private var task: Future<*>? = null
     private var generation = 0
-    private var batch: DateAddedReconstruction.Batch? = null
+    private var selectedBatches = emptyList<DateAddedReconstruction.Batch>()
     private var library = emptyList<TagAuditTrack>()
     private var detection: DateAddedReconstruction.Detection? = null
     private var chosenStarts = emptySet<Long>()
@@ -43,7 +43,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val screen = skin.root("Date Added Reconstruction")
         val root = skin.body(screen)
-        root.addView(skin.text("Restore the order of your original library import. Review only; no dates are changed."))
+        root.addView(skin.text("Review automatically detected mass imports, earliest first. Select only groups from your original import. No dates are changed."))
         val radioColors = android.content.res.ColorStateList(
             arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
             intArrayOf(LibraryToolUi.ACCENT, LibraryToolUi.SECONDARY))
@@ -66,7 +66,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
             setTextColor(LibraryToolUi.SECONDARY); buttonTintList = radioColors
         }
         root.addView(fallback)
-        scan = skin.button("Find initial import", primary = true) { startScan() }
+        scan = skin.button("Find import batches", primary = true) { startScan() }
         root.addView(scan)
         chooseBatches = skin.button("Choose import batches") { showBatches() }.apply {
             visibility = android.view.View.GONE
@@ -94,7 +94,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
     private fun startScan() {
         val token = ++generation
         task?.cancel(true)
-        batch = null
+        selectedBatches = emptyList()
         library = emptyList()
         detection = null
         chosenStarts = emptySet()
@@ -114,7 +114,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
                     }
                 }
                 runOnUiThread { if (token == generation && !isDestroyed) {
-                    status.text = "Finding initial import…"; skin.progress(progress, 0, 0)
+                    status.text = "Detecting mass imports…"; skin.progress(progress, 0, 0)
                 } }
                 tracks to DateAddedReconstruction.detect(tracks, System.currentTimeMillis())
             }
@@ -131,9 +131,10 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
                         chosenStarts = setOf(detection.batch.start)
                         chooseBatches.visibility = android.view.View.VISIBLE
                         chooseBatches.text = "Choose import batches (" + detection.candidates.size + ")"
-                        status.text = detection.candidates.size.toString() + " possible initial import groups"
+                        status.text = detection.candidates.size.toString() + " automatically detected mass imports"
                         android.util.Log.i("GoneSmart", "DateAdded | candidate sizes=" +
-                            detection.candidates.map { it.tracks.size } + " | earlier excluded=" + detection.earlierTracks)
+                            detection.candidates.map { it.tracks.size } + " | earlier excluded=" + detection.earlierTracks +
+                            " | earliest=" + detection.batch.start + " | largest=" + detection.largestCandidate.start)
                         showBatches()
                     }
                 }.onFailure { status.text = it.message ?: "Library scan failed." }
@@ -151,20 +152,22 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         val checked = groups.map { it.start in chosenStarts }.toBooleanArray()
         val labels = groups.map { group ->
             dateTime(group.start) + " – " + dateTime(group.end) + "\n" +
-                group.tracks.size + " tracks" + if (group.start == current.batch.start) " · main candidate" else " · possible continuation"
+                group.tracks.size + " tracks" +
+                (if (group.start == current.batch.start) " · earliest candidate" else "") +
+                (if (group.start == current.largestCandidate.start) " · largest batch" else "")
         }
         androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Select original import batches")
+            .setTitle("Detected mass imports · earliest first")
             .setMultiChoiceItems(labels.toTypedArray(), checked) { _, i, selected -> checked[i] = selected }
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Preview selected") { _, _ ->
                 val starts = groups.filterIndexed { i, _ -> checked[i] }.map { it.start }.toSet()
-                val combined = DateAddedReconstruction.combine(current, starts)
-                if (combined == null) {
-                    android.widget.Toast.makeText(this, "Select at least one group within the original 24-hour import window.", android.widget.Toast.LENGTH_LONG).show()
+                val selected = DateAddedReconstruction.select(current, starts)
+                if (selected.isEmpty()) {
+                    android.widget.Toast.makeText(this, "Select at least one detected batch.", android.widget.Toast.LENGTH_LONG).show()
                 } else {
                     chosenStarts = starts
-                    batch = combined
+                    selectedBatches = selected
                     preview()
                 }
             }.show()
@@ -186,7 +189,8 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
     }
 
     private fun preview() {
-        val current = batch ?: return
+        val current = selectedBatches
+        if (current.isEmpty()) return
         val mode = if (personal.isChecked) DateAddedReconstruction.Mode.PERSONAL else DateAddedReconstruction.Mode.RELEASE
         val useFallback = fallback.isChecked
         val token = ++generation
@@ -198,7 +202,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         scan.isEnabled = false
         val evidence = library
         task = worker.submit {
-            val result = runCatching { DateAddedReconstruction.propose(current, mode, useFallback, zone, evidence) }
+            val result = runCatching { DateAddedReconstruction.proposeSelected(current, mode, useFallback, zone, evidence) }
             runOnUiThread {
                 if (token != generation || isDestroyed || isFinishing) return@runOnUiThread
                 task = null
@@ -210,14 +214,14 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
                 }
                 this@DateAddedReconstructionActivity.proposals = proposals
                 status.text = chosenStarts.size.toString() + " selected batches · " +
-                    current.tracks.size + " tracks · " + proposals.count { it.date != null } + " estimates"
+                    current.sumOf { it.tracks.size } + " tracks · " + proposals.count { it.date != null } + " estimates"
                 list.adapter = skin.rows(proposals) { row ->
                     row.track.artist + " — " + row.track.title + "\n" +
                         date(row.track.dateAdded!!) + " → " + (row.date?.let(::date) ?: "Unchanged") +
                         "\n" + row.source
                 }
                 android.util.Log.i("GoneSmart", "DateAdded | revision=" + BuildConfig.GIT_REVISION +
-                    " | mode=" + mode + " | cohort=" + current.tracks.size + " | estimates=" +
+                    " | mode=" + mode + " | cohort=" + current.sumOf { it.tracks.size } + " | estimates=" +
                     proposals.count { it.date != null } + " | sources=" +
                     proposals.groupingBy { it.source }.eachCount())
             }
@@ -238,7 +242,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         generation++
         task?.cancel(true)
         task = null
-        batch = null
+        selectedBatches = emptyList()
         library = emptyList()
         detection = null
         chosenStarts = emptySet()

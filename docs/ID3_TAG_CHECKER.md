@@ -41,3 +41,5 @@ No new GMMP-facing wording: no new translations required. Existing GoneSmart Log
 2026-11-30 transport supersession: callback rejection on 7dec4cc is confirmed by device log. TagAuditLiveLibrary now uses a fixed explicit ordered broadcast result endpoint with random request-scoped capability and per-batch acknowledgment (see handoff section 11). Prior PendingIntent description is historical, not current implementation.
 
 2026-11-30 review refinement: row tap opens indexed current/proposed values, confidence and source for each finding; the separate checkbox selects tracks for review. Proposed-only filter and selected-visible changes summary distinguish findings without a replacement. No tag Apply or persistent undo yet; raw remixer is explicitly unknown. Rounded row-masked touch feedback and rotation-preserving layout shared with chronology screen.
+
+2026-11-30: compact batch-review list shows each proposed field's current → proposed value inline and marks review-only suggestions; unresolved fields summarized separately. Detailed reasons remain available by tapping. No writes.
