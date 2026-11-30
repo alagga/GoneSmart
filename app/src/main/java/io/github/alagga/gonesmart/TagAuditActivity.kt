@@ -49,12 +49,12 @@ class TagAuditActivity : AppCompatActivity() {
         scope = skin.text("Review tags in your GMMP library. Read-only preview.")
         root.addView(scope)
         fun button(label: String, action: () -> Unit) = skin.button(label,
-            primary = label.startsWith("Check"), action = action)
+            primary = label == "Check metadata", action = action)
         scan = button("Check metadata") { startScan(false) }
         genreScan = button("Check genres") { startScan(true) }
-        val modes = LinearLayout(this)
-        modes.addView(scan, LinearLayout.LayoutParams(0, -2, 1f))
-        modes.addView(genreScan, LinearLayout.LayoutParams(0, -2, 1f))
+        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        modes.addView(scan, LinearLayout.LayoutParams(0, skin.dp(58), 1f).apply { marginEnd = skin.dp(4) })
+        modes.addView(genreScan, LinearLayout.LayoutParams(0, skin.dp(58), 1f).apply { marginStart = skin.dp(4) })
         root.addView(modes)
         fieldButton = button("Tag fields") { chooseFields() }
         root.addView(fieldButton)

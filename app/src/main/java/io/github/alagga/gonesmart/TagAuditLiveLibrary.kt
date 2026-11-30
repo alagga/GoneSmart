@@ -1,6 +1,11 @@
 package io.github.alagga.gonesmart
 
-import android.app.PendingIntent
+import android.app.Activity
+import android.content.ComponentName
+import android.os.Handler
+import android.os.Looper
+import android.os.Build
+import java.util.concurrent.Executors
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -13,14 +18,15 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Fresh, request-scoped GMMP library read. A companion-created explicit
- * PendingIntent is the only return channel; no exported result receiver,
- * reusable snapshot, filesystem grant, or caller-provided destination.
+ * Fresh, request-scoped GMMP library read. Explicit ordered broadcasts
+ * to the fixed companion endpoint reuse the device-proven Wrapped transport.
+ * A random session capability gates every batch. No caller-supplied destination,
+ * reusable snapshot, filesystem grant, or library data in acknowledgment replies.
  */
 internal object TagAuditLiveLibrary {
     const val REQUEST = "io.github.alagga.gonesmart.action.REQUEST_TAG_AUDIT"
-    private const val RESULT = "io.github.alagga.gonesmart.action.TAG_AUDIT_RESULT"
-    private const val COMPANION = "io.github.alagga.gonesmart"
+    internal const val RESULT = "io.github.alagga.gonesmart.action.TAG_AUDIT_RESULT"
+    internal const val COMPANION = "io.github.alagga.gonesmart"
     private const val GMMP = "gonemad.gmmp"
     private const val MAX_ROWS = 100_000
     private const val MAX_CHUNKS = 10_000
@@ -29,6 +35,7 @@ internal object TagAuditLiveLibrary {
     private class Session(val nonce: String, val progress: (String, Int, Int) -> Unit) {
         val acknowledged = CountDownLatch(1)
         var reportedRows = 0
+        var claimed = false
         val done = CountDownLatch(1)
         val batches = sortedMapOf<Int, List<TagAuditTrack>>()
         var rows = 0
@@ -48,22 +55,15 @@ internal object TagAuditLiveLibrary {
             check(active == null) { "Another library scan is active" }
             active = session
         }
-        var reply: PendingIntent? = null
         try {
-            val flags = if (android.os.Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-            val callback = PendingIntent.getBroadcast(app, 0,
-                Intent(app, TagAuditResultReceiver::class.java).setAction(RESULT)
-                    .setData(android.net.Uri.parse("gonesmart://tag-audit/" + session.nonce)),
-                flags or PendingIntent.FLAG_CANCEL_CURRENT)
-            reply = callback
             Log.i("GoneSmart", "TagAudit | request sent | revision=" + BuildConfig.GIT_REVISION + " | chronology=" + chronology)
             progress("Waiting for GMMP…", 0, 0)
-            app.sendBroadcast(Intent(REQUEST).setPackage(GMMP).putExtra("reply", callback)
-                .putExtra("chronology", chronology))
+            app.sendBroadcast(Intent(REQUEST).setPackage(GMMP)
+                .putExtra("nonce", session.nonce).putExtra("chronology", chronology))
             check(session.acknowledged.await(12, TimeUnit.SECONDS)) {
                 "No response from GMMP. Open GMMP from the toolbar menu, restart it after a module update, then retry."
             }
-            check(session.done.await(120, TimeUnit.SECONDS)) {
+            check(session.done.await(300, TimeUnit.SECONDS)) {
                 "GMMP started but did not complete the scan. Retry or export a diagnostic log."
             }
             synchronized(this) {
@@ -76,38 +76,41 @@ internal object TagAuditLiveLibrary {
             }
         } finally {
             Log.i("GoneSmart", "TagAudit | request closed | received=" + session.rows)
-            reply?.cancel()
             synchronized(this) { if (active === session) active = null }
         }
     }
 
     @Synchronized
-    fun receive(intent: Intent) {
-        val session = active ?: return
-        if (intent.action != RESULT || intent.data?.lastPathSegment != session.nonce || session.done.count == 0L) return
-        session.acknowledged.countDown()
+    fun receive(intent: Intent): Boolean {
+        val session = active ?: return false
+        if (intent.action != RESULT || !TagAuditTransferPolicy.matches(session.nonce, intent.getStringExtra("nonce"))
+            || session.done.count == 0L) return false
         try {
             if (intent.getBooleanExtra("ack", false)) {
+                if (session.claimed) return false
+                session.claimed = true
+                session.acknowledged.countDown()
                 session.progress("Connected to GMMP · reading library…", 0, 0)
-                return
+                return true
             }
+            if (!session.claimed) return false
             val error = intent.getStringExtra("error")
             if (error != null) {
                 session.error = error
                 session.done.countDown()
-                return
+                return true
             }
             if (intent.hasExtra("total")) {
                 val count = intent.getIntExtra("total", -1)
                 val chunks = intent.getIntExtra("chunks", -1)
                 check(count in 0..MAX_ROWS && chunks in 0..MAX_CHUNKS)
-                check(session.expectedRows == null)
+                check(session.expectedRows == null && chunks == session.batches.size && count == session.rows)
                 session.expectedRows = count
                 session.expectedChunks = chunks
             } else {
                 val index = intent.getIntExtra("index", -1)
                 val raw = intent.getStringExtra("rows") ?: error("Missing library batch")
-                check(index in 0 until MAX_CHUNKS && index !in session.batches && raw.length <= MAX_CHARS)
+                check(index in 0 until MAX_CHUNKS && index == session.batches.size && raw.length <= MAX_CHARS)
                 val array = JSONArray(raw)
                 check(array.length() in 1..100)
                 val batch = (0 until array.length()).map { i ->
@@ -138,41 +141,56 @@ internal object TagAuditLiveLibrary {
                     session.done.countDown()
                 }
             }
+            return true
         } catch (_: Exception) {
             session.error = "Invalid or incomplete GMMP library response"
             session.done.countDown()
+            return false
         }
     }
 
-    @Suppress("DEPRECATION")
+    private class TransferClosed : Exception()
+
+    // Same explicit ordered broadcast/acknowledgment pattern as Wrapped.
+    // Never block GMMP main thread. The endpoint must accept the live random
+    // session before any DB access; an arbitrary broadcast cannot start a scan.
+    private fun send(context: Context, nonce: String, data: Intent) {
+        check(Looper.myLooper() != Looper.getMainLooper())
+        val done = CountDownLatch(1)
+        var accepted = false
+        val end = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) {
+                accepted = resultCode == Activity.RESULT_OK
+                done.countDown()
+            }
+        }
+        data.action = RESULT
+        data.component = ComponentName(COMPANION, COMPANION + ".TagAuditResultReceiver")
+        data.putExtra("nonce", nonce)
+        context.sendOrderedBroadcast(data, null, end, Handler(Looper.getMainLooper()),
+            Activity.RESULT_CANCELED, null, null)
+        if (!done.await(8, TimeUnit.SECONDS) || !accepted) throw TransferClosed()
+    }
+
     fun dispatch(context: Context, intent: Intent, owner: Any?, executor: java.util.concurrent.Executor) {
-        val reply = intent.getParcelableExtra<PendingIntent>("reply") ?: return
-        // PendingIntent creator identity is supplied by Android, not the
-        // broadcast sender. PackageManager UID enumeration is visibility
-        // filtered in the GMMP host and may reject the real companion.
-        // Return data only through the authenticated companion-owned callback.
-        if (reply.creatorPackage != COMPANION || reply.creatorUid <= 0) {
-            Log.w("GoneSmart", "TagAudit | rejected callback creator")
-            return
-        }
-        fun send(data: Intent) = reply.send(context, 0, data)
-        Log.i("GoneSmart", "TagAudit | request received | revision=" + BuildConfig.GIT_REVISION + " | owner=" + (owner != null))
-        if (runCatching { send(Intent().putExtra("ack", true)) }.isFailure) {
-            Log.w("GoneSmart", "TagAudit | callback acknowledgement failed")
-            return
-        }
-        fun fail(message: String) { runCatching { send(Intent().putExtra("error", message)) } }
-        if (owner == null) {
-            fail("GMMP library is not ready. Open GMMP and retry.")
-            return
-        }
+        val nonce = intent.getStringExtra("nonce")?.takeIf(TagAuditTransferPolicy::validNonce) ?: return
         if (!hostBusy.compareAndSet(false, true)) {
-            fail("A GMMP library scan is already running. Retry later.")
+            Log.i("GoneSmart", "TagAudit | scan already running")
             return
         }
         val chronology = intent.getBooleanExtra("chronology", false)
+        val app = context.applicationContext ?: context
+        Log.i("GoneSmart", "TagAudit | request received | revision=" + BuildConfig.GIT_REVISION + " | owner=" + (owner != null))
+        fun send(data: Intent) = send(app, nonce, data)
+        fun fail(message: String) { runCatching { send(Intent().putExtra("error", message)) } }
         executor.execute {
             try {
+                send(Intent().putExtra("ack", true))
+                Log.i("GoneSmart", "TagAudit | companion acknowledged scan")
+                if (owner == null) {
+                    fail("GMMP library is not ready. Open GMMP and retry.")
+                    return@execute
+                }
                 var count = 0
                 var index = 0
                 var batch = JSONArray()
@@ -220,8 +238,8 @@ internal object TagAuditLiveLibrary {
                 send(Intent().putExtra("total", count).putExtra("chunks", index))
                 Log.i("GoneSmart", "TagAudit | revision=" + BuildConfig.GIT_REVISION +
                     " | live GMMP read tracks=" + count)
-            } catch (_: PendingIntent.CanceledException) {
-                Log.i("GoneSmart", "TagAudit | live request cancelled")
+            } catch (_: TransferClosed) {
+                Log.i("GoneSmart", "TagAudit | companion rejected, cancelled or timed out transfer")
             } catch (error: Exception) {
                 Log.w("GoneSmart", "TagAudit | live library read failed: " + error.javaClass.simpleName, error)
                 fail("GMMP library read failed or exceeded the safe scan limit.")
@@ -233,7 +251,32 @@ internal object TagAuditLiveLibrary {
 }
 
 class TagAuditResultReceiver : BroadcastReceiver() {
+    companion object {
+        private val executor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "GoneSmart-TagAudit-Receiver").apply { isDaemon = true }
+        }
+    }
     override fun onReceive(context: Context, intent: Intent) {
-        TagAuditLiveLibrary.receive(intent)
+        if (intent.action != TagAuditLiveLibrary.RESULT || !isOrderedBroadcast) return
+        // Android 13 has no reliable sender UID for this broadcast.
+        // The unlogged, package-targeted session capability is required even
+        // when Android also supplies sender identity. No reply carries data.
+        if (Build.VERSION.SDK_INT >= 34) {
+            val uid = sentFromUid
+            if (uid >= 0 && !context.packageManager.getPackagesForUid(uid).orEmpty().contains("gonemad.gmmp")) {
+                resultCode = Activity.RESULT_CANCELED
+                return
+            }
+        }
+        val async = goAsync()
+        executor.execute {
+            try {
+                async.resultCode = if (TagAuditLiveLibrary.receive(intent)) Activity.RESULT_OK
+                    else Activity.RESULT_CANCELED
+            } catch (error: Exception) {
+                async.resultCode = Activity.RESULT_CANCELED
+                Log.w("GoneSmart", "TagAudit | result receiver failed", error)
+            } finally { async.finish() }
+        }
     }
 }
