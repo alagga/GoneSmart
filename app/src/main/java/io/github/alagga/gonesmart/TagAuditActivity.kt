@@ -38,31 +38,18 @@ class TagAuditActivity : AppCompatActivity() {
     private var chosenFields = metadataFields.toSet()
     private lateinit var genres: Button
     private lateinit var cancel: Button
+    private lateinit var progress: com.google.android.material.progressindicator.LinearProgressIndicator
+    private val skin by lazy { LibraryToolUi(this) }
     private val lastFm by lazy { LastFmClient(BuildConfig.LASTFM_API_KEY) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        supportActionBar?.hide()
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), 0, dp(12), dp(8))
-        }
-        val toolbar = MaterialToolbar(this).apply {
-            title = "ID3 Tag Checker"
-            navigationIcon = AppCompatResources.getDrawable(this@TagAuditActivity, R.drawable.ic_arrow_back_24)
-            navigationContentDescription = "Back"
-            setNavigationOnClickListener { finish() }
-        }
-        root.addView(toolbar, LinearLayout.LayoutParams(-1, dp(56)))
-        scope = TextView(this).apply {
-            text = "Read-only preview of the current GMMP library. Open GMMP before scanning. No tags will be written."
-            setPadding(0, dp(8), 0, dp(8))
-        }
+        val screen = skin.root("ID3 Tag Checker")
+        val root = skin.body(screen)
+        scope = skin.text("Review tags in your GMMP library. Read-only preview.")
         root.addView(scope)
-        fun button(label: String, action: () -> Unit) = Button(this).apply {
-            text = label
-            setOnClickListener { action() }
-        }
+        fun button(label: String, action: () -> Unit) = skin.button(label,
+            primary = label.startsWith("Check"), action = action)
         scan = button("Check metadata") { startScan(false) }
         genreScan = button("Check genres") { startScan(true) }
         val modes = LinearLayout(this)
@@ -71,11 +58,14 @@ class TagAuditActivity : AppCompatActivity() {
         root.addView(modes)
         fieldButton = button("Tag fields") { chooseFields() }
         root.addView(fieldButton)
-        status = TextView(this)
+        status = skin.text("Choose a scan to get started", 14f, LibraryToolUi.TEXT, true)
         root.addView(status)
+        progress = skin.progress()
+        root.addView(progress)
         val filters = android.widget.Spinner(this)
-        filters.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
-            listOf("All findings", "Clear text changes", "Needs review", "Unresolved", "All tracks"))
+        filters.adapter = skin.choices(listOf("All findings", "Clear text changes", "Needs review", "Unresolved", "All tracks"))
+        filters.background = skin.rounded(LibraryToolUi.SURFACE)
+        filters.setPopupBackgroundDrawable(skin.rounded(LibraryToolUi.SURFACE))
         filters.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
                 filter = position
@@ -84,7 +74,7 @@ class TagAuditActivity : AppCompatActivity() {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
         }
         root.addView(filters)
-        selection = TextView(this)
+        selection = skin.text(size = 12f)
         root.addView(selection)
         val selectionButtons = LinearLayout(this)
         selectionButtons.addView(button("Select visible") {
@@ -111,6 +101,7 @@ class TagAuditActivity : AppCompatActivity() {
         }
         root.addView(cancel)
         list = ListView(this).apply {
+            skin.list(this)
             choiceMode = ListView.CHOICE_MODE_MULTIPLE
             setOnItemClickListener { _, _, position, _ ->
                 val row = visible.getOrNull(position) ?: return@setOnItemClickListener
@@ -119,7 +110,7 @@ class TagAuditActivity : AppCompatActivity() {
             }
         }
         root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(root)
+        setContentView(screen)
         setBusy(false)
         render()
     }
@@ -144,8 +135,15 @@ class TagAuditActivity : AppCompatActivity() {
         scope.text = "Live GMMP index, not raw file tags. Native file-tag reader is not verified yet."
         task = worker.submit {
             try {
-                val tracks = TagAuditLiveLibrary.request(applicationContext)
-                val inspected = inspect(tracks)
+                val tracks = TagAuditLiveLibrary.request(applicationContext) { label, done, total ->
+                    post(token) { status.text = label; skin.progress(progress, done, total) }
+                }
+                val inspected = inspect(tracks) { done ->
+                    post(token) {
+                        status.text = "Checking tags · " + done + " / " + tracks.size
+                        skin.progress(progress, done, tracks.size)
+                    }
+                }
                 post(token) {
                     rows = inspected
                     status.text = "Read " + rows.size + " current GMMP tracks. " +
@@ -159,11 +157,14 @@ class TagAuditActivity : AppCompatActivity() {
         }
     }
 
-    private fun inspect(tracks: List<TagAuditTrack>): List<Row> {
+    private fun inspect(tracks: List<TagAuditTrack>, progress: (Int) -> Unit): List<Row> {
         val evidence = TagAuditArtistEvidence(tracks)
-        return tracks.map { track ->
+        progress(0)
+        return tracks.mapIndexed { index, track ->
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
-            Row(track, TagAuditPolicy.inspect(track, evidence), TagAuditPolicy.canLookup(track, evidence))
+            val findings = TagAuditPolicy.inspect(track, evidence)
+            if (index % 250 == 0 || index == tracks.lastIndex) progress(index + 1)
+            Row(track, findings, TagAuditPolicy.canLookup(track, evidence))
         }
     }
 
@@ -206,6 +207,7 @@ class TagAuditActivity : AppCompatActivity() {
                 }
                 if (index % 5 == 0) post(token) {
                     status.text = "Looked up " + (index + 1) + " of " + candidates.size
+                    skin.progress(progress, index + 1, candidates.size)
                 }
             }
             post(token) {
@@ -253,6 +255,8 @@ class TagAuditActivity : AppCompatActivity() {
         genres.visibility = if (genreMode) android.view.View.VISIBLE else android.view.View.GONE
         genres.isEnabled = !busy && genreMode && rows.isNotEmpty()
         cancel.isEnabled = busy
+        cancel.visibility = if (busy) android.view.View.VISIBLE else android.view.View.GONE
+        if (busy) skin.progress(progress, 0, 0) else progress.visibility = android.view.View.GONE
     }
 
     private fun render() {
@@ -268,7 +272,7 @@ class TagAuditActivity : AppCompatActivity() {
                 else -> row.findings.isNotEmpty()
             }
         }
-        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_multiple_choice, visible.map { row ->
+        list.adapter = skin.rows(visible.map { row ->
             val track = row.track
             val details = row.findings.joinToString("\n") { finding ->
                 finding.field + ": " + finding.before.ifBlank { "(empty / unverified)" } +
@@ -276,7 +280,7 @@ class TagAuditActivity : AppCompatActivity() {
             }
             track.artist.ifBlank { "Unknown artist" } + " — " + track.title.ifBlank { track.filename } +
                 "\n" + track.filename + "\n" + details.ifBlank { "No local findings" }
-        })
+        }, checked = true)
         list.clearChoices()
         visible.forEachIndexed { index, row -> if (row.track.key in selected) list.setItemChecked(index, true) }
         fieldButton.text = "Tag fields (" + chosenFields.size + ")"
