@@ -14,6 +14,8 @@ Use this checklist before declaring a GoneSmart feature branch complete or ready
 8. **Documentation** — README/help/FAQ/feature docs/roadmap/release-facing copy agree with the accepted behavior and shipping state.
 9. **Validation** — relevant tests pass and the normal exact-head Build workflow is green before the branch is treated as integration-ready.
 
+10. **Companion UI consistency — mandatory for every feature audit** — read `docs/DESIGN_SYSTEM.md` before UI work. For companion changes, verify that action, selector, destructive and segmented-tab controls use `CompanionActionButtons` (or its existing delegating helper), without local style overrides or duplicated constructors. Check 48 dp minimum, 14 sp labels, 18 dp radius, 8 dp paired spacing, equal widths, content-edge alignment, consistent vertical gaps, semantic colors, disabled/selected states, ripple, accessibility/font scaling and narrow-screen layout. Compare against Home, Audio Profiles, Wrapped and QoL, preserving native GMMP styling separately. Record either no UI change, source review plus device/screenshot evidence, or explicit pending visual acceptance. A green build alone is not visual acceptance.
+
 ## Logging audit outcome template
 
 For each feature closeout, explicitly record whether the feature changes support diagnostics:

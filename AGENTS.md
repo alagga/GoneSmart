@@ -18,7 +18,6 @@
 - After code changes, the branch is not green until the normal Build workflow succeeds on the **exact head**: unit tests, Debug APK, unsigned Release smoke test and Debug APK upload.
 - Do not merge to `main`, tag or publish a release unless explicitly requested.
 - Deliver only the newest exact-head successful Debug APK, as an actual APK attachment (not ZIP or an older build). Verify full normal Build before delivery.
-- Companion action/selector/tab buttons use the shared CompanionActionButtons factory, compact consistent spacing and role styling. Do not invent independent button styles on feature screens; artwork-specific Wrapped swatches are exempt.
 
 ### Parallel feature development and combined device testing
 
@@ -30,6 +29,15 @@
 ### Music-library maintenance continuation
 
 Before working on the ID3 Tag Checker, shared metadata normalization or Date Added Reconstruction, read [the durable implementation contract and open-task checklist](docs/LIBRARY_MAINTENANCE_HANDOFF.md) together with [ID3 Tag Checker](docs/ID3_TAG_CHECKER.md) and [Date Added Reconstruction](docs/DATE_ADDED_RECONSTRUCTION.md). Keep the handoff current when requirements or implementation status change. Preview is not write authority; no Apply without verified native writer and durable undo.
+
+### Mandatory companion UI consistency
+
+Before implementing or changing any companion screen, read [DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and inspect the current shared `CompanionActionButtons.kt` implementation and existing Home, Audio Profiles, Wrapped and QoL layouts. Reuse shared components, not visual approximations or copied per-screen styles. On older parallel branches without the factory, consult `integration/feature-testing` and integrate the shared component deliberately before adding UI; do not merge unrelated integration features wholesale.
+
+- All normal action buttons, secondary actions, selectors, destructive actions and segmented tabs must use the corresponding shared factory role. No independent platform Button/MaterialButton backgrounds, arbitrary colors, text sizes, radii, heights, insets or duplicated styling helpers. Change the shared factory centrally when an explicitly approved design change is needed, and review every consumer.
+- Current compact contract: minimum height 48 dp, 14 sp bold mixed-case labels, 18 dp corners, 8 dp gap between equal-width paired actions, wrap-content height (allow accessible font scaling), 24 dp standard page side padding. Align button rows and content edges, keep consistent vertical spacing, and avoid arbitrary fixed-height overrides or clipped/wrapped labels on narrow screens.
+- Preserve semantic roles: lilac primary, outlined secondary, neutral selector, dark-lilac selected tab, red destructive action. Preserve native Material touch feedback, accessible labels, disabled state and existing behavior. Artwork-specific Wrapped gradient swatches and genuine native GMMP controls are separate; GMMP's live theme rules remain mandatory.
+- UI consistency is a required feature acceptance gate, not optional polish after a user reports a mismatch. Review new and changed screens against the existing companion screens, inspect actual source/layout parameters for duplicate styles, and verify small/large font scale, alignment, selection, progress, disabled states and navigation. Record actual device or screenshot evidence separately from CI; if unavailable, mark visual acceptance pending. See [FEATURE_AUDIT_CHECKLIST.md](docs/FEATURE_AUDIT_CHECKLIST.md).
 
 ## 2. Native-first is mandatory
 
