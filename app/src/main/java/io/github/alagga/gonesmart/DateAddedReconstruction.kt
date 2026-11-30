@@ -16,7 +16,8 @@ internal object DateAddedReconstruction {
     private val yearToken = Regex("""(?<!\d)(?:19\d{2}|20\d{2})(?!\d)""")
 
     data class Detection(val batch: Batch, val earlierTracks: Int, val totalTracks: Int,
-                         val largestCandidate: Batch, val candidates: List<Batch>)
+                         val largestCandidate: Batch, val candidates: List<Batch>,
+                         val minimumTracks: Int)
 
     private fun batches(tracks: List<TagAuditTrack>, now: Long): List<Batch> {
         val ordered = tracks.filter { valid(it.dateAdded, now) }.sortedBy { it.dateAdded }
@@ -38,17 +39,23 @@ internal object DateAddedReconstruction {
     // Automatically detect dense cohorts, not arbitrary user date ranges.
     // 30 tracks/hour is a provisional conservative threshold, together
     // with the maximum 15-minute gap and 24-hour cohort span above.
-    private fun isMassImport(batch: Batch): Boolean =
-        batch.tracks.size >= MIN_BATCH &&
+    // 1% of the current library, bounded for small and very large libraries.
+    // The density check remains independent of library size.
+    fun minimumTracks(librarySize: Int): Int =
+        ((librarySize.toLong() + 99L) / 100L).coerceIn(MIN_BATCH.toLong(), 500L).toInt()
+
+    private fun isMassImport(batch: Batch, minimum: Int): Boolean =
+        batch.tracks.size >= minimum &&
             batch.tracks.size * 3_600_000L >= MIN_BATCH * (batch.end - batch.start)
 
     fun detect(tracks: List<TagAuditTrack>, now: Long): Detection? {
         val all = batches(tracks, now)
-        val candidates = all.filter(::isMassImport)
+        val minimum = minimumTracks(tracks.size)
+        val candidates = all.filter { isMassImport(it, minimum) }
         val first = candidates.firstOrNull() ?: return null
         val largest = candidates.maxByOrNull { it.tracks.size } ?: first
         return Detection(first, all.filter { it.end < first.start }.sumOf { it.tracks.size },
-            tracks.size, largest, candidates)
+            tracks.size, largest, candidates, minimum)
     }
 
     fun select(detection: Detection, selectedStarts: Set<Long>): List<Batch> {

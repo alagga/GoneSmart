@@ -1,0 +1,49 @@
+package io.github.alagga.gonesmart
+
+/** Classification and drafts are field-scoped, not track-scoped.
+ * No draft is authority to modify a file. */
+internal object TagReviewPolicy {
+    enum class Category(val label: String) {
+        SAFE("Safe changes"), REVIEW("Needs review"), MISSING("No suggestion"),
+        OPTIONAL("Not requested"), SELECTED("Selected changes"), IGNORED("Ignored")
+    }
+    data class Key(val track: String, val field: String)
+    data class Item(val key: Key, val finding: TagAuditFinding, val category: Category)
+
+    fun items(track: TagAuditTrack, findings: List<TagAuditFinding>, fields: Set<String>): List<Item> {
+        val grouped = findings.groupBy { it.field }.toMutableMap()
+        // Only report an indexed missing value, not an assumed missing raw tag.
+        val indexed = mapOf("Title" to track.title, "Artist" to track.artist,
+            "Album" to track.album, "Album artist" to track.albumArtist,
+            "Composer" to track.composer, "Genre" to track.genre)
+        for ((field, value) in indexed) {
+            if (field !in grouped && MetadataTextRules.missing(value)) {
+                grouped[field] = listOf(TagAuditFinding(field, value, null,
+                    "No indexed value; manual review if wanted", TagAuditConfidence.REVIEW))
+            }
+        }
+        return grouped.mapNotNull { (field, values) ->
+            val candidates = values.mapNotNull { it.proposed?.takeIf(String::isNotBlank) }.distinct()
+            val first = values.first()
+            val candidate = candidates.singleOrNull()
+            val conflict = values.size > 1
+            val proposal = first.copy(proposed = candidate?.takeUnless { it == first.before },
+                reason = values.map { it.reason }.distinct().joinToString("; "),
+                confidence = if (conflict) TagAuditConfidence.REVIEW else first.confidence)
+            val category = when {
+                field !in fields -> Category.OPTIONAL
+                proposal.proposed == null -> Category.MISSING
+                proposal.confidence == TagAuditConfidence.CLEAR_TEXT && !conflict && field != "Remixer" -> Category.SAFE
+                else -> Category.REVIEW
+            }
+            Item(Key(track.key, field), proposal, category)
+        }
+    }
+
+    fun manualValue(field: String, input: String): String? {
+        val value = input.trim()
+        if (value.isBlank() || value.length > 4096 || value.any { it == '\u0000' || it == '\n' || it == '\r' }) return null
+        if (field == "Year" && (value.length != 4 || value.toIntOrNull() !in 1900..java.time.Year.now().value)) return null
+        return value
+    }
+}
