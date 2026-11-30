@@ -126,11 +126,14 @@ internal object DateAddedReconstruction {
                     val folderYear = yearToken.findAll(track.folder.substringAfterLast('/')).map { it.value.toInt() }.distinct().toList().singleOrNull()
                     val hintedYear = if (albumYear != null && folderYear != null && albumYear != folderYear) null
                         else albumYear ?: folderYear
-                    val hint = hintedYear?.let { yearStart(it, zone) }
+                    // A commercial album's release/edition year is not
+                    // personal acquisition evidence. Require an actual folder
+                    // year; conflicting album/folder hints remain unresolved.
+                    val hint = hintedYear?.takeIf { folderYear != null }?.let { yearStart(it, zone) }
                     when {
                         plausible(track, cohort) -> cohort!! to "Album/folder cohort modification estimate"
                         plausible(track, preservedFolderDates[track.folder.trim()]) -> preservedFolderDates[track.folder.trim()]!! to "Preserved earlier dates in same folder (estimate)"
-                        plausible(track, hint) -> hint!! to "Album/folder year (Jan 1 estimate; verify personal collection)"
+                        plausible(track, hint) -> hint!! to "Folder year (Jan 1 estimate; verify personal collection)"
                         fallback -> release(track)?.let { it to "Fallback release year (Jan 1 estimate; indexed, not verified)" }
                         else -> null
                     }

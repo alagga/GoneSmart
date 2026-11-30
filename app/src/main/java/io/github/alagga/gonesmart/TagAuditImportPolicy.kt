@@ -101,6 +101,28 @@ internal object TagAuditImportPolicy {
         }
         if (!indexedMissingArtist && none { it.field == "Artist" }) {
             val credits = track.artist.split(';').map(String::trim)
+            val commaCredits = credits.filter { ',' in it }
+            if (commaCredits.isNotEmpty()) {
+                val featured = MetadataTextRules.bracketedFeature.findAll(track.title)
+                    .map { key(it.groupValues[1]) }.toSet()
+                val parts = commaCredits.associateWith { it.split(',').map(String::trim) }
+                fun corroborated(pieces: List<String>) = pieces.all { evidence.knownElsewhere(it, track) } ||
+                    pieces.drop(1).all { key(it) in featured }
+                // Do not automatically split genuine compound names. Where the
+                // parts are not corroborated, expose the comma conversion for review.
+                val eligible = parts.filterValues { pieces ->
+                    pieces.size > 1 && pieces.none(::missing) &&
+                        (corroborated(pieces) || pieces.none { '&' in it || MetadataTextRules.explicitJoin.containsMatchIn(it) })
+                }
+                if (eligible.isNotEmpty()) {
+                    val proposed = credits.flatMap { eligible[it] ?: listOf(it) }
+                        .distinctBy(::key).joinToString("; ")
+                    val safe = eligible.values.all(::corroborated) && eligible.size == parts.size
+                    finding("Artist", track.artist, proposed,
+                        "Normalize comma-separated artist credits to semicolons; preserve compound names",
+                        if (safe) TagAuditConfidence.CLEAR_TEXT else TagAuditConfidence.REVIEW)
+                }
+            }
             val suspect = credits.filter { credit ->
                 !evidence.knownElsewhere(credit, track) &&
                     (MetadataTextRules.explicitJoin.containsMatchIn(credit) || possibleJoin.containsMatchIn(credit))
@@ -113,7 +135,9 @@ internal object TagAuditImportPolicy {
             val proposed = if (suspect.isNotEmpty() && splits.values.all { it != null }) {
                 credits.flatMap { splits[it] ?: listOf(it) }.distinctBy(::key).joinToString("; ")
             } else null
-            if (proposed != null) {
+            if (any { it.field == "Artist" }) {
+                // Already proposed a comma normalization; never emit a competing Artist change.
+            } else if (proposed != null) {
                 finding("Artist", track.artist, proposed, "Separate credits occur elsewhere in GMMP; verify collaboration")
             } else if (suspect.any { MetadataTextRules.explicitJoin.containsMatchIn(it) } ||
                 track.artist.contains('_') || track.artist.contains('\n') ||

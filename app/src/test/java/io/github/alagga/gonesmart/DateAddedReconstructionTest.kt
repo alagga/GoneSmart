@@ -99,6 +99,12 @@ class DateAddedReconstructionTest {
         assertEquals(epoch("2014-01-01"), DateAddedReconstruction.propose(unknown, DateAddedReconstruction.Mode.PERSONAL, true, zone).single().date!!)
     }
 
+    @Test fun commercialAlbumYearIsNotPersonalAcquisitionEvidence() {
+        val rows = (1..30).map { t(it, album = "Album 2018").copy(folder = "/Music/Artist/Album") }
+        val batch = DateAddedReconstruction.initialBatch(rows, now)!!
+        assertTrue(DateAddedReconstruction.propose(batch, DateAddedReconstruction.Mode.PERSONAL, false, zone).all { it.date == null })
+    }
+
     @Test fun cannotInventDatesAfterImportOrBeforeKnownRelease() {
         val rows = (1..30).map { t(it, year = 2023, modified = epoch("2010-01-01")) }
         val b = DateAddedReconstruction.initialBatch(rows, now)!!
