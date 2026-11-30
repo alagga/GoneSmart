@@ -40,9 +40,31 @@ Reference implementation: `MainActivity.kt`. Retain the agreed visual language a
 - **Fixed five-tab bottom navigation (current implementation):** **Home, Smart DJ, UI, Logs, Help**. Icon above caption; active icon/text use primary text color and the lilac-dark selected pill. Existing bar height 82 dp, icon 25 dp, caption 13 sp. Do not revert to an older four-tab mockup: **UI** was added and is established.
 - **Content:** scrollable pages between header and bottom navigation. Existing page has 24 dp horizontal padding. Page titles are 31 sp white bold; uppercase section headings are 15 sp lilac bold with letter spacing.
 - **Cards:** broad dark `COLOR_SURFACE` cards with **24 dp corner radius**, no exaggerated shadow/stroke. Clear hierarchy, not a dense developer preference screen. Text labels remain off-white; explanatory descriptions are subdued but readable. Existing info-card heading 17 sp bold and body 14 sp.
-- **Primary buttons:** 58 dp high, rounded 24 dp, lilac fill with dark label. Secondary action buttons use a rounded outlined style, lilac text and subtle outline; existing shorter secondary actions are commonly 54 dp high. Reuse shared card/button helpers or centralize them further instead of hand-styling each new feature.
+- **Buttons (shared compact standard, 2026-11-30):** use `CompanionActionButtons.kt` for all companion action/selector/tab controls. The former 58 dp primary / 54 dp secondary heights and 24 dp button radius are superseded; card radii are unchanged.
 - **Status:** show honest Xposed/GMMP compatibility, GoneSmart readiness, updates and the actionable **Open GMMP**, **Restart GMMP**, **Add to Obtainium**, **Check for updates** and **GitHub releases** links. No manual "Apply" requirement for ordinary live settings.
 - **Home stays general.** The maintainer explicitly asked not to overload Home with Smart-DJ tuning. Home is for module/player status, updates, feature overview and global live-settings guidance. Smart-DJ-specific controls and explanations belong on **Smart DJ**; GMMP UI tweaks belong on **UI**; event history belongs on **Logs**; user-facing feature details/FAQs belong on **Help**.
+
+### 3.0. Shared companion button contract (mandatory)
+
+Current source of truth: `app/src/main/java/io/github/alagga/gonesmart/CompanionActionButtons.kt`, introduced on the library-maintenance feature branch and integrated in Build #1656 (commit `ffa32dc`, CI green; visual device acceptance pending). Home/MainActivity, Audio Profiles, Wrapped and both library-tool screens use the same factory. Older parallel branches must consult the integration branch's implementation before creating or restyling controls.
+
+| Property | Shared standard |
+| --- | --- |
+| Minimum height | 48 dp; wrap content, grow for accessibility |
+| Label | 14 sp, bold, mixed case, centered (selectors start-aligned) |
+| Corners | 18 dp |
+| Button padding | 12 dp horizontal, 8 dp vertical; zero vertical Material insets |
+| Paired rows | shared `row()`, equal weights, 8 dp gap, vertically centered |
+| Normal page side padding | 24 dp |
+| Primary | lilac #A39AFF fill, dark #17151E label, no stroke |
+| Secondary | transparent, lilac label, 1 dp #5A5662 outline |
+| Selector | #1E1D23 surface, off-white label, subtle outline |
+| Selected / unselected tab | #34305F / #1E1D23, off-white / secondary label, outline only when unselected |
+| Destructive | transparent with #FF5C68 label and translucent red outline |
+
+Use the appropriate shared role (`primary`, `outline`, `selector`, `destructive`, `tab` / `styleTab`, `row`). Do not restyle individual instances or reintroduce a local button factory; ordinary screen-specific layout only, with matching content edges and vertical spacing. Preserve Material ripple, touch targets, accessibility, disabled state and behavior. For larger text/narrow screens prefer growing or stacking controls over clipping or shrinking text. The creative Wrapped story gradient swatches are artwork choices, not ordinary action buttons. Native injected GMMP controls keep their own live native styling.
+
+Before every UI change, compare the actual source and relevant existing screens; after change, audit all affected consumers for geometry, text, alignment, spacing, roles, disabled/selected states, progress and navigation. Do not equate passing CI with visual acceptance. Document untested device layouts explicitly. If a design improvement is requested, update the shared factory and these docs rather than introducing another independent style.
 
 ### 3.1. How options are displayed
 
@@ -110,6 +132,8 @@ The maintainer explicitly wants **both**, not one substituted for the other:
 - **Proof/visual examples:** representative screenshots of at least the current native GMMP theme, one changed dynamic/accent palette and a structurally different GMMP view mode can accompany final feature docs. Screenshots are test evidence, not proof of every possible skin. Avoid user-identifying file paths, private artwork and copyrighted album art in public documentation.
 
 ## 7. Change review checklist for visual/UI features
+
+- Mandatory shared companion button audit: verify the role, geometry, alignment, spacing, accessibility and existing consumers against section 3.0. Record device acceptance separately.
 
 - Companion: does it still match the existing dark/lilac Material visual language, rounded cards, fixed 5-tab navigation and English-only copy? Are grouped options, short explanatory subtitles and dependencies accurately represented?
 - GMMP: can users distinguish newly added GoneSmart features by a subtle shared sparkle without changing native functionality? Are translations sourced from GMMP's real currently installed resources?
