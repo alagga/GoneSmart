@@ -60,9 +60,10 @@ class TagAuditActivity : AppCompatActivity() {
     private lateinit var fieldButton: MaterialButton
     private lateinit var openResults: MaterialButton
     private lateinit var categoryButton: MaterialButton
-    private lateinit var selectSafe: MaterialButton
     private lateinit var selectVisible: MaterialButton
     private lateinit var reviewSelected: MaterialButton
+    private lateinit var setTags: MaterialButton
+    private var missingOnly = false
     private lateinit var genres: MaterialButton
     private lateinit var cancel: MaterialButton
     private lateinit var progress: LinearProgressIndicator
@@ -89,6 +90,11 @@ class TagAuditActivity : AppCompatActivity() {
         controls.addView(cancel)
         openResults = skin.button("Open results", primary = true) { showResults() }
         controls.addView(openResults)
+        toolbar.menu.add("Export review report").setOnMenuItemClickListener {
+            if (rows.isEmpty() || busy) Toast.makeText(this, "Complete a scan first.", Toast.LENGTH_SHORT).show()
+            else exportReview()
+            true
+        }
         controls.addView(skin.text("Preview only: values come from the GMMP index. File tags are not changed."))
         setup = ScrollView(this).apply { isFillViewport = false; addView(controls) }
         body.addView(setup, LinearLayout.LayoutParams(-1, -1))
@@ -98,19 +104,17 @@ class TagAuditActivity : AppCompatActivity() {
         results.addView(summary)
         categoryButton = CompanionActionButtons.selector(this, "Safe changes") { chooseCategory() }
         results.addView(categoryButton)
-        selectSafe = skin.button("Select all safe", primary = true) {
-            for (row in rows) for (item in row.items) {
-                if (activeCategory(item) == TagReviewPolicy.Category.SAFE) selected.add(item.key)
-            }
-            showResults(TagReviewPolicy.Category.SELECTED)
-        }
-        selectVisible = skin.button("Select shown") {
+        selectVisible = skin.button("Select all shown") {
             visible.flatMap { it.items }.filter(::selectable).forEach { selected.add(it.key) }
             render()
         }
-        results.addView(skin.buttonRow(selectSafe, selectVisible))
+        results.addView(skin.buttonRow(selectVisible, skin.button("Clear shown") {
+            visible.flatMap { it.items }.forEach { selected.remove(it.key) }
+            render()
+        }))
         reviewSelected = skin.button("Review selected (0)") { showResults(TagReviewPolicy.Category.SELECTED) }
-        results.addView(skin.buttonRow(reviewSelected, skin.button("Clear selection") { selected.clear(); render() }))
+        setTags = skin.button("Set tags", primary = true) { prepareSetTags() }
+        results.addView(skin.buttonRow(reviewSelected, setTags))
         genres = skin.button("Look up next 100 genres") { lookupGenres() }
         results.addView(genres)
         selection = skin.text(size = 12f)
@@ -158,6 +162,7 @@ class TagAuditActivity : AppCompatActivity() {
     private fun showResults(next: TagReviewPolicy.Category = category) {
         removeDetail()
         category = next
+        missingOnly = false
         setup.visibility = View.GONE
         results.visibility = View.VISIBLE
         toolbar.title = if (genreMode) "Genre review" else "Metadata review"
@@ -175,7 +180,6 @@ class TagAuditActivity : AppCompatActivity() {
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Save") { _, _ ->
                 chosenFields = METADATA.filterIndexed { i, _ -> choices[i] }.toSet()
-                if (!genreMode) selected.removeAll { it.field !in chosenFields }
                 updateFields()
                 if (rows.isNotEmpty()) status.text = "Tag selection updated. Open results to review."
             }.show()
@@ -230,18 +234,22 @@ class TagAuditActivity : AppCompatActivity() {
         inScope(item) && (genreMode || item.key.field in chosenFields)
     private fun activeCategory(item: TagReviewPolicy.Item): TagReviewPolicy.Category? {
         if (!inScope(item)) return null
-        if (!requested(item)) return TagReviewPolicy.Category.OPTIONAL
         if (item.key in ignored) return TagReviewPolicy.Category.IGNORED
+        if (!requested(item)) return TagReviewPolicy.Category.OPTIONAL
         if (item.key in manual) return TagReviewPolicy.Category.REVIEW
         return item.category
     }
     private fun proposed(item: TagReviewPolicy.Item): String? =
         manual[item.key] ?: item.finding.proposed
     private fun selectable(item: TagReviewPolicy.Item): Boolean =
-        requested(item) && item.key !in ignored && !proposed(item).isNullOrBlank() &&
-            proposed(item) != item.finding.before
+        inScope(item) && item.key !in ignored &&
+            (proposed(item).isNullOrBlank() || proposed(item) != item.finding.before)
+
+    private fun needsValue(item: TagReviewPolicy.Item) =
+        proposed(item).isNullOrBlank() || proposed(item) == item.finding.before
     private fun shown(item: TagReviewPolicy.Item) =
-        if (category == TagReviewPolicy.Category.SELECTED) item.key in selected && selectable(item)
+        if (category == TagReviewPolicy.Category.SELECTED) item.key in selected && selectable(item) &&
+            (!missingOnly || needsValue(item))
         else activeCategory(item) == category
 
     private fun counts(): Map<TagReviewPolicy.Category, Int> {
@@ -253,11 +261,34 @@ class TagAuditActivity : AppCompatActivity() {
         counts[TagReviewPolicy.Category.SELECTED] = selected.size
         return counts
     }
+    private fun categoryColor(c: TagReviewPolicy.Category): Int = when (c) {
+        TagReviewPolicy.Category.SAFE -> 0xFF4CC96A.toInt()
+        TagReviewPolicy.Category.REVIEW -> 0xFFFFC857.toInt()
+        TagReviewPolicy.Category.MISSING -> 0xFFFF5C68.toInt()
+        TagReviewPolicy.Category.SELECTED -> LibraryToolUi.ACCENT
+        else -> LibraryToolUi.SECONDARY
+    }
+    private fun categorySymbol(c: TagReviewPolicy.Category): String = when (c) {
+        TagReviewPolicy.Category.SAFE -> "✓"
+        TagReviewPolicy.Category.REVIEW -> "!"
+        TagReviewPolicy.Category.MISSING -> "?"
+        TagReviewPolicy.Category.OPTIONAL -> "−"
+        TagReviewPolicy.Category.SELECTED -> "✓"
+        TagReviewPolicy.Category.IGNORED -> "⊘"
+    }
+    private fun styledCategory(c: TagReviewPolicy.Category, suffix: String = ""): CharSequence {
+        val text = categorySymbol(c) + "  " + c.label + suffix
+        return android.text.SpannableString(text).apply {
+            setSpan(android.text.style.ForegroundColorSpan(categoryColor(c)), 0, text.length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+
     private fun chooseCategory() {
         val categories = TagReviewPolicy.Category.values()
         val totals = counts()
         AlertDialog.Builder(this).setTitle("Filter tags")
-            .setSingleChoiceItems(categories.map { it.label + " (" + (totals[it] ?: 0) + ")" }.toTypedArray(),
+            .setSingleChoiceItems(categories.map { styledCategory(it, " (" + (totals[it] ?: 0) + ")") }.toTypedArray(),
                 categories.indexOf(category)) { dialog, index ->
                 dialog.dismiss()
                 showResults(categories[index])
@@ -271,13 +302,12 @@ class TagAuditActivity : AppCompatActivity() {
         val missing = totals[TagReviewPolicy.Category.MISSING] ?: 0
         summary.text = rows.size.toString() + " tracks checked · " + safe + " safe · " +
             review + " review · " + missing + " no suggestion"
-        categoryButton.text = category.label + " (" + (totals[category] ?: 0) + ")  ▾"
+        categoryButton.text = styledCategory(category, " (" + (totals[category] ?: 0) + ")  ▾")
         visible = rows.mapNotNull { row ->
             val items = row.items.filter(::shown)
             if (items.isEmpty()) null else ReviewRow(row.track, items)
         }
-        val hasSelection = category == TagReviewPolicy.Category.SAFE ||
-            category == TagReviewPolicy.Category.REVIEW || category == TagReviewPolicy.Category.SELECTED
+        val hasSelection = category != TagReviewPolicy.Category.IGNORED
         list.adapter = skin.rows(visible,
             selected = if (hasSelection) { row: ReviewRow ->
                 val eligible = row.items.filter(::selectable)
@@ -295,7 +325,6 @@ class TagAuditActivity : AppCompatActivity() {
             TagReviewPolicy.Category.OPTIONAL -> "No findings outside the requested fields."
             else -> "No findings in this category."
         }
-        selectSafe.isEnabled = safe > 0
         selectVisible.isEnabled = hasSelection && visible.any { row -> row.items.any(::selectable) }
         genres.visibility = if (genreMode) View.VISIBLE else View.GONE
         updateSelection()
@@ -305,28 +334,94 @@ class TagAuditActivity : AppCompatActivity() {
             " tags selected · preview only"
         reviewSelected.text = "Review selected (" + selected.size + ")"
         reviewSelected.isEnabled = selected.isNotEmpty()
-        if (category == TagReviewPolicy.Category.SELECTED) categoryButton.text = category.label + " (" + selected.size + ")  ▾"
+        setTags.isEnabled = selected.isNotEmpty()
+        if (category == TagReviewPolicy.Category.SELECTED) categoryButton.text =
+            styledCategory(category, " (" + selected.size + ")  ▾")
     }
     private fun before(item: TagReviewPolicy.Item) =
         if (item.key.field == "Remixer") "(raw tag not read)"
         else item.finding.before.ifBlank { "(empty / unknown)" }
-    private fun compactReview(row: ReviewRow): String = buildString {
-        append(row.track.artist.ifBlank { "Unknown artist" })
-        append(" — ")
-        append(row.track.title.ifBlank { row.track.filename })
+    private fun compactReview(row: ReviewRow): CharSequence {
+        val text = android.text.SpannableStringBuilder()
+        text.append(row.track.artist.ifBlank { "Unknown artist" }).append(" — ")
+            .append(row.track.title.ifBlank { row.track.filename })
         row.items.forEach { item ->
-            append("\n")
-            append(item.key.field)
-            append(": ")
-            append(before(item))
+            val c = activeCategory(item) ?: TagReviewPolicy.Category.OPTIONAL
+            text.append("\n")
+            val start = text.length
+            text.append(categorySymbol(c)).append(" ").append(item.key.field)
+            text.setSpan(android.text.style.ForegroundColorSpan(categoryColor(c)), start, text.length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.append(": ").append(before(item))
             val value = proposed(item)
             if (value != null) {
-                append(" → "); append(value)
-                if (item.key in manual) append(" · Manual")
-                else if (activeCategory(item) == TagReviewPolicy.Category.REVIEW) append(" · Review")
-            } else append(" · No suggestion")
-            if (item.key in selected) append(" ✓")
+                text.append(" → ").append(value)
+                if (item.key in manual) text.append(" · Manual")
+                else if (c == TagReviewPolicy.Category.REVIEW) text.append(" · Review")
+            } else text.append(" · No suggestion")
         }
+        return text
+    }
+
+    private fun prepareSetTags() {
+        val items = rows.asSequence().flatMap { it.items.asSequence() }.filter { it.key in selected && selectable(it) }.toList()
+        if (items.isEmpty()) return
+        val missing = items.count(::needsValue)
+        if (missing > 0) {
+            AlertDialog.Builder(this).setTitle("Complete missing values")
+                .setMessage(missing.toString() + " selected tags need a value. Enter one or deselect the tag. Other selections are kept.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Review missing") { _, _ ->
+                    showResults(TagReviewPolicy.Category.SELECTED)
+                    missingOnly = true
+                    render()
+                }.show()
+            return
+        }
+        // Never silently pretend to write. Native writer and durable undo gate.
+        AlertDialog.Builder(this).setTitle("Selected tags ready")
+            .setMessage(items.size.toString() + " selected values are ready, including accepted review and manual values. " +
+                "Writing is not enabled in this test build: native tag writer and permanent undo are not verified. Nothing has changed.")
+            .setPositiveButton("OK", null).show()
+    }
+
+    private fun exportReview() {
+        val snapshot = rows
+        val selectedKeys = selected.toSet()
+        val ignoredKeys = ignored.toSet()
+        val drafts = manual.toMap()
+        val fields = chosenFields.toSet()
+        val mode = genreMode
+        AlertDialog.Builder(this).setTitle("Export complete review?")
+            .setMessage("Includes local filenames, artist/title and all reviewed tag values, selections and reasons. Only share with people you trust.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Export") { _, _ ->
+                LibraryReviewExport.share(this, "tag-review") { out ->
+                    fun line(obj: org.json.JSONObject) { out.write(obj.toString()); out.write("\n") }
+                    line(org.json.JSONObject().put("revision", BuildConfig.GIT_REVISION)
+                        .put("tracks", snapshot.size).put("genreMode", mode)
+                        .put("requested", org.json.JSONArray(fields.toList())))
+                    for (row in snapshot) {
+                        for (item in row.items) {
+                            if (mode != (item.key.field == "Genre")) continue
+                            val category = when {
+                                item.key in ignoredKeys -> "IGNORED"
+                                !mode && item.key.field !in fields -> "OPTIONAL"
+                                item.key in drafts -> "REVIEW"
+                                else -> item.category.name
+                            }
+                            line(org.json.JSONObject().put("id", row.track.key)
+                                .put("filename", row.track.filename).put("title", row.track.title)
+                                .put("artist", row.track.artist).put("album", row.track.album)
+                                .put("field", item.key.field).put("before", item.finding.before)
+                                .put("proposed", item.finding.proposed ?: org.json.JSONObject.NULL)
+                                .put("manual", drafts[item.key] ?: org.json.JSONObject.NULL)
+                                .put("reason", item.finding.reason).put("category", category)
+                                .put("selected", item.key in selectedKeys))
+                        }
+                    }
+                }
+            }.show()
     }
 
     private fun showDetails(row: ReviewRow) {
@@ -347,11 +442,11 @@ class TagAuditActivity : AppCompatActivity() {
             card.addView(skin.text("Proposed: " + (proposed(item) ?: "No suggestion"), 14f, LibraryToolUi.TEXT, true))
             card.addView(skin.text(item.finding.reason, 13f))
             when {
-                !requested(item) -> card.addView(skin.text("Not requested. Change Tag fields on the check screen to include it."))
                 item.key in ignored -> card.addView(skin.button("Restore finding") {
                     ignored.remove(item.key); refreshDetails(row)
                 })
                 else -> {
+                    if (!requested(item)) card.addView(skin.text("Not requested originally; select explicitly to include this tag."))
                     if (selectable(item)) card.addView(skin.button(
                         if (item.key in selected) "Deselect change" else "Select change"
                     ) {
@@ -418,7 +513,9 @@ class TagAuditActivity : AppCompatActivity() {
             Toast.makeText(this, "Last.fm API key is not configured in this build.", Toast.LENGTH_LONG).show()
             return
         }
-        val candidates = rows.filter { it.track.key !in lookedUp && it.canLookup }.take(100)
+        val chosenTracks = selected.filter { it.field == "Genre" }.map { it.track }.toHashSet()
+        val candidates = rows.filter { (chosenTracks.isEmpty() || it.track.key in chosenTracks) &&
+            it.track.key !in lookedUp && it.canLookup }.take(100)
         if (candidates.isEmpty()) {
             Toast.makeText(this, "No remaining eligible tracks. Suspect Artist/Title tags are skipped.", Toast.LENGTH_LONG).show()
             return

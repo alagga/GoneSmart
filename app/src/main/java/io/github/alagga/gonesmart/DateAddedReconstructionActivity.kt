@@ -43,6 +43,12 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val screen = skin.root("Date Added Reconstruction")
         val root = skin.body(screen)
+        (screen.getChildAt(0) as MaterialToolbar).menu.add("Export review report").setOnMenuItemClickListener {
+            if (proposals.isEmpty() || task != null)
+                android.widget.Toast.makeText(this, "Complete a preview first.", android.widget.Toast.LENGTH_SHORT).show()
+            else exportReview()
+            true
+        }
         root.addView(skin.text("Review automatically detected mass imports, earliest first. Select only groups from your original import. No dates are changed."))
         val radioColors = android.content.res.ColorStateList(
             arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
@@ -174,6 +180,39 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
             }.show()
     }
 
+    private fun exportReview() {
+        val snapshot = proposals
+        val candidates = detection?.candidates.orEmpty()
+        val selected = chosenStarts.toSet()
+        val mode = if (personal.isChecked) "PERSONAL" else "RELEASE"
+        val useFallback = fallback.isChecked
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Export complete date review?")
+            .setMessage("Includes local music paths, indexed years, timestamps and all proposed dates. Only share with people you trust.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Export") { _, _ ->
+                LibraryReviewExport.share(this, "date-review") { out ->
+                    fun line(obj: org.json.JSONObject) { out.write(obj.toString()); out.write("\n") }
+                    line(org.json.JSONObject().put("revision", BuildConfig.GIT_REVISION)
+                        .put("mode", mode).put("fallback", useFallback)
+                        .put("zone", zone.id).put("proposals", snapshot.size))
+                    for (group in candidates) {
+                        line(org.json.JSONObject().put("type", "batch").put("start", group.start)
+                            .put("end", group.end).put("count", group.tracks.size)
+                            .put("selected", group.start in selected))
+                    }
+                    for (row in snapshot) {
+                        val t = row.track
+                        line(org.json.JSONObject().put("type", "proposal").put("id", t.key)
+                            .put("filename", t.filename).put("folder", t.folder)
+                            .put("artist", t.artist).put("title", t.title).put("album", t.album)
+                            .put("year", t.year).put("original", t.dateAdded ?: org.json.JSONObject.NULL)
+                            .put("fileModified", t.fileModified ?: org.json.JSONObject.NULL)
+                            .put("proposed", row.date ?: org.json.JSONObject.NULL).put("source", row.source))
+                    }
+                }
+            }.show()
+    }
+
     private fun showProposal(row: DateAddedReconstruction.Proposal) {
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(row.track.title)
@@ -203,7 +242,14 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         scan.isEnabled = false
         val evidence = library
         task = worker.submit {
-            val result = runCatching { DateAddedReconstruction.proposeSelected(current, mode, useFallback, zone, evidence) }
+            val result = runCatching { DateAddedReconstruction.proposeSelected(current, mode, useFallback, zone, evidence) { done, total ->
+                runOnUiThread {
+                    if (token == generation && !isDestroyed && !isFinishing) {
+                        status.text = "Preparing review · " + done + " / " + total
+                        skin.progress(progress, done, total)
+                    }
+                }
+            } }
             runOnUiThread {
                 if (token != generation || isDestroyed || isFinishing) return@runOnUiThread
                 task = null

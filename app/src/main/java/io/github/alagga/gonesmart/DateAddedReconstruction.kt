@@ -70,12 +70,16 @@ internal object DateAddedReconstruction {
     // but their cutoffs stay independent; no broad merged date window and
     // no selected suspect dates reused as historical acquisition evidence.
     fun proposeSelected(batches: List<Batch>, mode: Mode, fallback: Boolean, zone: ZoneId,
-                        library: List<TagAuditTrack>): List<Proposal> {
+                        library: List<TagAuditTrack>, progress: (Int, Int) -> Unit = { _, _ -> }): List<Proposal> {
+        val total = batches.sumOf { it.tracks.size }
+        var completed = 0
         val selectedKeys = batches.flatMap { it.tracks }.map { it.key }.toHashSet()
         val evidence = library.filterNot { it.key in selectedKeys }
         return batches.flatMap { batch ->
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
-            propose(batch, mode, fallback, zone, evidence)
+            val offset = completed
+            propose(batch, mode, fallback, zone, evidence) { done -> progress(offset + done, total) }
+                .also { completed += batch.tracks.size }
         }.sortedWith(compareBy<Proposal> { it.date ?: Long.MAX_VALUE }.thenBy { it.track.key })
     }
 
@@ -96,7 +100,7 @@ internal object DateAddedReconstruction {
     }
 
     fun propose(batch: Batch, mode: Mode, fallback: Boolean, zone: ZoneId,
-                library: List<TagAuditTrack> = batch.tracks): List<Proposal> {
+                library: List<TagAuditTrack> = batch.tracks, progress: (Int) -> Unit = {}): List<Proposal> {
         val upper = batch.start
         fun plausible(track: TagAuditTrack, date: Long?): Boolean =
             valid(date, upper - 1) && (track.year !in 1900..2100 || yearOf(date!!, zone) >= track.year)
@@ -116,7 +120,9 @@ internal object DateAddedReconstruction {
                 val dates = tracks.distinctBy { it.key }.mapNotNull { it.dateAdded }.sorted()
                 if (dates.size >= 2 && dates.last() - dates.first() <= 31 * DAY) dates[dates.size / 2] else null
             }
-        return batch.tracks.map { track ->
+        return batch.tracks.mapIndexed { index, track ->
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+            if (index % 250 == 0 || index == batch.tracks.lastIndex) progress(index + 1)
             val candidate = when {
                 mode == Mode.RELEASE -> release(track)?.let { it to "Release year (Jan 1 estimate; indexed, not verified)" }
                 plausible(track, track.fileModified) -> track.fileModified!! to "File modification time (not proof of download)"
