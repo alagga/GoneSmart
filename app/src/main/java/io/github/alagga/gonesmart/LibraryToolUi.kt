@@ -163,7 +163,7 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
         // ListView's default rectangular selector conflicts with rounded rows.
         // Each row owns a shape-masked Material-style ripple instead.
         view.selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-        view.isDrawSelectorOnTop = false
+        view.setDrawSelectorOnTop(false)
     }
 
     private fun rowBackground(selected: Boolean) = RippleDrawable(

@@ -357,7 +357,7 @@ class TagAuditActivity : AppCompatActivity() {
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(count.toString() + " proposed changes · " + review.size + " tracks")
             .setAdapter(adapter) { _, i -> showDetails(review[i]) }
-            .setPositiveButton("Close", null).show()
+            .setPositiveButton("Close", null).show().also { dialog -> skin.list(dialog.listView) }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

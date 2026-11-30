@@ -192,6 +192,8 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         val token = ++generation
         task?.cancel(true)
         status.text = "Preparing review…"
+        proposals = emptyList()
+        list.adapter = null
         setBusy(true)
         scan.isEnabled = false
         val evidence = library
