@@ -86,14 +86,18 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
         visibility = View.GONE
     }
     fun progress(bar: LinearProgressIndicator, done: Int, total: Int) {
-        bar.visibility = View.VISIBLE
-        if (total > 0) {
-            bar.isIndeterminate = false
+        val indeterminate = total <= 0
+        // Material disallows switching a visible determinate bar back to
+        // indeterminate (e.g. library received -> finding import cohort).
+        if (bar.isIndeterminate != indeterminate) {
+            bar.visibility = View.INVISIBLE
+            bar.isIndeterminate = indeterminate
+        }
+        if (!indeterminate) {
             bar.max = total
             bar.setProgressCompat(done.coerceIn(0, total), false)
-        } else {
-            bar.isIndeterminate = true
         }
+        bar.visibility = View.VISIBLE
     }
     fun list(view: ListView) {
         view.setBackgroundColor(BG)
