@@ -16,6 +16,8 @@
 - Minimize device-test rounds. Mine existing logs fully, add host tests and bundle related fixes instead of shipping one probe APK per hypothesis.
 - After code changes, the branch is not green until the normal Build workflow succeeds on the **exact head**: unit tests, Debug APK, unsigned Release smoke test and Debug APK upload.
 - Do not merge to `main`, tag or publish a release unless explicitly requested.
+- Deliver only the newest exact-head successful Debug APK, as an actual APK attachment (not ZIP or an older build). Verify full normal Build before delivery.
+- Companion action/selector/tab buttons use the shared CompanionActionButtons factory, compact consistent spacing and role styling. Do not invent independent button styles on feature screens; artwork-specific Wrapped swatches are exempt.
 
 ### Music-library maintenance continuation
 

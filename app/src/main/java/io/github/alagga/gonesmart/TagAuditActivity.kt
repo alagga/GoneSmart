@@ -52,10 +52,8 @@ class TagAuditActivity : AppCompatActivity() {
             primary = label == "Check metadata", action = action)
         scan = button("Check metadata") { startScan(false) }
         genreScan = button("Check genres") { startScan(true) }
-        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        modes.addView(scan, LinearLayout.LayoutParams(0, skin.dp(58), 1f).apply { marginEnd = skin.dp(4) })
-        modes.addView(genreScan, LinearLayout.LayoutParams(0, skin.dp(58), 1f).apply { marginStart = skin.dp(4) })
-        root.addView(modes)
+        root.addView(skin.buttonRow(scan as com.google.android.material.button.MaterialButton,
+            genreScan as com.google.android.material.button.MaterialButton))
         fieldButton = button("Tag fields") { chooseFields() }
         root.addView(fieldButton)
         status = skin.text("Choose a scan to get started", 14f, LibraryToolUi.TEXT, true)
@@ -76,13 +74,10 @@ class TagAuditActivity : AppCompatActivity() {
         root.addView(filters)
         selection = skin.text(size = 12f)
         root.addView(selection)
-        val selectionButtons = LinearLayout(this)
-        selectionButtons.addView(button("Select visible") {
-            selected.addAll(visible.map { it.track.key }); render()
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        selectionButtons.addView(button("Clear selection") { selected.clear(); render() },
-            LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(selectionButtons)
+        root.addView(skin.buttonRow(
+            button("Select visible") { selected.addAll(visible.map { it.track.key }); render() },
+            button("Clear selection") { selected.clear(); render() }
+        ))
         genres = button("Look up genres (next 100)") { lookupGenres() }
         root.addView(genres)
         root.addView(button("Change history / Undo") {
@@ -162,9 +157,10 @@ class TagAuditActivity : AppCompatActivity() {
         progress(0)
         return tracks.mapIndexed { index, track ->
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
-            val findings = TagAuditPolicy.inspect(track, evidence)
+            val local = TagAuditImportPolicy.inspect(track, evidence)
+            val findings = TagAuditPolicy.inspect(track, evidence, local)
             if (index % 250 == 0 || index == tracks.lastIndex) progress(index + 1)
-            Row(track, findings, TagAuditPolicy.canLookup(track, evidence))
+            Row(track, findings, TagAuditPolicy.canLookup(track, evidence, local))
         }
     }
 
@@ -272,7 +268,7 @@ class TagAuditActivity : AppCompatActivity() {
                 else -> row.findings.isNotEmpty()
             }
         }
-        list.adapter = skin.rows(visible.map { row ->
+        list.adapter = skin.rows(visible, checked = true) { row ->
             val track = row.track
             val details = row.findings.joinToString("\n") { finding ->
                 finding.field + ": " + finding.before.ifBlank { "(empty / unverified)" } +
@@ -280,9 +276,11 @@ class TagAuditActivity : AppCompatActivity() {
             }
             track.artist.ifBlank { "Unknown artist" } + " — " + track.title.ifBlank { track.filename } +
                 "\n" + track.filename + "\n" + details.ifBlank { "No local findings" }
-        }, checked = true)
+        }
         list.clearChoices()
-        visible.forEachIndexed { index, row -> if (row.track.key in selected) list.setItemChecked(index, true) }
+        if (selected.isNotEmpty()) visible.forEachIndexed { index, row ->
+            if (row.track.key in selected) list.setItemChecked(index, true)
+        }
         fieldButton.text = "Tag fields (" + chosenFields.size + ")"
         updateSelection()
     }
