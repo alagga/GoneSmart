@@ -126,8 +126,9 @@ internal object TagAuditImportPolicy {
 
     // Genre lookups must not silently send suspected wrong artist/title or use
     // speculative replacements. User can correct metadata and rescan first.
-    fun canLookup(track: TagAuditTrack, evidence: TagAuditArtistEvidence = TagAuditArtistEvidence()): Boolean =
-        !missing(track.artist) && !missing(track.title) && inspect(track, evidence).none {
+    fun canLookup(track: TagAuditTrack, evidence: TagAuditArtistEvidence = TagAuditArtistEvidence(),
+                  findings: List<TagAuditFinding> = inspect(track, evidence)): Boolean =
+        !missing(track.artist) && !missing(track.title) && findings.none {
             it.field == "Title" || it.field == "Artist"
         }
 }

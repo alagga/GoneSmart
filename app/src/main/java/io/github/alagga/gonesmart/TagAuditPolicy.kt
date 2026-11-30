@@ -38,8 +38,8 @@ internal object TagAuditPolicy {
     // ampersand or slash inside a real performer name. Raw TPE4 is not read yet.
     private fun artistKey(value: String) = value.trim().lowercase(Locale.ROOT)
 
-    fun inspect(track: TagAuditTrack, evidence: TagAuditArtistEvidence = TagAuditArtistEvidence()): List<TagAuditFinding> = buildList {
-        val local = TagAuditImportPolicy.inspect(track, evidence)
+    fun inspect(track: TagAuditTrack, evidence: TagAuditArtistEvidence = TagAuditArtistEvidence(),
+                local: List<TagAuditFinding> = TagAuditImportPolicy.inspect(track, evidence)): List<TagAuditFinding> = buildList {
         addAll(local)
         listOf("Title" to track.title, "Artist" to track.artist, "Album" to track.album,
             "Album artist" to track.albumArtist, "Composer" to track.composer).forEach { (field, value) ->
@@ -107,6 +107,7 @@ internal object TagAuditPolicy {
             "Last.fm track community tags; review genre and recording version", TagAuditConfidence.REVIEW)
     }
 
-    fun canLookup(track: TagAuditTrack, evidence: TagAuditArtistEvidence = TagAuditArtistEvidence()) = TagAuditImportPolicy.canLookup(track, evidence) &&
+    fun canLookup(track: TagAuditTrack, evidence: TagAuditArtistEvidence = TagAuditArtistEvidence(),
+                  local: List<TagAuditFinding> = TagAuditImportPolicy.inspect(track, evidence)) = TagAuditImportPolicy.canLookup(track, evidence, local) &&
         !suspicious.containsMatchIn(track.artist) && !suspicious.containsMatchIn(track.title)
 }

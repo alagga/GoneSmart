@@ -57,8 +57,8 @@ class WrappedActivity : AppCompatActivity() {
     private var selectedParodyTagline: String? = null
     private val designSwatches = linkedMapOf<WrappedVisualStyle, TextView>()
     private lateinit var designOptions: LinearLayout
-    private lateinit var standardTab: TextView
-    private lateinit var parodyTab: TextView
+    private lateinit var standardTab: com.google.android.material.button.MaterialButton
+    private lateinit var parodyTab: com.google.android.material.button.MaterialButton
     private var designCategory = WrappedVisualStyle.Category.STANDARD
     private var legacyImageToSave: Bitmap? = null
     private val legacySaveRequest = 7109
@@ -117,7 +117,7 @@ class WrappedActivity : AppCompatActivity() {
         val scroll = ScrollView(this).apply { isFillViewport = true }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(25), dp(22), dp(36))
+            setPadding(dp(24), dp(25), dp(24), dp(36))
         }
         scroll.addView(content)
         root.addView(scroll)
@@ -184,7 +184,7 @@ class WrappedActivity : AppCompatActivity() {
                 recreate()
             })
             gap(content, 10)
-            content.addView(button("Open GoneMAD Music Player") {
+            content.addView(CompanionActionButtons.outline(this, "Open GoneMAD Music Player") {
                 val launch = packageManager.getLaunchIntentForPackage("gonemad.gmmp")
                 if (launch == null) {
                     Toast.makeText(this, "GMMP is not installed", Toast.LENGTH_LONG).show()
@@ -386,17 +386,10 @@ class WrappedActivity : AppCompatActivity() {
             setPadding(dp(15), dp(15), dp(15), dp(15))
             setBackgroundColor(0x88000000.toInt())
         }
-        val close = button("Close") { dialog.dismiss() }
-        controls.addView(close, LinearLayout.LayoutParams(0, dp(46), 1f))
-        val share = button("Share") { shareCard(current) }
-        val shareLayout = LinearLayout.LayoutParams(0, dp(46), 1f).apply {
-            leftMargin = dp(8)
-        }
-        controls.addView(share, shareLayout)
-        val save = button("Save") { saveCard(current, period, page) }
-        controls.addView(save, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
-            leftMargin = dp(8)
-        })
+        val close = CompanionActionButtons.outline(this, "Close") { dialog.dismiss() }
+        val share = CompanionActionButtons.primary(this, "Share") { shareCard(current) }
+        val save = CompanionActionButtons.outline(this, "Save") { saveCard(current, period, page) }
+        controls.addView(CompanionActionButtons.row(this, close, share, save), LinearLayout.LayoutParams(-1, -2))
         canvas.addView(controls, FrameLayout.LayoutParams(
             -1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
         ))
@@ -532,20 +525,13 @@ class WrappedActivity : AppCompatActivity() {
         }
         fun categoryTab(
             label: String, category: WrappedVisualStyle.Category
-        ) = text(label, 15f, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(13), dp(8), dp(13))
-            setOnClickListener {
-                designCategory = category
-                showDesignCategory()
-            }
+        ) = CompanionActionButtons.tab(this, label) {
+            designCategory = category
+            showDesignCategory()
         }
         standardTab = categoryTab("Standard", WrappedVisualStyle.Category.STANDARD)
         parodyTab = categoryTab("Parody", WrappedVisualStyle.Category.PARODY)
-        categories.addView(standardTab, LinearLayout.LayoutParams(0, dp(48), 1f))
-        categories.addView(parodyTab, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
-            leftMargin = dp(8)
-        })
+        categories.addView(CompanionActionButtons.row(this, standardTab, parodyTab), LinearLayout.LayoutParams(-1, -2))
         content.addView(categories)
         gap(content, 9)
 
@@ -558,20 +544,8 @@ class WrappedActivity : AppCompatActivity() {
 
     private fun showDesignCategory() {
         if (!::designOptions.isInitialized) return
-        standardTab.background = rounded(
-            if (designCategory == WrappedVisualStyle.Category.STANDARD)
-                accent else surface, 14f
-        )
-        parodyTab.background = rounded(
-            if (designCategory == WrappedVisualStyle.Category.PARODY)
-                accent else surface, 14f
-        )
-        standardTab.setTextColor(
-            if (designCategory == WrappedVisualStyle.Category.STANDARD) bg else Color.WHITE
-        )
-        parodyTab.setTextColor(
-            if (designCategory == WrappedVisualStyle.Category.PARODY) bg else Color.WHITE
-        )
+        CompanionActionButtons.styleTab(standardTab, designCategory == WrappedVisualStyle.Category.STANDARD)
+        CompanionActionButtons.styleTab(parodyTab, designCategory == WrappedVisualStyle.Category.PARODY)
         designSwatches.clear()
         designOptions.removeAllViews()
         val designs = WrappedVisualStyle.inCategory(designCategory)
@@ -642,13 +616,7 @@ class WrappedActivity : AppCompatActivity() {
         }
 
     private fun button(label: String, click: () -> Unit): Button =
-        Button(this).apply {
-            text = label
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = rounded(0xFF514599.toInt(), 15f)
-            setOnClickListener { click() }
-        }
+        CompanionActionButtons.primary(this, label, click)
 
     private fun text(
         value: String, size: Float, bold: Boolean = false,

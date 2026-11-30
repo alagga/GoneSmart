@@ -153,19 +153,8 @@ class AudioProfilesActivity : AppCompatActivity() {
             letterSpacing = 0.08f
             setPadding(dp(4), 0, 0, dp(8))
         })
-        routeButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            textSize = 16f
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            setTextColor(COLOR_TEXT)
-            strokeColor = ColorStateList.valueOf(0xFF5A5662.toInt())
-            strokeWidth = dp(1)
-            cornerRadius = dp(20)
-            backgroundTintList = ColorStateList.valueOf(COLOR_SURFACE)
-            insetTop = 0
-            insetBottom = 0
-            setOnClickListener { showRouteChooser() }
-        }
-        selectorArea.addView(routeButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58)))
+        routeButton = CompanionActionButtons.selector(this, "") { showRouteChooser() }
+        selectorArea.addView(routeButton)
         root.addView(selectorArea)
 
         val tabs = LinearLayout(this).apply {
@@ -184,8 +173,7 @@ class AudioProfilesActivity : AppCompatActivity() {
                 refreshAll()
             }
         }
-        tabs.addView(equalizerTab, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
-        tabs.addView(effectsTab, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) })
+        tabs.addView(CompanionActionButtons.row(this, equalizerTab, effectsTab), LinearLayout.LayoutParams(-1, -2))
         root.addView(tabs)
 
         contentHost = FrameLayout(this).apply {
@@ -492,25 +480,11 @@ class AudioProfilesActivity : AppCompatActivity() {
                     addView(textView(field.subtitle, 12f, COLOR_TEXT_SECONDARY).apply {
                         setPadding(0, dp(2), 0, dp(8))
                     })
-                    val button = MaterialButton(
-                        this@AudioProfilesActivity,
-                        null,
-                        com.google.android.material.R.attr.materialButtonOutlinedStyle
-                    ).apply {
-                        text = "$initial  ▾"
-                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                        setTextColor(COLOR_TEXT)
-                        backgroundTintList = ColorStateList.valueOf(COLOR_SURFACE_2)
-                        strokeColor = ColorStateList.valueOf(0xFF5A5662.toInt())
-                        strokeWidth = dp(1)
-                        cornerRadius = dp(16)
-                        insetTop = 0
-                        insetBottom = 0
-                        isEnabled = enabled
-                        setOnClickListener { showChoiceDialog(routeId, field) }
-                    }
+                    val button = CompanionActionButtons.selector(
+                        this@AudioProfilesActivity, "$initial  ▾"
+                    ) { showChoiceDialog(routeId, field) }.apply { isEnabled = enabled }
                     if (field.id == "eq.preset") equalizerPresetButton = button
-                    addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)))
+                    addView(button)
                 }
             }
 
@@ -690,16 +664,7 @@ class AudioProfilesActivity : AppCompatActivity() {
     }
 
     private fun resetButton(route: AudioRouteProfile): MaterialButton =
-        MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Reset this profile to Standard"
-            textSize = 14f
-            setTextColor(COLOR_RED)
-            strokeColor = ColorStateList.valueOf(withAlpha(COLOR_RED, 0.65f))
-            strokeWidth = dp(1)
-            cornerRadius = dp(20)
-            backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
-            insetTop = 0
-            insetBottom = 0
+        CompanionActionButtons.destructive(this, "Reset this profile to Standard") {}.apply {
             isEnabled = repository.overrideCount(route.id) > 0
             alpha = if (isEnabled) 1f else 0.45f
             setOnClickListener {
@@ -713,20 +678,10 @@ class AudioProfilesActivity : AppCompatActivity() {
                     .setNegativeButton("Cancel", null)
                     .show()
             }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54))
         }
 
     private fun deleteProfileButton(route: AudioRouteProfile): MaterialButton =
-        MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Delete saved Bluetooth profile"
-            textSize = 14f
-            setTextColor(COLOR_RED)
-            strokeColor = ColorStateList.valueOf(withAlpha(COLOR_RED, 0.65f))
-            strokeWidth = dp(1)
-            cornerRadius = dp(20)
-            backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
-            insetTop = 0
-            insetBottom = 0
+        CompanionActionButtons.destructive(this, "Delete saved Bluetooth profile") {}.apply {
             isEnabled = !route.active
             alpha = if (isEnabled) 1f else 0.45f
             setOnClickListener {
@@ -754,24 +709,13 @@ class AudioProfilesActivity : AppCompatActivity() {
                     .setNegativeButton("Cancel", null)
                     .show()
             }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54))
         }
 
-    private fun tabButton(label: String, onClick: () -> Unit): MaterialButton = MaterialButton(this).apply {
-        text = label
-        textSize = 15f
-        cornerRadius = dp(18)
-        insetTop = 0
-        insetBottom = 0
-        setOnClickListener { onClick() }
-    }
+    private fun tabButton(label: String, onClick: () -> Unit): MaterialButton =
+        CompanionActionButtons.tab(this, label, onClick)
 
-    private fun styleTab(button: MaterialButton, selected: Boolean) {
-        button.backgroundTintList = ColorStateList.valueOf(if (selected) COLOR_ACCENT_DARK else COLOR_SURFACE)
-        button.setTextColor(if (selected) COLOR_TEXT else COLOR_TEXT_SECONDARY)
-        button.strokeWidth = if (selected) 0 else dp(1)
-        button.strokeColor = ColorStateList.valueOf(0xFF4A4751.toInt())
-    }
+    private fun styleTab(button: MaterialButton, selected: Boolean) =
+        CompanionActionButtons.styleTab(button, selected)
 
     private fun card(): MaterialCardView = MaterialCardView(this).apply {
         radius = dp(20).toFloat()

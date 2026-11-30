@@ -152,7 +152,11 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
                 setBusy(false)
                 status.text = "Confirmed preview cohort: " + date(current.start) + " · " +
                     current.tracks.size + " tracks · " + proposals.count { it.date != null } + " estimates"
-                list.adapter = skin.rows(labels)
+                list.adapter = skin.rows(labels) { it }
+                android.util.Log.i("GoneSmart", "DateAdded | revision=" + BuildConfig.GIT_REVISION +
+                    " | mode=" + mode + " | cohort=" + current.tracks.size + " | estimates=" +
+                    proposals.count { it.date != null } + " | sources=" +
+                    proposals.groupingBy { it.source }.eachCount())
             }
         }
     }

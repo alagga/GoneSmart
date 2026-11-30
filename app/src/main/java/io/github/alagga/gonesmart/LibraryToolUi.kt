@@ -58,7 +58,7 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
     }
     fun body(root: LinearLayout): LinearLayout = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(22), dp(4), dp(22), dp(12))
+        setPadding(dp(24), dp(4), dp(24), dp(12))
         root.addView(this, LinearLayout.LayoutParams(-1, 0, 1f))
     }
     fun text(value: String = "", size: Float = 14f, color: Int = SECONDARY, bold: Boolean = false) =
@@ -70,8 +70,11 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
     fun button(label: String, primary: Boolean = false, action: () -> Unit): MaterialButton =
         (if (primary) CompanionActionButtons.primary(activity, label, action)
         else CompanionActionButtons.outline(activity, label, action)).apply {
-            minimumHeight = dp(54)
-            minHeight = dp(54)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(4) }
+        }
+    fun buttonRow(vararg buttons: MaterialButton) =
+        CompanionActionButtons.row(activity, *buttons).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(4) }
         }
     fun progress() = LinearProgressIndicator(activity).apply {
         setIndicatorColor(ACCENT)
@@ -102,11 +105,16 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
         view.setPadding(0, dp(8), 0, dp(8))
         view.clipToPadding = false
     }
-    fun rows(labels: List<String>, checked: Boolean = false): ArrayAdapter<String> =
-        object : ArrayAdapter<String>(activity, if (checked) android.R.layout.simple_list_item_multiple_choice
-            else android.R.layout.simple_list_item_1, labels) {
+    fun <T> rows(items: List<T>, checked: Boolean = false, label: (T) -> String): android.widget.BaseAdapter =
+        object : android.widget.BaseAdapter() {
+            override fun getCount() = items.size
+            override fun getItem(position: Int) = items[position]
+            override fun getItemId(position: Int) = position.toLong()
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val v = super.getView(position, convertView, parent) as TextView
+                val v = (convertView as? TextView) ?: (android.view.LayoutInflater.from(activity).inflate(
+                    if (checked) android.R.layout.simple_list_item_multiple_choice else android.R.layout.simple_list_item_1,
+                    parent, false) as TextView)
+                v.text = label(items[position])
                 v.setTextColor(TEXT)
                 v.textSize = 14f
                 v.setLineSpacing(dp(3).toFloat(), 1f)
