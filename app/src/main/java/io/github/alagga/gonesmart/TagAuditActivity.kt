@@ -34,7 +34,7 @@ class TagAuditActivity : AppCompatActivity() {
     private lateinit var genreScan: Button
     private lateinit var fieldButton: Button
     private var genreMode = false
-    private val metadataFields = listOf("Title", "Artist", "Album", "Album artist", "Composer", "Remixer")
+    private val metadataFields = listOf("Title", "Artist", "Album", "Album artist", "Composer", "Remixer", "Year")
     private var chosenFields = metadataFields.toSet()
     private lateinit var genres: Button
     private lateinit var cancel: Button

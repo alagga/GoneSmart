@@ -22,6 +22,24 @@ class DateAddedReconstructionTest {
         assertNull(DateAddedReconstruction.initialBatch(listOf(t(0, epoch("2020-01-01"))) + early + late, now))
     }
 
+    @Test fun dominantInitialCandidateExcludesEarlierPreservedAndLaterDates() {
+        val older = (1..55).map { t(it, epoch("2007-08-23")) }
+        val bulk = (100..6299).map { t(it, start + (it - 100) * 2000L) }
+        val later = (7000..7399).map { t(it, epoch("2022-01-01")) }
+        val found = DateAddedReconstruction.detect(older + bulk + later, now)!!
+        assertTrue(found.dominantCandidate)
+        assertEquals(55, found.earlierTracks)
+        assertEquals(bulk.map { it.key }, found.batch.tracks.map { it.key })
+    }
+
+    @Test fun folderEvidenceWorksWithoutSharedAlbumTag() {
+        val rows = (1..30).map { t(it, album = "Original album $it").copy(folder = "/Music/Collection") }
+        val before = (31..32).map { t(it, epoch("2018-07-23"), album = "Different album").copy(folder = "/Music/Collection") }
+        val b = DateAddedReconstruction.initialBatch(rows, now)!!
+        val suggestions = DateAddedReconstruction.propose(b, DateAddedReconstruction.Mode.PERSONAL, true, zone, rows + before)
+        assertTrue(suggestions.all { it.date == epoch("2018-07-23") && it.source.contains("same folder") })
+    }
+
     @Test fun personalEvidenceWinsAndFallbackIsOptional() {
         val rows = (1..30).map { t(it, album = "Tomorrow 2018", modified = if (it <= 2) epoch("2018-07-23") else null) }
         val b = DateAddedReconstruction.initialBatch(rows, now)!!

@@ -104,7 +104,7 @@ internal object TagAuditLiveLibrary {
                         row.getString("genre"), row.getString("albumArtist"), row.getString("composer"),
                         row.optInt("year"), row.optLong("added").takeIf { it > 0 },
                         if (row.has("added")) path.substringBeforeLast('/', "") else "",
-                        row.optLong("modified").takeIf { it > 0 })
+                        row.optLong("modified").takeIf { it > 0 }, row.has("year"))
                 }
                 session.rows += batch.size
                 check(session.rows <= MAX_ROWS)
@@ -157,15 +157,15 @@ internal object TagAuditLiveLibrary {
                 GmmpReadOnlySql.query(owner, GmmpLibraryReader.TAG_AUDIT_LIBRARY_QUERY.trimIndent()) { cursor ->
                     val fields = listOf("song_id", "track_uri", "track_name", "artist", "album",
                         "genre", "albumartist", "composer").map(cursor::getColumnIndexOrThrow)
-                    val year = if (chronology) cursor.getColumnIndexOrThrow("track_year") else -1
+                    val year = cursor.getColumnIndexOrThrow("track_year")
                     val added = if (chronology) cursor.getColumnIndexOrThrow("track_date_added") else -1
                     while (cursor.moveToNext()) {
                         check(++count <= MAX_ROWS)
                         val row = JSONObject()
                         listOf("id", "path", "title", "artist", "album", "genre", "albumArtist", "composer")
                             .forEachIndexed { i, name -> row.put(name, cursor.getString(fields[i]).orEmpty()) }
+                        row.put("year", cursor.getInt(year))
                         if (chronology) {
-                            row.put("year", cursor.getInt(year))
                             row.put("added", cursor.getLong(added))
                             // Optional, read-only timestamp from an accessible local file.
                             // Never resolve content-provider paths or modify file times.

@@ -403,6 +403,9 @@ class GoneSmartModule : XposedModule() {
         Executors.newSingleThreadExecutor { work ->
             Thread(work, "GoneSmart-Wrapped").apply { isDaemon = true }
         }
+    private val tagAuditExecutor = Executors.newSingleThreadExecutor { work ->
+        Thread(work, "GoneSmart-TagAudit").apply { isDaemon = true }
+    }
     private val wrappedCaptureBusy = AtomicBoolean(false)
     @Volatile private var wrappedAttemptMonth: String? = null
     @Volatile private var wrappedSuccessfulMonth: String? = null
@@ -424,7 +427,7 @@ class GoneSmartModule : XposedModule() {
     private val wrappedRequestReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == TagAuditLiveLibrary.REQUEST) {
-                TagAuditLiveLibrary.dispatch(context, intent, trackMixAutoDj?.get(), wrappedCaptureExecutor)
+                TagAuditLiveLibrary.dispatch(context, intent, trackMixAutoDj?.get(), tagAuditExecutor)
                 return
             }
             if (intent.action != wrappedRequestAction) return

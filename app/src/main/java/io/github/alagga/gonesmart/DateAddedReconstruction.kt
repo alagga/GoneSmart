@@ -15,21 +15,44 @@ internal object DateAddedReconstruction {
     private const val MIN_BATCH = 30
     private val yearToken = Regex("""(?<!\d)(?:19\d{2}|20\d{2})(?!\d)""")
 
-    // Earliest contiguous import candidate only. Never search for later batches.
-    // A sparse or tiny earliest cohort is not sufficient evidence.
-    fun initialBatch(tracks: List<TagAuditTrack>, now: Long): Batch? {
+    data class Detection(val batch: Batch, val earlierTracks: Int, val totalTracks: Int,
+                         val dominantCandidate: Boolean)
+
+    private fun batches(tracks: List<TagAuditTrack>, now: Long): List<Batch> {
         val ordered = tracks.filter { valid(it.dateAdded, now) }.sortedBy { it.dateAdded }
-        val first = ordered.firstOrNull()?.dateAdded ?: return null
-        var end = first
-        val group = mutableListOf<TagAuditTrack>()
+        val result = mutableListOf<Batch>()
+        var group = mutableListOf<TagAuditTrack>()
         for (track in ordered) {
-            val date = track.dateAdded ?: continue
-            if (date - first >= DAY || date - end > GAP) break
+            val added = track.dateAdded ?: continue
+            if (group.isNotEmpty() && (added - group.first().dateAdded!! >= DAY ||
+                    added - group.last().dateAdded!! > GAP)) {
+                result += Batch(group.first().dateAdded!!, group.last().dateAdded!!, group)
+                group = mutableListOf()
+            }
             group += track
-            end = date
         }
-        return if (group.size >= MIN_BATCH) Batch(first, end, group) else null
+        if (group.isNotEmpty()) result += Batch(group.first().dateAdded!!, group.last().dateAdded!!, group)
+        return result
     }
+
+    // Preserved historic dates may predate the first GMMP scan. A uniquely
+    // dominant cohort is a candidate only; explicit confirmation required.
+    fun detect(tracks: List<TagAuditTrack>, now: Long): Detection? {
+        val all = batches(tracks, now)
+        val first = all.firstOrNull() ?: return null
+        val ranked = all.sortedByDescending { it.tracks.size }
+        val largest = ranked.first()
+        val runnerUp = ranked.getOrNull(1)?.tracks?.size ?: 0
+        val dominant = largest.tracks.size >= 1000 &&
+            largest.tracks.size * 5L >= tracks.size &&
+            largest.tracks.size >= runnerUp * 5L
+        val chosen = if (dominant) largest else first.takeIf { it.tracks.size >= MIN_BATCH } ?: return null
+        return Detection(chosen, all.filter { it.start < chosen.start }.sumOf { it.tracks.size },
+            tracks.size, chosen != first)
+    }
+
+    fun initialBatch(tracks: List<TagAuditTrack>, now: Long): Batch? =
+        detect(tracks, now)?.batch
 
     private fun valid(value: Long?, now: Long): Boolean =
         value != null && value >= 315532800000L && value <= now
@@ -44,7 +67,8 @@ internal object DateAddedReconstruction {
             else album to track.folder.trim()
     }
 
-    fun propose(batch: Batch, mode: Mode, fallback: Boolean, zone: ZoneId): List<Proposal> {
+    fun propose(batch: Batch, mode: Mode, fallback: Boolean, zone: ZoneId,
+                library: List<TagAuditTrack> = batch.tracks): List<Proposal> {
         val upper = batch.start
         fun plausible(track: TagAuditTrack, date: Long?): Boolean =
             valid(date, upper - 1) && (track.year !in 1900..2100 || yearOf(date!!, zone) >= track.year)
@@ -57,6 +81,13 @@ internal object DateAddedReconstruction {
             // Require two agreeing independent files, never a single outlier.
             if (dates.size >= 2 && dates.last() - dates.first() <= 31 * DAY) dates[dates.size / 2] else null
         }
+        // Exact folder evidence supports compilations with different album tags.
+        // Only preserved pre-import dates are eligible, not later additions.
+        val preservedFolderDates = library.filter { it.folder.isNotBlank() && plausible(it, it.dateAdded) }
+            .groupBy { it.folder.trim() }.mapValues { (_, tracks) ->
+                val dates = tracks.distinctBy { it.key }.mapNotNull { it.dateAdded }.sorted()
+                if (dates.size >= 2 && dates.last() - dates.first() <= 31 * DAY) dates[dates.size / 2] else null
+            }
         return batch.tracks.map { track ->
             val candidate = when {
                 mode == Mode.RELEASE -> release(track)?.let { it to "Release year (Jan 1 estimate; indexed, not verified)" }
@@ -70,6 +101,7 @@ internal object DateAddedReconstruction {
                     val hint = hintedYear?.let { yearStart(it, zone) }
                     when {
                         plausible(track, cohort) -> cohort!! to "Album/folder cohort modification estimate"
+                        plausible(track, preservedFolderDates[track.folder.trim()]) -> preservedFolderDates[track.folder.trim()]!! to "Preserved earlier dates in same folder (estimate)"
                         plausible(track, hint) -> hint!! to "Album/folder year (Jan 1 estimate; verify personal collection)"
                         fallback -> release(track)?.let { it to "Fallback release year (Jan 1 estimate; indexed, not verified)" }
                         else -> null
