@@ -67,15 +67,11 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
             if (bold) setTypeface(typeface, Typeface.BOLD)
             setPadding(dp(4), dp(5), dp(4), dp(5))
         }
-    fun button(label: String, primary: Boolean = false, action: () -> Unit) =
-        MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = label; isAllCaps = false; textSize = 13f
-            setTextColor(if (primary) ACCENT else TEXT)
-            backgroundTintList = ColorStateList.valueOf(if (primary) ACCENT_DARK else SURFACE)
-            strokeColor = ColorStateList.valueOf(if (primary) ACCENT else 0xFF5A5662.toInt())
-            strokeWidth = dp(1); cornerRadius = dp(16)
-            minimumHeight = dp(44); insetTop = dp(3); insetBottom = dp(3)
-            setOnClickListener { action() }
+    fun button(label: String, primary: Boolean = false, action: () -> Unit): MaterialButton =
+        (if (primary) CompanionActionButtons.primary(activity, label, action)
+        else CompanionActionButtons.outline(activity, label, action)).apply {
+            minimumHeight = dp(54)
+            minHeight = dp(54)
         }
     fun progress() = LinearProgressIndicator(activity).apply {
         setIndicatorColor(ACCENT)

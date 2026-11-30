@@ -37,3 +37,5 @@ MetadataTextRules now owns shared import-marker vocabulary, conservative suffix 
 
 ## Audit
 No new GMMP-facing wording: no new translations required. Existing GoneSmart Logcat tag and event-only System summaries; no per-track log spam. Request-scoped bridge does not touch Wrapped data or Auto-DJ queue. Full exact-head Build and device acceptance required. Current implementation does not provide actual persistent journal storage because there are no approved writes to back up yet.
+
+2026-11-30 transport supersession: callback rejection on 7dec4cc is confirmed by device log. TagAuditLiveLibrary now uses a fixed explicit ordered broadcast result endpoint with random request-scoped capability and per-batch acknowledgment (see handoff section 11). Prior PendingIntent description is historical, not current implementation.

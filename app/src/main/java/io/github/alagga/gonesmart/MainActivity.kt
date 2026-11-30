@@ -2340,35 +2340,11 @@ class MainActivity : AppCompatActivity() {
         setPadding(dp(6), dp(10), 0, dp(12))
     }
 
-    private fun actionButton(text: String, onClick: () -> Unit): MaterialButton {
-        return MaterialButton(this).apply {
-            this.text = text
-            textSize = 16f
-            setTextColor(0xFF17151E.toInt())
-            setTypeface(typeface, Typeface.BOLD)
-            cornerRadius = dp(24)
-            backgroundTintList = ColorStateList.valueOf(COLOR_ACCENT)
-            insetTop = 0
-            insetBottom = 0
-            setOnClickListener { onClick() }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58))
-        }
-    }
+    private fun actionButton(text: String, onClick: () -> Unit): MaterialButton =
+        CompanionActionButtons.primary(this, text, onClick)
 
-    private fun outlineButton(text: String, onClick: () -> Unit): MaterialButton {
-        return MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            this.text = text
-            textSize = 16f
-            setTextColor(COLOR_ACCENT)
-            strokeColor = ColorStateList.valueOf(0xFF5A5662.toInt())
-            strokeWidth = dp(1)
-            cornerRadius = dp(24)
-            backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
-            insetTop = 0
-            insetBottom = 0
-            setOnClickListener { onClick() }
-        }
-    }
+    private fun outlineButton(text: String, onClick: () -> Unit): MaterialButton =
+        CompanionActionButtons.outline(this, text, onClick)
 
     private fun textView(text: String, sizeSp: Float, color: Int, bold: Boolean = false): TextView {
         return TextView(this).apply {

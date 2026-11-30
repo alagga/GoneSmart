@@ -98,7 +98,7 @@
              one-way fallback with bounded ordered-broadcast acknowledgments. -->
         <receiver
             android:name=".TagAuditResultReceiver"
-            android:exported="false" />
+            android:exported="true" />
 
         <receiver
             android:name=".WrappedSnapshotReceiver"
