@@ -281,18 +281,37 @@ class TagAuditActivity : AppCompatActivity() {
                 if (checked) selected.add(row.track.key) else selected.remove(row.track.key)
                 updateSelection()
             }) { row ->
-            val t = row.track
-            val proposals = row.findings.filter { it.proposed != null }
-            val unresolved = row.findings.count { it.proposed == null }
-            val fields = proposals.map { it.field }.distinct().joinToString(", ")
-            t.artist.ifBlank { "Unknown artist" } + " — " + t.title.ifBlank { t.filename } +
-                "\n" + (if (proposals.isEmpty()) "No proposed change" else
-                    proposals.size.toString() + " proposed · " + fields) +
-                (if (unresolved > 0) " · " + unresolved + " unresolved" else "") +
-                "\nTap for before/after details"
+            compactReview(row)
         }
         fieldButton.text = "Tag fields (" + chosenFields.size + ")"
         updateSelection()
+    }
+
+    // Every concrete change is visible without opening a detail dialog.
+    // Keep reasons in details, summarize unresolved fields in one line.
+    private fun compactReview(row: Row, includeUnresolved: Boolean = true): String = buildString {
+        val track = row.track
+        append(track.artist.ifBlank { "Unknown artist" })
+        append(" — ")
+        append(track.title.ifBlank { track.filename })
+        row.findings.filter { it.proposed != null }.forEach { finding ->
+            append("\n")
+            append(finding.field)
+            append(": ")
+            append(if (finding.field == "Remixer") "(not read)"
+                else finding.before.ifBlank { "(empty / unknown)" })
+            append(" → ")
+            append(finding.proposed)
+            if (finding.confidence == TagAuditConfidence.REVIEW) append(" · Review")
+        }
+        if (includeUnresolved) {
+            val unresolved = row.findings.filter { it.proposed == null }.map { it.field }.distinct()
+            if (unresolved.isNotEmpty()) {
+                append("\nUnresolved: ")
+                append(unresolved.joinToString(", "))
+            }
+            if (row.findings.isEmpty()) append("\nNo findings")
+        }
     }
 
     private fun currentValue(f: TagAuditFinding): String =
@@ -348,12 +367,7 @@ class TagAuditActivity : AppCompatActivity() {
             return
         }
         val count = review.sumOf { it.findings.count { f -> f.proposed != null } }
-        val adapter = skin.rows(review) { row ->
-            row.track.artist + " — " + row.track.title + "\n" +
-                row.findings.filter { it.proposed != null }.joinToString("\n") { f ->
-                    f.field + ": " + currentValue(f) + " → " + f.proposed
-                }
-        }
+        val adapter = skin.rows(review) { row -> compactReview(row, includeUnresolved = false) }
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle(count.toString() + " proposed changes · " + review.size + " tracks")
             .setAdapter(adapter) { _, i -> showDetails(review[i]) }

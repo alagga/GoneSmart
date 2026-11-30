@@ -16,7 +16,7 @@ internal object DateAddedReconstruction {
     private val yearToken = Regex("""(?<!\d)(?:19\d{2}|20\d{2})(?!\d)""")
 
     data class Detection(val batch: Batch, val earlierTracks: Int, val totalTracks: Int,
-                         val dominantCandidate: Boolean, val candidates: List<Batch> = listOf(batch))
+                         val largestCandidate: Batch, val candidates: List<Batch>)
 
     private fun batches(tracks: List<TagAuditTrack>, now: Long): List<Batch> {
         val ordered = tracks.filter { valid(it.dateAdded, now) }.sortedBy { it.dateAdded }
@@ -35,38 +35,41 @@ internal object DateAddedReconstruction {
         return result
     }
 
-    // Preserved historic dates may predate the first GMMP scan. A uniquely
-    // dominant cohort is a candidate only; explicit confirmation required.
+    // Automatically detect dense cohorts, not arbitrary user date ranges.
+    // 30 tracks/hour is a provisional conservative threshold, together
+    // with the maximum 15-minute gap and 24-hour cohort span above.
+    private fun isMassImport(batch: Batch): Boolean =
+        batch.tracks.size >= MIN_BATCH &&
+            batch.tracks.size * 3_600_000L >= MIN_BATCH * (batch.end - batch.start)
+
     fun detect(tracks: List<TagAuditTrack>, now: Long): Detection? {
         val all = batches(tracks, now)
-        val first = all.firstOrNull() ?: return null
-        val ranked = all.sortedByDescending { it.tracks.size }
-        val largest = ranked.first()
-        val runnerUp = ranked.getOrNull(1)?.tracks?.size ?: 0
-        val dominant = largest.tracks.size >= 1000 &&
-            largest.tracks.size * 5L >= tracks.size &&
-            largest.tracks.size >= runnerUp * 5L
-        val chosen = if (dominant) largest else first.takeIf { it.tracks.size >= MIN_BATCH } ?: return null
-        // A first scan can pause and resume. Offer adjacent dense cohorts
-        // only within a bounded initial import window, never later independent
-        // imports. The user must confirm each group explicitly.
-        val nearby = all.filter { candidate ->
-            candidate.tracks.size >= MIN_BATCH &&
-                maxOf(candidate.end, chosen.end) - minOf(candidate.start, chosen.start) < DAY
-        }
-        return Detection(chosen, all.filter { it.end < chosen.start && it !in nearby }.sumOf { it.tracks.size },
-            tracks.size, chosen != first, nearby)
+        val candidates = all.filter(::isMassImport)
+        val first = candidates.firstOrNull() ?: return null
+        val largest = candidates.maxByOrNull { it.tracks.size } ?: first
+        return Detection(first, all.filter { it.end < first.start }.sumOf { it.tracks.size },
+            tracks.size, largest, candidates)
     }
 
-    fun combine(detection: Detection, selectedStarts: Set<Long>): Batch? {
+    fun select(detection: Detection, selectedStarts: Set<Long>): List<Batch> {
         val selected = detection.candidates.filter { it.start in selectedStarts }
-        if (selected.isEmpty() || selected.size != selectedStarts.size) return null
-        val start = selected.minOf { it.start }
-        val end = selected.maxOf { it.end }
-        if (end - start >= DAY) return null
-        val tracks = selected.flatMap { it.tracks }.sortedBy { it.dateAdded }
-        if (tracks.distinctBy { it.key }.size != tracks.size) return null
-        return Batch(start, end, tracks)
+        if (selected.isEmpty() || selected.size != selectedStarts.size) return emptyList()
+        val tracks = selected.flatMap { it.tracks }
+        if (tracks.distinctBy { it.key }.size != tracks.size) return emptyList()
+        return selected
+    }
+
+    // Multiple explicitly selected candidate groups may be inspected together,
+    // but their cutoffs stay independent; no broad merged date window and
+    // no selected suspect dates reused as historical acquisition evidence.
+    fun proposeSelected(batches: List<Batch>, mode: Mode, fallback: Boolean, zone: ZoneId,
+                        library: List<TagAuditTrack>): List<Proposal> {
+        val selectedKeys = batches.flatMap { it.tracks }.map { it.key }.toHashSet()
+        val evidence = library.filterNot { it.key in selectedKeys }
+        return batches.flatMap { batch ->
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+            propose(batch, mode, fallback, zone, evidence)
+        }.sortedWith(compareBy<Proposal> { it.date ?: Long.MAX_VALUE }.thenBy { it.track.key })
     }
 
     fun initialBatch(tracks: List<TagAuditTrack>, now: Long): Batch? =
