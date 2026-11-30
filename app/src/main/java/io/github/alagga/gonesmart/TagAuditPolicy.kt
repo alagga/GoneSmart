@@ -15,7 +15,8 @@ internal data class TagAuditTrack(
     val year: Int = 0,
     val dateAdded: Long? = null,
     val folder: String = "",
-    val fileModified: Long? = null
+    val fileModified: Long? = null,
+    val yearIndexed: Boolean = false
 )
 
 internal enum class TagAuditConfidence { CLEAR_TEXT, REVIEW }
@@ -82,6 +83,11 @@ internal object TagAuditPolicy {
                     "Possible missing featured artist from title; verify credit and keep recording version",
                     TagAuditConfidence.REVIEW))
             }
+        }
+        if (track.yearIndexed && (track.year < 1900 || track.year > java.time.Year.now().value)) {
+            add(TagAuditFinding("Year", track.year.takeIf { it != 0 }?.toString().orEmpty(), null,
+                if (track.year == 0) "Missing indexed release year; verify exact recording"
+                else "Implausible indexed release year; verify exact recording", TagAuditConfidence.REVIEW))
         }
         if (absent(track.genre)) {
             add(TagAuditFinding("Genre", track.genre, null, "Missing genre", TagAuditConfidence.REVIEW))

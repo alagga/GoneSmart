@@ -23,6 +23,8 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
     private var task: Future<*>? = null
     private var generation = 0
     private var batch: DateAddedReconstruction.Batch? = null
+    private var library = emptyList<TagAuditTrack>()
+    private lateinit var cancel: Button
     private val zone = ZoneId.systemDefault()
     private lateinit var status: TextView
     private lateinit var scan: Button
@@ -52,6 +54,8 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         root.addView(fallback)
         scan = Button(this).apply { text = "Find initial import"; setOnClickListener { startScan() } }
         root.addView(scan)
+        cancel = Button(this).apply { text = "Cancel"; isEnabled = false; setOnClickListener { cancelWork() } }
+        root.addView(cancel)
         status = TextView(this)
         root.addView(status)
         list = ListView(this)
@@ -67,21 +71,37 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         val token = ++generation
         task?.cancel(true)
         batch = null
+        library = emptyList()
         list.adapter = null
         scan.isEnabled = false
+        cancel.isEnabled = true
         status.text = "Reading current GMMP library and available file timestamps…"
         task = worker.submit {
             val result = runCatching {
-                DateAddedReconstruction.initialBatch(
-                    TagAuditLiveLibrary.request(applicationContext, chronology = true), System.currentTimeMillis())
+                val tracks = TagAuditLiveLibrary.request(applicationContext, chronology = true)
+                tracks to DateAddedReconstruction.detect(tracks, System.currentTimeMillis())
             }
             runOnUiThread {
                 if (token != generation || isDestroyed || isFinishing) return@runOnUiThread
+                task = null
                 scan.isEnabled = true
-                result.onSuccess {
-                    batch = it
-                    if (it == null) status.text = "No sufficiently large earliest import detected. No later batches considered."
-                    else preview()
+                cancel.isEnabled = false
+                result.onSuccess { (tracks, detection) ->
+                    if (detection == null) status.text = "No sufficiently supported initial import candidate."
+                    else {
+                        val candidate = detection.batch
+                        status.text = "Review possible initial import: " + candidate.tracks.size + " tracks"
+                        androidx.appcompat.app.AlertDialog.Builder(this)
+                            .setTitle("Confirm initial import candidate")
+                            .setMessage(date(candidate.start) + " – " + date(candidate.end) + "\n" +
+                                candidate.tracks.size + " of " + detection.totalTracks + " tracks; " +
+                                detection.earlierTracks + " earlier tracks excluded. " +
+                                (if (detection.dominantCandidate) "A dominant batch was found despite earlier preserved dates. " else "") +
+                                "Only confirm if this was your original import. No dates will be changed.")
+                            .setNegativeButton("Not the initial import") { _, _ -> status.text = "Candidate rejected; no changes." }
+                            .setPositiveButton("Preview this batch") { _, _ -> library = tracks; batch = candidate; preview() }
+                            .show()
+                    }
                 }.onFailure { status.text = it.message ?: "Library scan failed." }
             }
         }
@@ -94,8 +114,11 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         val token = ++generation
         task?.cancel(true)
         status.text = "Preparing review…"
+        cancel.isEnabled = true
+        scan.isEnabled = false
+        val evidence = library
         task = worker.submit {
-            val proposals = DateAddedReconstruction.propose(current, mode, useFallback, zone)
+            val proposals = DateAddedReconstruction.propose(current, mode, useFallback, zone, evidence)
             val labels = proposals.map { row ->
                 row.track.artist + " — " + row.track.title + "\n" +
                     date(row.track.dateAdded!!) + " → " + (row.date?.let(::date) ?: "Unchanged") +
@@ -103,11 +126,26 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 if (token != generation || isDestroyed || isFinishing) return@runOnUiThread
-                status.text = "Earliest import candidate: " + date(current.start) + " · " +
+                task = null
+                scan.isEnabled = true
+                cancel.isEnabled = false
+                status.text = "Confirmed preview cohort: " + date(current.start) + " · " +
                     current.tracks.size + " tracks · " + proposals.count { it.date != null } + " estimates"
                 list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, labels)
             }
         }
+    }
+
+    private fun cancelWork() {
+        generation++
+        task?.cancel(true)
+        task = null
+        batch = null
+        library = emptyList()
+        list.adapter = null
+        scan.isEnabled = true
+        cancel.isEnabled = false
+        status.text = "Cancelled. No dates changed."
     }
 
     override fun onDestroy() {
