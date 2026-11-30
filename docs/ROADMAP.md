@@ -13,7 +13,8 @@ Explore a Spotify Wrapped-inspired annual listening recap with personal listenin
 ## Further ideas
 
 - Evaluate SoundCloud as an additional recommendation provider if safe distributed-client authentication is feasible.
-- Explore Local Folder Affinity: use the local music folder structure as an additional recommendation signal for Smart Auto-DJ.
-- Explore Smart Playlist Affinity: optionally include Smart Playlists as a weaker local recommendation signal.
+- Validate the implemented [Local Library Affinity](LOCAL_LIBRARY_AFFINITY.md) on the feature branch.
+- Planned: [Adaptive Smart Mode provider weights](ADAPTIVE_SMART_MODE.md), following multi-day recommendation-history evaluation.
+- Smart Playlist Affinity is deferred: do not add it without independent evidence of value beyond normal playlists and Local Library.
 - Continue replacing accepted-version aliases with semantic bindings where native behavior can be proved.
 - Revalidate EQ layouts on future GMMP versions and consider authenticated audio-observation IPC.
