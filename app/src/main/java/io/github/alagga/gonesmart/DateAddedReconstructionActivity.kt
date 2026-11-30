@@ -25,6 +25,8 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
     private var batch: DateAddedReconstruction.Batch? = null
     private var library = emptyList<TagAuditTrack>()
     private lateinit var cancel: Button
+    private lateinit var progress: com.google.android.material.progressindicator.LinearProgressIndicator
+    private val skin by lazy { LibraryToolUi(this) }
     private val zone = ZoneId.systemDefault()
     private lateinit var status: TextView
     private lateinit var scan: Button
@@ -35,34 +37,44 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        supportActionBar?.hide()
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 0, 24, 16) }
-        root.addView(MaterialToolbar(this).apply {
-            title = "Date Added Reconstruction"
-            navigationIcon = AppCompatResources.getDrawable(this@DateAddedReconstructionActivity, R.drawable.ic_arrow_back_24)
-            navigationContentDescription = "Back"
-            setNavigationOnClickListener { finish() }
-        })
-        root.addView(TextView(this).apply {
-            text = "Initial import only. Estimated dates are not historical proof. No changes will be written."
-        })
-        personal = RadioButton(this).apply { text = "Personal Date Added"; id = android.view.View.generateViewId() }
-        release = RadioButton(this).apply { text = "Release Chronology"; id = android.view.View.generateViewId() }
-        val modes = RadioGroup(this).apply { addView(personal); addView(release); check(personal.id) }
+        val screen = skin.root("Date Added Reconstruction")
+        val root = skin.body(screen)
+        root.addView(skin.text("Restore the order of your original library import. Review only; no dates are changed."))
+        val radioColors = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(LibraryToolUi.ACCENT, LibraryToolUi.SECONDARY))
+        personal = RadioButton(this).apply {
+            text = "Personal Date Added"; id = android.view.View.generateViewId()
+            setTextColor(LibraryToolUi.TEXT); buttonTintList = radioColors
+        }
+        release = RadioButton(this).apply {
+            text = "Release Chronology"; id = android.view.View.generateViewId()
+            setTextColor(LibraryToolUi.TEXT); buttonTintList = radioColors
+        }
+        val modes = RadioGroup(this).apply {
+            background = skin.rounded(LibraryToolUi.SURFACE)
+            setPadding(skin.dp(10), skin.dp(6), skin.dp(10), skin.dp(6))
+            addView(personal); addView(release); check(personal.id)
+        }
         root.addView(modes)
-        fallback = CheckBox(this).apply { text = "Fall back to release year"; isChecked = true }
+        fallback = CheckBox(this).apply {
+            text = "Fall back to release year"; isChecked = true
+            setTextColor(LibraryToolUi.SECONDARY); buttonTintList = radioColors
+        }
         root.addView(fallback)
-        scan = Button(this).apply { text = "Find initial import"; setOnClickListener { startScan() } }
+        scan = skin.button("Find initial import", primary = true) { startScan() }
         root.addView(scan)
-        cancel = Button(this).apply { text = "Cancel"; isEnabled = false; setOnClickListener { cancelWork() } }
+        cancel = skin.button("Cancel") { cancelWork() }.apply { visibility = android.view.View.GONE }
         root.addView(cancel)
-        status = TextView(this)
+        status = skin.text("Ready to scan", 14f, LibraryToolUi.TEXT, true)
         root.addView(status)
-        list = ListView(this)
+        progress = skin.progress()
+        root.addView(progress)
+        list = ListView(this).also(skin::list)
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         modes.setOnCheckedChangeListener { _, _ -> fallback.isEnabled = personal.isChecked; preview() }
         fallback.setOnCheckedChangeListener { _, _ -> preview() }
-        setContentView(root)
+        setContentView(screen)
     }
 
     private fun date(value: Long) = Instant.ofEpochMilli(value).atZone(zone).toLocalDate().toString()
@@ -74,18 +86,27 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         library = emptyList()
         list.adapter = null
         scan.isEnabled = false
-        cancel.isEnabled = true
+        setBusy(true)
         status.text = "Reading current GMMP library and available file timestamps…"
         task = worker.submit {
             val result = runCatching {
-                val tracks = TagAuditLiveLibrary.request(applicationContext, chronology = true)
+                val tracks = TagAuditLiveLibrary.request(applicationContext, chronology = true) { label, done, total ->
+                    runOnUiThread {
+                        if (token == generation && !isDestroyed && !isFinishing) {
+                            status.text = label; skin.progress(progress, done, total)
+                        }
+                    }
+                }
+                runOnUiThread { if (token == generation && !isDestroyed) {
+                    status.text = "Finding initial import…"; skin.progress(progress, 0, 0)
+                } }
                 tracks to DateAddedReconstruction.detect(tracks, System.currentTimeMillis())
             }
             runOnUiThread {
                 if (token != generation || isDestroyed || isFinishing) return@runOnUiThread
                 task = null
                 scan.isEnabled = true
-                cancel.isEnabled = false
+                setBusy(false)
                 result.onSuccess { (tracks, detection) ->
                     if (detection == null) status.text = "No sufficiently supported initial import candidate."
                     else {
@@ -114,7 +135,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         val token = ++generation
         task?.cancel(true)
         status.text = "Preparing review…"
-        cancel.isEnabled = true
+        setBusy(true)
         scan.isEnabled = false
         val evidence = library
         task = worker.submit {
@@ -128,12 +149,18 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
                 if (token != generation || isDestroyed || isFinishing) return@runOnUiThread
                 task = null
                 scan.isEnabled = true
-                cancel.isEnabled = false
+                setBusy(false)
                 status.text = "Confirmed preview cohort: " + date(current.start) + " · " +
                     current.tracks.size + " tracks · " + proposals.count { it.date != null } + " estimates"
-                list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, labels)
+                list.adapter = skin.rows(labels)
             }
         }
+    }
+
+    private fun setBusy(busy: Boolean) {
+        cancel.visibility = if (busy) android.view.View.VISIBLE else android.view.View.GONE
+        cancel.isEnabled = busy
+        if (busy) skin.progress(progress, 0, 0) else progress.visibility = android.view.View.GONE
     }
 
     private fun cancelWork() {
@@ -144,7 +171,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         library = emptyList()
         list.adapter = null
         scan.isEnabled = true
-        cancel.isEnabled = false
+        setBusy(false)
         status.text = "Cancelled. No dates changed."
     }
 
