@@ -61,7 +61,7 @@ class TagAuditActivity : AppCompatActivity() {
         progress = skin.progress()
         root.addView(progress)
         val filters = android.widget.Spinner(this)
-        filters.adapter = skin.choices(listOf("All findings", "Clear text changes", "Needs review", "Unresolved", "All tracks"))
+        filters.adapter = skin.choices(listOf("All findings", "Clear text changes", "Needs review", "Unresolved", "All tracks", "Proposed changes"))
         filters.background = skin.rounded(LibraryToolUi.SURFACE)
         filters.setPopupBackgroundDrawable(skin.rounded(LibraryToolUi.SURFACE))
         filters.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
@@ -78,6 +78,7 @@ class TagAuditActivity : AppCompatActivity() {
             button("Select visible") { selected.addAll(visible.map { it.track.key }); render() },
             button("Clear selection") { selected.clear(); render() }
         ))
+        root.addView(button("Review selected changes") { reviewSelected() })
         genres = button("Look up genres (next 100)") { lookupGenres() }
         root.addView(genres)
         root.addView(button("Change history / Undo") {
@@ -97,14 +98,12 @@ class TagAuditActivity : AppCompatActivity() {
         root.addView(cancel)
         list = ListView(this).apply {
             skin.list(this)
-            choiceMode = ListView.CHOICE_MODE_MULTIPLE
+            choiceMode = ListView.CHOICE_MODE_NONE
             setOnItemClickListener { _, _, position, _ ->
-                val row = visible.getOrNull(position) ?: return@setOnItemClickListener
-                if (isItemChecked(position)) selected.add(row.track.key) else selected.remove(row.track.key)
-                updateSelection()
+                visible.getOrNull(position)?.let(::showDetails)
             }
         }
-        root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        skin.attachReviewList(root, list)
         setContentView(screen)
         setBusy(false)
         render()
@@ -143,7 +142,14 @@ class TagAuditActivity : AppCompatActivity() {
                     rows = inspected
                     status.text = "Read " + rows.size + " current GMMP tracks. " +
                         if (genresOnly) "Start online lookup to review eligible genres. Suspect Artist/Title tags are skipped." else "Review the selected tag fields."
+                    val relevant = inspected.flatMap { it.findings }.filter {
+                        if (genresOnly) it.field == "Genre" else it.field != "Genre"
+                    }
                     report("Tag audit live scan: " + rows.size + " tracks; genreMode=" + genresOnly)
+                    Log.i("GoneSmart", "TagAudit | findings=" + relevant.size +
+                        " | proposed=" + relevant.count { it.proposed != null } +
+                        " | unresolved=" + relevant.count { it.proposed == null } +
+                        " | fields=" + relevant.groupingBy { it.field }.eachCount())
                     finishWork()
                 }
             } catch (error: Exception) {
@@ -265,29 +271,105 @@ class TagAuditActivity : AppCompatActivity() {
                 2 -> row.findings.any { it.confidence == TagAuditConfidence.REVIEW }
                 3 -> row.findings.any { it.proposed == null }
                 4 -> true
+                5 -> row.findings.any { it.proposed != null }
                 else -> row.findings.isNotEmpty()
             }
         }
-        list.adapter = skin.rows(visible, checked = true) { row ->
-            val track = row.track
-            val details = row.findings.joinToString("\n") { finding ->
-                finding.field + ": " + finding.before.ifBlank { "(empty / unverified)" } +
-                    (finding.proposed?.let { " → " + it } ?: "") + "\n" + finding.reason
-            }
-            track.artist.ifBlank { "Unknown artist" } + " — " + track.title.ifBlank { track.filename } +
-                "\n" + track.filename + "\n" + details.ifBlank { "No local findings" }
-        }
-        list.clearChoices()
-        if (selected.isNotEmpty()) visible.forEachIndexed { index, row ->
-            if (row.track.key in selected) list.setItemChecked(index, true)
+        list.adapter = skin.rows(visible,
+            selected = { it.track.key in selected },
+            onSelection = { row, checked ->
+                if (checked) selected.add(row.track.key) else selected.remove(row.track.key)
+                updateSelection()
+            }) { row ->
+            val t = row.track
+            val proposals = row.findings.filter { it.proposed != null }
+            val unresolved = row.findings.count { it.proposed == null }
+            val fields = proposals.map { it.field }.distinct().joinToString(", ")
+            t.artist.ifBlank { "Unknown artist" } + " — " + t.title.ifBlank { t.filename } +
+                "\n" + (if (proposals.isEmpty()) "No proposed change" else
+                    proposals.size.toString() + " proposed · " + fields) +
+                (if (unresolved > 0) " · " + unresolved + " unresolved" else "") +
+                "\nTap for before/after details"
         }
         fieldButton.text = "Tag fields (" + chosenFields.size + ")"
         updateSelection()
     }
 
+    private fun currentValue(f: TagAuditFinding): String =
+        if (f.field == "Remixer") "Not read from file (unknown)"
+        else f.before.ifBlank { "(empty / unknown in GMMP)" }
+
+    private fun showDetails(row: Row) {
+        val track = row.track
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(skin.dp(20), skin.dp(8), skin.dp(20), skin.dp(12))
+        }
+        content.addView(skin.text(track.artist.ifBlank { "Unknown artist" } + " — " +
+            track.title.ifBlank { track.filename }, 16f, LibraryToolUi.TEXT, true))
+        content.addView(skin.text(track.filename, 12f))
+        content.addView(skin.text("Current GMMP index · preview only. Nothing is written to the file."))
+        if (row.findings.isEmpty()) content.addView(skin.text("No findings in the selected fields."))
+        row.findings.forEach { f ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = skin.rounded(LibraryToolUi.SURFACE)
+                setPadding(skin.dp(12), skin.dp(8), skin.dp(12), skin.dp(8))
+            }
+            card.addView(skin.text(f.field, 16f, LibraryToolUi.ACCENT, true))
+            card.addView(skin.text("Current", 12f))
+            card.addView(skin.text(currentValue(f), 14f, LibraryToolUi.TEXT))
+            card.addView(skin.text("Proposed", 12f))
+            card.addView(skin.text(f.proposed ?: "No suggestion — leave unchanged", 14f, LibraryToolUi.TEXT, true))
+            card.addView(skin.text(if (f.proposed == null) "Unresolved" else if (f.confidence == TagAuditConfidence.CLEAR_TEXT)
+                "Clear text cleanup" else "Needs review", 12f, LibraryToolUi.ACCENT))
+            card.addView(skin.text(f.reason, 13f))
+            content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = skin.dp(8) })
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(content) }
+        val isSelected = track.key in selected
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Track review")
+            .setView(scroll)
+            .setNegativeButton("Close", null)
+            .setPositiveButton(if (isSelected) "Deselect track" else "Select track") { _, _ ->
+                if (isSelected) selected.remove(track.key) else selected.add(track.key)
+                (list.adapter as? android.widget.BaseAdapter)?.notifyDataSetChanged()
+                updateSelection()
+            }.show()
+    }
+
+    private fun reviewSelected() {
+        val review = visible.filter { it.track.key in selected && it.findings.any { f -> f.proposed != null } }
+        if (review.isEmpty()) {
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("No selected proposals")
+                .setMessage("Select tracks with a proposed value in the current filter. Unresolved findings have no replacement yet. No tags are written.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val count = review.sumOf { it.findings.count { f -> f.proposed != null } }
+        val adapter = skin.rows(review) { row ->
+            row.track.artist + " — " + row.track.title + "\n" +
+                row.findings.filter { it.proposed != null }.joinToString("\n") { f ->
+                    f.field + ": " + currentValue(f) + " → " + f.proposed
+                }
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(count.toString() + " proposed changes · " + review.size + " tracks")
+            .setAdapter(adapter) { _, i -> showDetails(review[i]) }
+            .setPositiveButton("Close", null).show().also { dialog -> skin.list(dialog.listView) }
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        skin.updateReviewLayout()
+    }
+
     private fun updateSelection() {
-        selection.text = visible.size.toString() + " visible · " + selected.size + " selected · " +
-            lookedUp.size + " genre lookups"
+        val selectedVisible = visible.filter { it.track.key in selected }
+        val proposed = selectedVisible.sumOf { row -> row.findings.count { it.proposed != null } }
+        selection.text = visible.size.toString() + " visible · " + selectedVisible.size + " selected here · " +
+            proposed + " proposed changes" + if (genreMode) " · " + lookedUp.size + " genre lookups" else ""
     }
 
     private fun report(message: String) {

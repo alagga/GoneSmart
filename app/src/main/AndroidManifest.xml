@@ -27,10 +27,12 @@
 
         <activity
             android:name=".DateAddedReconstructionActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout"
             android:exported="false" />
 
         <activity
             android:name=".TagAuditActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout"
             android:exported="false" />
 
         <activity
