@@ -35,6 +35,7 @@ internal object TagAuditLiveLibrary {
     private class Session(val nonce: String, val progress: (String, Int, Int) -> Unit) {
         val acknowledged = CountDownLatch(1)
         var reportedRows = 0
+        var announcedRows: Int? = null
         var claimed = false
         val done = CountDownLatch(1)
         val batches = sortedMapOf<Int, List<TagAuditTrack>>()
@@ -59,7 +60,8 @@ internal object TagAuditLiveLibrary {
             Log.i("GoneSmart", "TagAudit | request sent | revision=" + BuildConfig.GIT_REVISION + " | chronology=" + chronology)
             progress("Waiting for GMMP…", 0, 0)
             app.sendBroadcast(Intent(REQUEST).setPackage(GMMP)
-                .putExtra("nonce", session.nonce).putExtra("chronology", chronology))
+                .putExtra("nonce", session.nonce).putExtra("chronology", chronology)
+                .putExtra("countProgress", true))
             check(session.acknowledged.await(12, TimeUnit.SECONDS)) {
                 "No response from GMMP. Open GMMP from the toolbar menu, restart it after a module update, then retry."
             }
@@ -100,11 +102,19 @@ internal object TagAuditLiveLibrary {
                 session.done.countDown()
                 return true
             }
+            if (intent.hasExtra("expectedRows")) {
+                val total = intent.getIntExtra("expectedRows", -1)
+                check(total in 0..MAX_ROWS && session.announcedRows == null && session.rows == 0)
+                session.announcedRows = total
+                session.progress("Reading GMMP library · 0 / " + total, 0, total)
+                return true
+            }
             if (intent.hasExtra("total")) {
                 val count = intent.getIntExtra("total", -1)
                 val chunks = intent.getIntExtra("chunks", -1)
                 check(count in 0..MAX_ROWS && chunks in 0..MAX_CHUNKS)
                 check(session.expectedRows == null && chunks == session.batches.size && count == session.rows)
+                check(session.announcedRows == null || session.announcedRows == count)
                 session.expectedRows = count
                 session.expectedChunks = chunks
             } else {
@@ -124,11 +134,13 @@ internal object TagAuditLiveLibrary {
                         row.optLong("modified").takeIf { it > 0 }, row.has("year"))
                 }
                 session.rows += batch.size
-                check(session.rows <= MAX_ROWS)
+                check(session.rows <= MAX_ROWS && session.rows <= (session.announcedRows ?: MAX_ROWS))
                 session.batches[index] = batch
                 if (session.rows - session.reportedRows >= 500 || session.reportedRows == 0) {
                     session.reportedRows = session.rows
-                    session.progress("Reading GMMP library · " + session.rows + " tracks", session.rows, 0)
+                    val total = session.announcedRows ?: 0
+                    session.progress("Reading GMMP library · " + session.rows +
+                        if (total > 0) " / " + total else " tracks", session.rows, total)
                 }
             }
             val expected = session.expectedChunks
@@ -203,6 +215,13 @@ internal object TagAuditLiveLibrary {
                     chars = 2
                 }
                 GmmpReadOnlySql.query(owner, GmmpLibraryReader.TAG_AUDIT_LIBRARY_QUERY.trimIndent()) { cursor ->
+                    // Same cursor, no additional SQL round trip. Send its exact
+                    // filtered count before any per-file timestamp work.
+                    val totalRows = cursor.count
+                    check(totalRows in 0..MAX_ROWS)
+                    if (intent.getBooleanExtra("countProgress", false)) {
+                        send(Intent().putExtra("expectedRows", totalRows))
+                    }
                     val fields = listOf("song_id", "track_uri", "track_name", "artist", "album",
                         "genre", "albumartist", "composer").map(cursor::getColumnIndexOrThrow)
                     val year = cursor.getColumnIndexOrThrow("track_year")

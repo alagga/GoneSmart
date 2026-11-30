@@ -32,6 +32,8 @@ Before working on the ID3 Tag Checker, shared metadata normalization or Date Add
 
 ### Mandatory companion UI consistency
 
+- Companion activities are portrait-only (manifest); do not introduce landscape-specific layouts. GMMP itself remains unrestricted. For library scans use exact determinate progress whenever the count is available; preserve the unknown-count fallback. Use explicit bounded result exports, never per-track routine log spam.
+
 Before implementing or changing any companion screen, read [DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and inspect the current shared `CompanionActionButtons.kt` implementation and existing Home, Audio Profiles, Wrapped and QoL layouts. Reuse shared components, not visual approximations or copied per-screen styles. On older parallel branches without the factory, consult `integration/feature-testing` and integrate the shared component deliberately before adding UI; do not merge unrelated integration features wholesale.
 
 - All normal action buttons, secondary actions, selectors, destructive actions and segmented tabs must use the corresponding shared factory role. No independent platform Button/MaterialButton backgrounds, arbitrary colors, text sizes, radii, heights, insets or duplicated styling helpers. Change the shared factory centrally when an explicitly approved design change is needed, and review every consumer.

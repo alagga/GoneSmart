@@ -83,7 +83,7 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
         }
         val controls = object : ScrollView(activity) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val landscape = false
                 val height = View.MeasureSpec.getSize(heightMeasureSpec)
                 val cap = if (!landscape && View.MeasureSpec.getMode(heightMeasureSpec) != View.MeasureSpec.UNSPECIFIED)
                     View.MeasureSpec.makeMeasureSpec((height * .60f).toInt(), View.MeasureSpec.AT_MOST)
@@ -107,7 +107,7 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
         val body = reviewBody ?: return
         val controls = reviewControls ?: return
         val results = reviewResults ?: return
-        val landscape = activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val landscape = false // Companion screens deliberately portrait-only.
         body.orientation = if (landscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         controls.layoutParams = if (landscape) LinearLayout.LayoutParams(0, -1, .42f).apply {
             marginEnd = dp(12)
@@ -175,7 +175,7 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
 
     fun <T> rows(items: List<T>, selected: ((T) -> Boolean)? = null,
                  onSelection: ((T, Boolean) -> Unit)? = null,
-                 label: (T) -> String): BaseAdapter =
+                 label: (T) -> CharSequence): BaseAdapter =
         object : BaseAdapter() {
             override fun getCount() = items.size
             override fun getItem(position: Int) = items[position]

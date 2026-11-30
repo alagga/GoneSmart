@@ -34,8 +34,8 @@ internal object TagAuditPolicy {
     private val suspicious = Regex("""(?i)\b(?:speedy\s*edm|free\s+download|official\s+(?:music\s+video|audio)|(?:https?://|www\.))""")
     private val ambiguousCredit = Regex("""(?i)[&,/+]|\s+(?:and|vs\.?|x|feat\.?|ft\.?)\s+""")
 
-    // Indexed artist entries are semicolon-separated; never split a comma,
-    // ampersand or slash inside a real performer name. Raw TPE4 is not read yet.
+    // Indexed artist entries are semicolon-separated. Normalize evidenced
+    // comma delimiters, preserving genuine compound names. Raw TPE4 is not read yet.
     private fun artistKey(value: String) = value.trim().lowercase(Locale.ROOT)
 
     fun inspect(track: TagAuditTrack, evidence: TagAuditArtistEvidence = TagAuditArtistEvidence(),
@@ -80,8 +80,11 @@ internal object TagAuditPolicy {
                     !MetadataTextRules.hasRemixMarker(feature)
                 add(TagAuditFinding("Artist", track.artist,
                     if (safe) track.artist.trimEnd() + "; " + feature else null,
-                    "Possible missing featured artist from title; verify credit and keep recording version",
-                    TagAuditConfidence.REVIEW))
+                    "Explicit featured artist in title; preserve title and existing credits",
+                    if (safe && !suspicious.containsMatchIn(feature) &&
+                        !suspicious.containsMatchIn(track.artist) &&
+                        !MetadataTextRules.channel.containsMatchIn(track.artist)) TagAuditConfidence.CLEAR_TEXT
+                    else TagAuditConfidence.REVIEW))
             }
         }
         if (track.yearIndexed && (track.year < 1900 || track.year > java.time.Year.now().value)) {

@@ -136,7 +136,17 @@ class TagAuditPolicyTest {
         assertEquals(listOf("Guest"), normalized.featuredArtists)
         val findings = TagAuditPolicy.inspect(t)
         assertEquals("Artist; Guest", findings.single { it.field == "Artist" }.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT, findings.single { it.field == "Artist" }.confidence)
         assertFalse(findings.any { it.field == "Title" })
+    }
+
+    @Test fun commaCreditsNormalizeWhenCorroboratedAndAmbiguousNamesStayReview() {
+        val t = track(artist = "Artist, Guest", title = "Song (feat. Guest)", filename = "Artist, Guest - Song (feat. Guest).mp3")
+        val finding = TagAuditPolicy.inspect(t).single { it.field == "Artist" }
+        assertEquals("Artist; Guest", finding.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT, finding.confidence)
+        val ambiguous = track(artist = "Tyler, The Creator", filename = "Tyler, The Creator - Song.mp3")
+        assertEquals(TagAuditConfidence.REVIEW, TagAuditPolicy.inspect(ambiguous).single { it.field == "Artist" }.confidence)
     }
 
     @Test fun matchingRecognizesMissingPlaceholderAndPreservesKnownCompound() {
