@@ -32,6 +32,19 @@ class DateAddedReconstructionTest {
         assertEquals(bulk.map { it.key }, found.batch.tracks.map { it.key })
     }
 
+    @Test fun interruptedInitialScanCanSelectMultipleNearbyBatches() {
+        val first = (1..2000).map { t(it, start + it * 1000L) }
+        val continuation = (2001..2040).map { t(it, start + 4 * 60 * 60_000L + it * 100L) }
+        val later = (2041..2140).map { t(it, start + 3 * 86_400_000L) }
+        val detection = DateAddedReconstruction.detect(first + continuation + later, now)!!
+        assertEquals(listOf(2000, 40), detection.candidates.map { it.tracks.size })
+        val all = detection.candidates.map { it.start }.toSet()
+        assertEquals(2040, DateAddedReconstruction.combine(detection, all)!!.tracks.size)
+        assertEquals(40, DateAddedReconstruction.combine(detection, setOf(detection.candidates.last().start))!!.tracks.size)
+        assertNull(DateAddedReconstruction.combine(detection, emptySet()))
+        assertNull(DateAddedReconstruction.combine(detection, all + later.first().dateAdded!!))
+    }
+
     @Test fun folderEvidenceWorksWithoutSharedAlbumTag() {
         val rows = (1..30).map { t(it, album = "Original album $it").copy(folder = "/Music/Collection") }
         val before = (31..32).map { t(it, epoch("2018-07-23"), album = "Different album").copy(folder = "/Music/Collection") }

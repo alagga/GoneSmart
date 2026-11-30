@@ -16,7 +16,7 @@ internal object DateAddedReconstruction {
     private val yearToken = Regex("""(?<!\d)(?:19\d{2}|20\d{2})(?!\d)""")
 
     data class Detection(val batch: Batch, val earlierTracks: Int, val totalTracks: Int,
-                         val dominantCandidate: Boolean)
+                         val dominantCandidate: Boolean, val candidates: List<Batch> = listOf(batch))
 
     private fun batches(tracks: List<TagAuditTrack>, now: Long): List<Batch> {
         val ordered = tracks.filter { valid(it.dateAdded, now) }.sortedBy { it.dateAdded }
@@ -47,8 +47,26 @@ internal object DateAddedReconstruction {
             largest.tracks.size * 5L >= tracks.size &&
             largest.tracks.size >= runnerUp * 5L
         val chosen = if (dominant) largest else first.takeIf { it.tracks.size >= MIN_BATCH } ?: return null
-        return Detection(chosen, all.filter { it.start < chosen.start }.sumOf { it.tracks.size },
-            tracks.size, chosen != first)
+        // A first scan can pause and resume. Offer adjacent dense cohorts
+        // only within a bounded initial import window, never later independent
+        // imports. The user must confirm each group explicitly.
+        val nearby = all.filter { candidate ->
+            candidate.tracks.size >= MIN_BATCH &&
+                maxOf(candidate.end, chosen.end) - minOf(candidate.start, chosen.start) < DAY
+        }
+        return Detection(chosen, all.filter { it.end < chosen.start && it !in nearby }.sumOf { it.tracks.size },
+            tracks.size, chosen != first, nearby)
+    }
+
+    fun combine(detection: Detection, selectedStarts: Set<Long>): Batch? {
+        val selected = detection.candidates.filter { it.start in selectedStarts }
+        if (selected.isEmpty() || selected.size != selectedStarts.size) return null
+        val start = selected.minOf { it.start }
+        val end = selected.maxOf { it.end }
+        if (end - start >= DAY) return null
+        val tracks = selected.flatMap { it.tracks }.sortedBy { it.dateAdded }
+        if (tracks.distinctBy { it.key }.size != tracks.size) return null
+        return Batch(start, end, tracks)
     }
 
     fun initialBatch(tracks: List<TagAuditTrack>, now: Long): Batch? =

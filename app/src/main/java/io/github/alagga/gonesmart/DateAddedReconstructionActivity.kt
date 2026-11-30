@@ -24,6 +24,10 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
     private var generation = 0
     private var batch: DateAddedReconstruction.Batch? = null
     private var library = emptyList<TagAuditTrack>()
+    private var detection: DateAddedReconstruction.Detection? = null
+    private var chosenStarts = emptySet<Long>()
+    private lateinit var chooseBatches: Button
+    private var proposals = emptyList<DateAddedReconstruction.Proposal>()
     private lateinit var cancel: Button
     private lateinit var progress: com.google.android.material.progressindicator.LinearProgressIndicator
     private val skin by lazy { LibraryToolUi(this) }
@@ -64,14 +68,22 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         root.addView(fallback)
         scan = skin.button("Find initial import", primary = true) { startScan() }
         root.addView(scan)
+        chooseBatches = skin.button("Choose import batches") { showBatches() }.apply {
+            visibility = android.view.View.GONE
+        }
+        root.addView(chooseBatches)
         cancel = skin.button("Cancel") { cancelWork() }.apply { visibility = android.view.View.GONE }
         root.addView(cancel)
         status = skin.text("Ready to scan", 14f, LibraryToolUi.TEXT, true)
         root.addView(status)
         progress = skin.progress()
         root.addView(progress)
-        list = ListView(this).also(skin::list)
-        root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        list = ListView(this).also(skin::list).apply {
+            setOnItemClickListener { _, _, position, _ ->
+                proposals.getOrNull(position)?.let(::showProposal)
+            }
+        }
+        skin.attachReviewList(root, list)
         modes.setOnCheckedChangeListener { _, _ -> fallback.isEnabled = personal.isChecked; preview() }
         fallback.setOnCheckedChangeListener { _, _ -> preview() }
         setContentView(screen)
@@ -84,6 +96,10 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         task?.cancel(true)
         batch = null
         library = emptyList()
+        detection = null
+        chosenStarts = emptySet()
+        proposals = emptyList()
+        chooseBatches.visibility = android.view.View.GONE
         list.adapter = null
         scan.isEnabled = false
         setBusy(true)
@@ -110,22 +126,63 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
                 result.onSuccess { (tracks, detection) ->
                     if (detection == null) status.text = "No sufficiently supported initial import candidate."
                     else {
-                        val candidate = detection.batch
-                        status.text = "Review possible initial import: " + candidate.tracks.size + " tracks"
-                        androidx.appcompat.app.AlertDialog.Builder(this)
-                            .setTitle("Confirm initial import candidate")
-                            .setMessage(date(candidate.start) + " – " + date(candidate.end) + "\n" +
-                                candidate.tracks.size + " of " + detection.totalTracks + " tracks; " +
-                                detection.earlierTracks + " earlier tracks excluded. " +
-                                (if (detection.dominantCandidate) "A dominant batch was found despite earlier preserved dates. " else "") +
-                                "Only confirm if this was your original import. No dates will be changed.")
-                            .setNegativeButton("Not the initial import") { _, _ -> status.text = "Candidate rejected; no changes." }
-                            .setPositiveButton("Preview this batch") { _, _ -> library = tracks; batch = candidate; preview() }
-                            .show()
+                        library = tracks
+                        this@DateAddedReconstructionActivity.detection = detection
+                        chosenStarts = setOf(detection.batch.start)
+                        chooseBatches.visibility = android.view.View.VISIBLE
+                        chooseBatches.text = "Choose import batches (" + detection.candidates.size + ")"
+                        status.text = detection.candidates.size.toString() + " possible initial import groups"
+                        android.util.Log.i("GoneSmart", "DateAdded | candidate sizes=" +
+                            detection.candidates.map { it.tracks.size } + " | earlier excluded=" + detection.earlierTracks)
+                        showBatches()
                     }
                 }.onFailure { status.text = it.message ?: "Library scan failed." }
             }
         }
+    }
+
+    private fun dateTime(value: Long) = Instant.ofEpochMilli(value).atZone(zone)
+        .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+
+    private fun showBatches() {
+        val current = detection ?: return
+        if (task != null) return
+        val groups = current.candidates
+        val checked = groups.map { it.start in chosenStarts }.toBooleanArray()
+        val labels = groups.map { group ->
+            dateTime(group.start) + " – " + dateTime(group.end) + "\n" +
+                group.tracks.size + " tracks" + if (group.start == current.batch.start) " · main candidate" else " · possible continuation"
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Select original import batches")
+            .setMultiChoiceItems(labels.toTypedArray(), checked) { _, i, selected -> checked[i] = selected }
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Preview selected") { _, _ ->
+                val starts = groups.filterIndexed { i, _ -> checked[i] }.map { it.start }.toSet()
+                val combined = DateAddedReconstruction.combine(current, starts)
+                if (combined == null) {
+                    android.widget.Toast.makeText(this, "Select at least one group within the original 24-hour import window.", android.widget.Toast.LENGTH_LONG).show()
+                } else {
+                    chosenStarts = starts
+                    batch = combined
+                    preview()
+                }
+            }.show()
+    }
+
+    private fun showProposal(row: DateAddedReconstruction.Proposal) {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(row.track.title)
+            .setMessage(row.track.artist + "\n" + row.track.filename + "\n\nCurrent date added\n" +
+                dateTime(row.track.dateAdded!!) + "\n\nProposed date added\n" +
+                (row.date?.let(::date) ?: "Unchanged") + "\n\nEvidence\n" + row.source +
+                "\n\nPreview only. No date is written.")
+            .setPositiveButton("Close", null).show()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        skin.updateReviewLayout()
     }
 
     private fun preview() {
@@ -139,20 +196,24 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         scan.isEnabled = false
         val evidence = library
         task = worker.submit {
-            val proposals = DateAddedReconstruction.propose(current, mode, useFallback, zone, evidence)
-            val labels = proposals.map { row ->
-                row.track.artist + " — " + row.track.title + "\n" +
-                    date(row.track.dateAdded!!) + " → " + (row.date?.let(::date) ?: "Unchanged") +
-                    "\n" + row.source
-            }
+            val result = runCatching { DateAddedReconstruction.propose(current, mode, useFallback, zone, evidence) }
             runOnUiThread {
                 if (token != generation || isDestroyed || isFinishing) return@runOnUiThread
                 task = null
                 scan.isEnabled = true
                 setBusy(false)
-                status.text = "Confirmed preview cohort: " + date(current.start) + " · " +
+                val proposals = result.getOrElse {
+                    status.text = "Could not prepare preview. Retry."
+                    return@runOnUiThread
+                }
+                this@DateAddedReconstructionActivity.proposals = proposals
+                status.text = chosenStarts.size.toString() + " selected batches · " +
                     current.tracks.size + " tracks · " + proposals.count { it.date != null } + " estimates"
-                list.adapter = skin.rows(labels) { it }
+                list.adapter = skin.rows(proposals) { row ->
+                    row.track.artist + " — " + row.track.title + "\n" +
+                        date(row.track.dateAdded!!) + " → " + (row.date?.let(::date) ?: "Unchanged") +
+                        "\n" + row.source
+                }
                 android.util.Log.i("GoneSmart", "DateAdded | revision=" + BuildConfig.GIT_REVISION +
                     " | mode=" + mode + " | cohort=" + current.tracks.size + " | estimates=" +
                     proposals.count { it.date != null } + " | sources=" +
@@ -164,6 +225,10 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
     private fun setBusy(busy: Boolean) {
         cancel.visibility = if (busy) android.view.View.VISIBLE else android.view.View.GONE
         cancel.isEnabled = busy
+        chooseBatches.isEnabled = !busy
+        personal.isEnabled = !busy
+        release.isEnabled = !busy
+        fallback.isEnabled = !busy && personal.isChecked
         if (busy) skin.progress(progress, 0, 0) else progress.visibility = android.view.View.GONE
     }
 
@@ -173,6 +238,10 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         task = null
         batch = null
         library = emptyList()
+        detection = null
+        chosenStarts = emptySet()
+        proposals = emptyList()
+        chooseBatches.visibility = android.view.View.GONE
         list.adapter = null
         scan.isEnabled = true
         setBusy(false)
