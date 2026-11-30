@@ -23,14 +23,26 @@ class DateAddedReconstructionTest {
     }
 
     @Test fun earliestDenseCandidateWinsEvenWhenLaterBatchIsMuchLarger() {
-        val older = (1..55).map { t(it, epoch("2007-08-23") + it * 45_000L) }
-        val bulk = (100..6299).map { t(it, start + (it - 100) * 2000L) }
+        val older = (1..100).map { t(it, epoch("2007-08-23") + it * 45_000L) }
+        val bulk = (101..6300).map { t(it, start + (it - 101) * 2000L) }
         val later = (7000..7399).map { t(it, epoch("2022-01-01")) }
         val found = DateAddedReconstruction.detect(older + bulk + later, now)!!
         assertEquals(older.map { it.key }, found.batch.tracks.map { it.key })
         assertEquals(bulk.map { it.key }, found.largestCandidate.tracks.map { it.key })
-        assertEquals(listOf(55, 6200, 400), found.candidates.map { it.tracks.size })
+        assertEquals(listOf(100, 6200, 400), found.candidates.map { it.tracks.size })
         assertEquals(0, found.earlierTracks)
+    }
+
+    @Test fun thresholdScalesWithLibraryAndKeepsEarliestQualifyingBatch() {
+        assertEquals(30, DateAddedReconstruction.minimumTracks(500))
+        assertEquals(189, DateAddedReconstruction.minimumTracks(18848))
+        assertEquals(500, DateAddedReconstruction.minimumTracks(100000))
+        val small = (1..50).map { t(it, epoch("2007-08-23")) }
+        val early = (51..411).map { t(it, epoch("2011-02-16")) }
+        val large = (412..6582).map { t(it, start) }
+        val detection = DateAddedReconstruction.detect(small + early + large, now)!!
+        assertEquals(early.map { it.key }, detection.batch.tracks.map { it.key })
+        assertEquals(large.size, detection.largestCandidate.tracks.size)
     }
 
     @Test fun isolatedAndSlowEarlierAdditionsDoNotBecomeMassImport() {

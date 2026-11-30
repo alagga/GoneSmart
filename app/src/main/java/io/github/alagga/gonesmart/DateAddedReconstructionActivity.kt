@@ -131,10 +131,11 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
                         chosenStarts = setOf(detection.batch.start)
                         chooseBatches.visibility = android.view.View.VISIBLE
                         chooseBatches.text = "Choose import batches (" + detection.candidates.size + ")"
-                        status.text = detection.candidates.size.toString() + " automatically detected mass imports"
+                        status.text = detection.candidates.size.toString() + " detected mass imports · minimum " +
+                            detection.minimumTracks + " tracks"
                         android.util.Log.i("GoneSmart", "DateAdded | candidate sizes=" +
                             detection.candidates.map { it.tracks.size } + " | earlier excluded=" + detection.earlierTracks +
-                            " | earliest=" + detection.batch.start + " | largest=" + detection.largestCandidate.start)
+                            " | minimum=" + detection.minimumTracks + " | earliest=" + detection.batch.start + " | largest=" + detection.largestCandidate.start)
                         showBatches()
                     }
                 }.onFailure { status.text = it.message ?: "Library scan failed." }

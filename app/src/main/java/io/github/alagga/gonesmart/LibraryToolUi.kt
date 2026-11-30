@@ -37,7 +37,7 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
         setColor(color)
         cornerRadius = dp(radius).toFloat()
     }
-    fun root(title: String): LinearLayout {
+    fun root(title: String, onBack: () -> Unit = { activity.finish() }): LinearLayout {
         activity.supportActionBar?.hide()
         activity.window.statusBarColor = BG
         activity.window.navigationBarColor = BG
@@ -51,7 +51,7 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
                 navigationIcon = AppCompatResources.getDrawable(activity, R.drawable.ic_arrow_back_24)
                 navigationIcon?.setTint(TEXT)
                 navigationContentDescription = "Back"
-                setNavigationOnClickListener { activity.finish() }
+                setNavigationOnClickListener { onBack() }
                 menu.add("Open GMMP").apply { setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_NEVER) }
                 setOnMenuItemClickListener {
                     val launch = activity.packageManager.getLaunchIntentForPackage("gonemad.gmmp")
