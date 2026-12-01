@@ -31,9 +31,6 @@ import com.google.android.material.appbar.MaterialToolbar
 import kotlin.random.Random
 import androidx.core.content.FileProvider
 import java.io.File
-import java.time.YearMonth
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /** Companion-only story UI. Never modifies GMMP's UI, queue, or library. */
 class WrappedActivity : AppCompatActivity() {
@@ -299,24 +296,16 @@ class WrappedActivity : AppCompatActivity() {
     }
 
     private fun showIncompletePeriodWarning(period: WrappedPeriod) {
-        val (from, to) = WrappedSnapshotPolicy.incompleteSnapshotWindow(period)
-            ?: return
-        val format = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
         val periodName = WrappedStoryRenderer.displayPeriod(period)
             .removeSuffix(" (incomplete)")
+        val message = WrappedSnapshotPolicy.incompleteWarningMessage(period, periodName)
+            ?: return
         AlertDialog.Builder(this)
             .setTitle("Incomplete listening period")
-            .setMessage(
-                "Warning: $periodName does not have a full listening history.\\n\\n" +
-                    "The statistics are calculated from snapshots captured on " +
-                    "${from.format(format)} and ${to.format(format)}. " +
-                    "Plays outside these snapshot dates cannot be reconstructed, " +
-                    "and a late ending snapshot may include days after the chosen period."
-            )
+            .setMessage(message)
             .setPositiveButton("OK", null)
             .show()
     }
-
     private fun showSummary(period: WrappedPeriod, stats: WrappedSummary) {
         summaryPanel.removeAllViews()
         val previous = previewBitmap
