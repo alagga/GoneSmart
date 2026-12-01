@@ -149,11 +149,27 @@ internal object DateAddedReconstruction {
         val volumes = batch.tracks.mapNotNull { t -> collectionVolume(t.folder)?.let { it to t } }
             .groupBy({ it.first }, { it.second })
         val seriesCounts = volumes.keys.groupingBy { it.first }.eachCount()
-        val volumeYears = volumes.mapValues { (key, tracks) ->
+        val directVolumeYears = volumes.mapValues { (key, tracks) ->
             val known = tracks.map { it.year }.filter { it in 1980..yearOf(upper, zone) }
             val repeated = known.groupingBy { it }.eachCount().filterValues { it >= 3 }
             if ((seriesCounts[key.first] ?: 0) >= 3 && known.size >= 5)
                 repeated.keys.maxOrNull() else null
+        }
+        // A missing numbered volume between two independently estimated
+        // volumes from the same year can inherit that coarse estimate. Never
+        // extrapolate beyond the observed sequence or invent months/days.
+        val volumeYears = directVolumeYears.toMutableMap()
+        for ((series, entries) in directVolumeYears.entries.groupBy { it.key.first }) {
+            val supported = entries.filter { it.value != null }.sortedBy { it.key.second }
+            for (entry in entries.filter { it.value == null }) {
+                val n = entry.key.second
+                val before = supported.lastOrNull { it.key.second < n }
+                val after = supported.firstOrNull { it.key.second > n }
+                if (before != null && after != null && before.value == after.value &&
+                    after.key.second - before.key.second <= 3) {
+                    volumeYears[series to n] = before.value
+                }
+            }
         }
         return batch.tracks.mapIndexed { index, track ->
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
@@ -171,10 +187,10 @@ internal object DateAddedReconstruction {
                     // personal acquisition evidence. Require an actual folder
                     // year; conflicting album/folder hints remain unresolved.
                     val volume = collectionVolume(track.folder)
-                    val volumeHint = volume?.let { volumeYears[it] }?.let { yearStart(it, zone) }
+                    val volumeHint = volume?.let { volumeYears[it] }?.takeIf { it >= personalFloor }?.let { yearStart(it, zone) }
                     // Ordinary commercial album folders may encode their release
                     // date, not acquisition. Do not treat those years as personal.
-                    val hint = hintedYear?.takeIf { folderYear != null && volume != null }?.let { yearStart(it, zone) }
+                    val hint = hintedYear?.takeIf { folderYear != null && volume != null && it >= personalFloor }?.let { yearStart(it, zone) }
                     when {
                         plausible(track, cohort) -> cohort!! to "Album/folder cohort modification estimate"
                         plausible(track, preservedFolderDates[track.folder.trim()]) -> preservedFolderDates[track.folder.trim()]!! to "Preserved earlier dates in same folder (estimate)"

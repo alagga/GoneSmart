@@ -26,6 +26,18 @@ class TagAuditGenrePolicyTest {
         }
     }
 
+    @Test fun reportedSpellingAndMixedPromoPatterns() {
+        for ((old, expected) in mapOf("Progresive House" to "Progressive House",
+            "Рrogressive House" to "Progressive House", "Future Bass / Trap / Dusbtep" to "Future Bass; Trap; Dubstep",
+            "Pop/rock/musicfire.in" to "Pop; rock", "Dance, Music, Pop" to "Dance; Pop",
+            "Electrohouse" to "Electro House", "ポップ" to "Pop")) {
+            val f = TagAuditGenrePolicy.inspect(track(old))!!
+            assertEquals(old, expected, f.proposed)
+            assertEquals(TagAuditConfidence.CLEAR_TEXT, f.confidence)
+        }
+        assertNull(TagAuditGenrePolicy.inspect(track("Clapcrate.com"))!!.proposed)
+    }
+
     @Test fun unknownAndPromoGenreNeverSilentlyDiscarded() {
         for (value in listOf("Speeeedy Edm", "Other", "House; Unverified genre", "Music", "Dabstep.ru")) {
             val f = TagAuditGenrePolicy.inspect(track(value))!!
