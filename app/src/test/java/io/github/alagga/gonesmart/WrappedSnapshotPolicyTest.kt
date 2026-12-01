@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 class WrappedSnapshotPolicyTest {
@@ -82,6 +83,48 @@ class WrappedSnapshotPolicyTest {
         val visible = WrappedSnapshotPolicy.selectablePeriods(periods)
         assertEquals(listOf("all", "month:2026-11"), visible.map { it.key })
         assertFalse(visible.any { it.key.startsWith("span:") })
+    }
+
+    @Test
+    fun incompleteWarningUsesActualLocalSnapshotDates() {
+        val first = WrappedSnapshot(at("2026-11-29T18:00:00Z"),
+            listOf(song("/a.mp3", 5)))
+        val second = WrappedSnapshot(at("2026-11-30T23:30:00Z"),
+            listOf(song("/a.mp3", 8)))
+        val berlin = ZoneId.of("Europe/Berlin")
+        val november = WrappedSnapshotPolicy.periods(
+            listOf(first, second), second, berlin
+        ).single { it.key == "month:2026-11" }
+        assertTrue(november.incomplete)
+        val window = WrappedSnapshotPolicy.incompleteSnapshotWindow(november, berlin)
+        assertEquals("2026-11-29", window?.first.toString())
+        assertEquals("2026-12-01", window?.second.toString())
+    }
+
+    @Test
+    fun completeAndApproximatePeriodsNeverTriggerIncompleteWarning() {
+        val exactStart = WrappedSnapshot(at("2026-11-01T00:15:00Z"),
+            listOf(song("/a.mp3", 5)))
+        val exactEnd = WrappedSnapshot(at("2026-12-01T00:30:00Z"),
+            listOf(song("/a.mp3", 8)))
+        val all = WrappedSnapshotPolicy.periods(
+            listOf(exactStart, exactEnd), exactEnd, zone
+        )
+        assertEquals(null, WrappedSnapshotPolicy.incompleteSnapshotWindow(
+            all.single { it.key == "all" }, zone
+        ))
+        assertEquals(null, WrappedSnapshotPolicy.incompleteSnapshotWindow(
+            all.single { it.key == "month:2026-11" }, zone
+        ))
+        val nearStart = WrappedSnapshot(at("2026-11-03T09:00:00Z"),
+            listOf(song("/a.mp3", 5)))
+        val nearEnd = WrappedSnapshot(at("2026-12-05T18:00:00Z"),
+            listOf(song("/a.mp3", 8)))
+        val approximate = WrappedSnapshotPolicy.periods(
+            listOf(nearStart, nearEnd), nearEnd, zone
+        ).single { it.key == "month:2026-11" }
+        assertFalse(approximate.incomplete)
+        assertEquals(null, WrappedSnapshotPolicy.incompleteSnapshotWindow(approximate, zone))
     }
 
     @Test
