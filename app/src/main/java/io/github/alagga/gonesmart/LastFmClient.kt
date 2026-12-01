@@ -25,6 +25,7 @@ data class LastFmSimilarTrack(
 )
 
 data class LastFmGenreTag(val name: String, val count: Int)
+internal data class LastFmGenreAuditResult(val tags: List<LastFmGenreTag>, val status: String)
 
 data class LastFmGenreArtist(val name: String, val match: Double)
 
@@ -63,20 +64,24 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
     fun isConfigured(): Boolean = apiKey.isNotBlank()
 
     /** Explicit tag audit lookup: do not silently autocorrect to another version. */
-    internal fun getTrackGenreTagsForAudit(artist: String, title: String): List<LastFmGenreTag> {
+    internal fun getTrackGenreTagsForAudit(artist: String, title: String): List<LastFmGenreTag> =
+        getTrackGenreAuditResult(artist, title).tags
+
+    internal fun getTrackGenreAuditResult(artist: String, title: String): LastFmGenreAuditResult {
         ensureConfigured()
-        if (artist.isBlank() || title.isBlank()) return emptyList()
+        if (artist.isBlank() || title.isBlank()) return LastFmGenreAuditResult(emptyList(), "missing query identity")
         val url = API_URL + "?method=track.gettoptags" +
             "&artist=" + encode(artist) + "&track=" + encode(title) +
             "&api_key=" + encode(apiKey) + "&autocorrect=0&format=json"
         return try {
-            val tags = requestJson(url).optJSONObject("toptags") ?: return emptyList()
-            val identity = tags.optJSONObject("@attr") ?: return emptyList()
+            val tags = requestJson(url).optJSONObject("toptags") ?: return LastFmGenreAuditResult(emptyList(), "no exact recording result")
+            val identity = tags.optJSONObject("@attr") ?: return LastFmGenreAuditResult(emptyList(), "provider identity missing")
             if (!identity.optString("artist").trim().equals(artist.trim(), ignoreCase = true) ||
-                !identity.optString("track").trim().equals(title.trim(), ignoreCase = true)) return emptyList()
-            parseGenreTags(tags.opt("tag"))
+                !identity.optString("track").trim().equals(title.trim(), ignoreCase = true)) return LastFmGenreAuditResult(emptyList(), "provider identity mismatch")
+            val result = parseGenreTags(tags.opt("tag"))
+            LastFmGenreAuditResult(result, if (result.isEmpty()) "no track tags" else "matched")
         } catch (error: LastFmApiException) {
-            if (error.isMissingResource()) emptyList() else throw error
+            if (error.isMissingResource()) LastFmGenreAuditResult(emptyList(), "no exact recording result") else throw error
         }
     }
 
