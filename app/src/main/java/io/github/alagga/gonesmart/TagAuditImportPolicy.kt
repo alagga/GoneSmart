@@ -78,8 +78,8 @@ internal object TagAuditImportPolicy {
             if (indexedMissingTitle) finding("Title", track.title, null,
                 "Missing or filename-like indexed title; no unambiguous artist/title split")
             else if (clean.isNotBlank() && clean != track.title) {
-                val onlyExplicit = MetadataTextRules.specificBracket.containsMatchIn(track.title) &&
-                    clean == MetadataTextRules.specificBracket.replace(track.title, "").trim() && !MetadataTextRules.looseMarker.containsMatchIn(clean)
+                val onlyExplicit = clean == MetadataTextRules.cleanMatchingSuffixes(track.title) &&
+                    !MetadataTextRules.looseMarker.containsMatchIn(clean)
                 finding("Title", track.title, clean, "Possible download or formatting suffix",
                     if (onlyExplicit) TagAuditConfidence.CLEAR_TEXT else TagAuditConfidence.REVIEW)
             } else if (MetadataTextRules.looseMarker.containsMatchIn(track.title) || MetadataTextRules.linkMarker.containsMatchIn(track.title) || track.title.contains('_') ||
@@ -94,8 +94,11 @@ internal object TagAuditImportPolicy {
                 finding("Artist", track.artist, candidate, "Missing artist; filename candidate requires verification")
             } else if (channelLike) {
                 finding("Artist", track.artist, null, "Possible YouTube channel or Topic credit; verify actual performers")
-            } else if (fromFile != null && same(fromFile.title, clean) && !same(track.artist, fromFile.artist) &&
-                track.artist.split(';').none { same(it, fromFile.artist) }) {
+            } else if (fromFile != null && same(fromFile.title, clean) &&
+                !same(track.artist, fromFile.artist) &&
+                track.artist.split(';').size == 1 && !evidence.knownElsewhere(track.artist, track) &&
+                !MetadataTextRules.hasRemixMarker(track.title) &&
+                !MetadataTextRules.bracketedFeature.containsMatchIn(track.title)) {
                 finding("Artist", track.artist, null, "Artist differs from filename credit; may be uploader or alternate credit")
             }
         }

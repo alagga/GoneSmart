@@ -904,8 +904,11 @@ class TrackMetadataNormalizer(
             return emptyList()
         }
 
+        val known = knownAmpersandArtistsProvider()
         val artistPart =
-            MetadataTextRules.namedRemixerFromVersion(versionLabel)
+            MetadataTextRules.versionCredit(versionLabel) { name ->
+                known.any { MetadataTextRules.same(it, name) }
+            }?.name
                 ?: return emptyList()
 
         return parseArtists(

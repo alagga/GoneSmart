@@ -48,43 +48,60 @@ internal object TagAuditPolicy {
                     TagAuditConfidence.REVIEW))
             }
         }
-        if (MetadataTextRules.hasRemixMarker(track.title) || MetadataTextRules.hasRemixMarker(track.filename)) {
-            val remixer = MetadataTextRules.namedRemixerFromTitle(track.title)?.takeUnless(suspicious::containsMatchIn)
-            val credits = track.artist.split(';').map(String::trim).filter(String::isNotBlank)
-            val known = remixer != null && credits.any { artistKey(it) == artistKey(remixer) }
-            // TPE4 may already exist. Do not claim it is missing based on the index.
-            add(TagAuditFinding("Remixer", "", remixer,
-                if (remixer == null) "Remixer identity unresolved; raw remixer tag not read"
-                else "Title-derived remixer candidate; raw TPE4 not read",
-                TagAuditConfidence.REVIEW))
-            if (remixer != null && !known && !absent(track.artist) && local.none { it.field == "Artist" }) {
-                val unambiguousCredit = !remixer.contains(';') &&
-                    (!ambiguousCredit.containsMatchIn(remixer) || evidence.knownElsewhere(remixer, track))
-                val proposed = if (unambiguousCredit)
-                    (credits + remixer).joinToString("; ") else null
-                add(TagAuditFinding("Artist", track.artist, proposed,
-                    if (proposed == null) "Possible missing remixer; review compound artist credit"
-                    else "Possible missing remixer in Artist; preserve existing credits and verify recording",
-                    TagAuditConfidence.REVIEW))
-            }
+        val originalCredits = track.artist.split(';').map(String::trim).filter(String::isNotBlank)
+        fun known(name: String) = originalCredits.any { MetadataTextRules.same(it, name) } ||
+            evidence.knownElsewhere(name, track)
+        fun resolveNames(value: String): List<String>? {
+            if (known(value) || !ambiguousCredit.containsMatchIn(value)) return listOf(value)
+            val pieces = value.split(Regex("""(?i)\s+(?:&|\+|vs\.?|versus\.?|and|x|feat\.?|ft\.?)\s+|\s*;\s*|,\s*""")).map(String::trim)
+            return pieces.takeIf { it.size > 1 && it.none(::absent) && it.all(::known) }
         }
-        // Do not remove the feature text from the title or guess a compound
-        // artist. A single bracketed credit can be reviewed independently.
-        if (none { it.field == "Artist" } && !absent(track.artist)) {
-            val feature = MetadataTextRules.bracketedFeature.findAll(track.title).toList().singleOrNull()
-                ?.groupValues?.get(1)?.trim()
-            if (!feature.isNullOrBlank() && !absent(feature) &&
-                track.artist.split(';').none { MetadataTextRules.same(it, feature) }) {
-                val safe = !feature.contains(';') &&
-                    (!ambiguousCredit.containsMatchIn(feature) || evidence.knownElsewhere(feature, track)) &&
-                    !MetadataTextRules.hasRemixMarker(feature)
-                add(TagAuditFinding("Artist", track.artist,
-                    if (safe) track.artist.trimEnd() + "; " + feature else null,
-                    "Explicit featured artist in title; preserve title and existing credits",
-                    if (safe && !suspicious.containsMatchIn(feature) &&
-                        !suspicious.containsMatchIn(track.artist) &&
-                        !MetadataTextRules.channel.containsMatchIn(track.artist)) TagAuditConfidence.CLEAR_TEXT
-                    else TagAuditConfidence.REVIEW))
+        val hasRemix = MetadataTextRules.hasRemixMarker(track.title) || MetadataTextRules.hasRemixMarker(track.filename)
+        val remix = MetadataTextRules.remixerCreditFromTitle(track.title, ::known)
+            ?.takeUnless { suspicious.containsMatchIn(it.name) }
+        val remixNames = remix?.let { resolveNames(it.name) }
+        val clearRemix = remix != null && remixNames != null &&
+            (remix.clear || (remixNames.size > 1 && remixNames.all(::known)))
+        // Safe denotes the extracted identity, not permission to overwrite an
+        // unknown raw TPE4. The eventual writer must read/compare raw frames.
+        if (hasRemix && !track.title.contains(Regex("""(?i)\bmashup\b"""))) {
+            add(TagAuditFinding("Remixer", "", remixNames?.joinToString("; ") ?: remix?.name,
+                if (remix == null) "Remixer identity unresolved; raw remixer tag not read"
+                else "Explicit version credit; raw TPE4 must be checked before writing",
+                if (clearRemix) TagAuditConfidence.CLEAR_TEXT else TagAuditConfidence.REVIEW))
+        }
+        // Combine explicit feature/remix additions with an existing safe
+        // delimiter correction. Never replace or merge an uncertain identity.
+        val existing = firstOrNull { it.field == "Artist" }
+        val base = if (existing == null) track.artist else
+            existing.proposed?.takeIf { existing.confidence == TagAuditConfidence.CLEAR_TEXT }
+        if (base != null && !absent(base) && !suspicious.containsMatchIn(base) &&
+            !MetadataTextRules.channel.containsMatchIn(base)) {
+            val credits = base.split(';').map(String::trim).filter(String::isNotBlank)
+            val additions = mutableListOf<String>()
+            var clear = true
+            if (remix != null && remixNames != null) {
+                additions.addAll(remixNames)
+                clear = clear && clearRemix
+            }
+            val features = MetadataTextRules.bracketedFeature.findAll(track.title)
+                .map { it.groupValues[1].trim() }.toList()
+            for (feature in features) {
+                if (absent(feature) || suspicious.containsMatchIn(feature) ||
+                    MetadataTextRules.hasRemixMarker(feature)) continue
+                val names = resolveNames(feature)
+                if (names != null) additions.addAll(names)
+            }
+            val merged = (credits + additions).distinctBy(::artistKey)
+            if (merged.size > credits.size) {
+                if (existing != null) remove(existing)
+                add(TagAuditFinding("Artist", track.artist, merged.joinToString("; "),
+                    "Explicit feature/remix credits; preserve existing artists and title",
+                    if (clear) TagAuditConfidence.CLEAR_TEXT else TagAuditConfidence.REVIEW))
+            } else if (existing == null && remix != null && remixNames == null &&
+                originalCredits.none { MetadataTextRules.same(it, remix.name) }) {
+                add(TagAuditFinding("Artist", track.artist, null,
+                    "Possible missing remixer; review compound artist credit", TagAuditConfidence.REVIEW))
             }
         }
         if (track.yearIndexed && (track.year < 1900 || track.year > java.time.Year.now().value)) {
@@ -95,11 +112,19 @@ internal object TagAuditPolicy {
         if (absent(track.genre)) {
             add(TagAuditFinding("Genre", track.genre, null, "Missing genre", TagAuditConfidence.REVIEW))
         } else if (ExternalGenrePolicy.normalizedGenre(track.genre) == null &&
-            track.genre.split(';').any { ExternalGenrePolicy.normalizedGenre(it) == null }) {
+            track.genre.split(';').any { !recognizedIndexedGenre(it) }) {
             add(TagAuditFinding("Genre", track.genre, null, "Genre outside current recognized list; may still be valid",
                 TagAuditConfidence.REVIEW))
         }
     }
+
+    private val additionalIndexedGenres = setOf("dance", "rap", "alternative", "electro", "electronic",
+        "punk rock", "classic rock", "pop punk", "rock & roll", "grunge", "post grunge",
+        "german hip hop", "hip hop/rap", "rap/hip hop", "future bass", "big room", "hands up!",
+        "dance club", "soul and r&b", "electro & dance", "dance & trance")
+    private fun recognizedIndexedGenre(value: String): Boolean =
+        ExternalGenrePolicy.normalizedGenre(value) != null ||
+            MetadataTextRules.key(value).replace('-', ' ') in additionalIndexedGenres
 
     fun genreSuggestion(track: TagAuditTrack, tags: List<LastFmGenreTag>): TagAuditFinding? {
         val genres = ExternalGenrePolicy.select(tags.filter { it.count > 0 }, 3)

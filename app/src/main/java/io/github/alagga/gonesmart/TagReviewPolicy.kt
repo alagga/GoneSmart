@@ -33,7 +33,7 @@ internal object TagReviewPolicy {
             val category = when {
                 field !in fields -> Category.OPTIONAL
                 proposal.proposed == null -> Category.MISSING
-                proposal.confidence == TagAuditConfidence.CLEAR_TEXT && !conflict && field != "Remixer" -> Category.SAFE
+                proposal.confidence == TagAuditConfidence.CLEAR_TEXT && !conflict -> Category.SAFE
                 else -> Category.REVIEW
             }
             Item(Key(track.key, field), proposal, category)

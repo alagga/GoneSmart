@@ -14,17 +14,43 @@ class TagAuditPolicyTest {
 
     @Test fun explicitPromoSuffixKeepsVersion() {
         val findings = TagAuditPolicy.inspect(track(title = "Song (DubVision Remix) [Free Download]"))
-        val clean = findings.single { it.confidence == TagAuditConfidence.CLEAR_TEXT }
+        val clean = findings.single { it.field == "Title" }
         assertEquals("Song (DubVision Remix)", clean.proposed)
-        assertTrue(findings.any { it.field == "Remixer" && it.confidence == TagAuditConfidence.REVIEW })
+        assertTrue(findings.any { it.field == "Remixer" && it.proposed == "DubVision" })
     }
 
-    @Test fun missingRemixerIsAppendedToArtistForReviewOnly() {
+    @Test fun explicitRemixerIsAppendedToArtistAsSafeProposal() {
         val findings = TagAuditPolicy.inspect(track(title = "Song (DubVision Remix)", artist = "Original; Featured"))
         val artist = findings.single { it.field == "Artist" }
         assertEquals("Original; Featured; DubVision", artist.proposed)
-        assertEquals(TagAuditConfidence.REVIEW, artist.confidence)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT, artist.confidence)
         assertEquals("DubVision", findings.single { it.field == "Remixer" }.proposed)
+    }
+
+    @Test fun exportedVersionLabelsDoNotBecomeInventedArtistNames() {
+        val known = listOf("Avicii", "EDX", "Albin Myers", "Lane 8", "Commercial Club Crew", "Daddy's Groove")
+            .mapIndexed { i, artist -> track(artist = artist).copy(key = "catalog-" + i) }
+        val cases = mapOf("Avicii's Replacer Remix" to "Avicii",
+            "Avicii’s Parade Bootleg" to "Avicii", "Avicii Club Remix" to "Avicii",
+            "Avicii Extended Remix" to "Avicii", "Avicii Remix Radio Edit" to "Avicii",
+            "EDX's Miami Sunset Remix" to "EDX", "Albin Myers Radio Remix" to "Albin Myers",
+            "Lane 8 Extended Remix" to "Lane 8", "Commercial Club Crew Remix" to "Commercial Club Crew",
+            "Daddy's Groove Remix" to "Daddy's Groove")
+        for ((label, expected) in cases) {
+            val t = track(title = "Song (" + label + ")")
+            val findings = TagAuditPolicy.inspect(t, TagAuditArtistEvidence(known + t))
+            assertEquals(label, expected, findings.single { it.field == "Remixer" }.proposed)
+            assertEquals(label, TagAuditConfidence.CLEAR_TEXT, findings.single { it.field == "Remixer" }.confidence)
+            assertEquals("Artist; " + expected, findings.single { it.field == "Artist" }.proposed)
+        }
+    }
+
+    @Test fun unfamiliarEditionSuffixIsNotAutomaticallyGreen() {
+        val t = track(title = "Song (Avicii Killer Remix)")
+        val known = track(artist = "Avicii").copy(key = "catalog")
+        val finding = TagAuditPolicy.inspect(t, TagAuditArtistEvidence(listOf(t, known))).single { it.field == "Remixer" }
+        assertEquals("Avicii", finding.proposed)
+        assertEquals(TagAuditConfidence.REVIEW, finding.confidence)
     }
 
     @Test fun existingRemixerIsNotDuplicated() {
@@ -54,7 +80,7 @@ class TagAuditPolicyTest {
         val findings = TagAuditPolicy.inspect(t)
         assertEquals("Actual Artist", findings.single { it.field == "Artist" }.proposed)
         assertEquals("Song (DubVision Remix)", findings.single { it.field == "Title" }.proposed)
-        assertTrue(findings.all { it.confidence == TagAuditConfidence.REVIEW })
+        assertTrue(findings.filter { it.field == "Artist" || it.field == "Title" }.all { it.confidence == TagAuditConfidence.REVIEW })
         assertFalse(TagAuditPolicy.canLookup(t))
     }
 
@@ -169,7 +195,7 @@ class TagAuditPolicyTest {
     }
 
     @Test fun unrecognizedGenreIsOnlyReview() {
-        val finding = TagAuditPolicy.inspect(track(genre = "Big Room")).single()
+        val finding = TagAuditPolicy.inspect(track(genre = "Unverified genre")).single()
         assertEquals(TagAuditConfidence.REVIEW, finding.confidence)
         assertNull(finding.proposed)
     }
