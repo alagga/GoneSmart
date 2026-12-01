@@ -45,7 +45,7 @@ internal object TagReviewPolicy {
         if (value.isBlank() || value.length > 4096 || value.any { it == '\u0000' || it == '\n' || it == '\r' }) return null
         if (field == "Year") {
             val year = value.toIntOrNull() ?: return null
-            if (value.length != 4 || year !in 1900..java.time.Year.now().value) return null
+            if (value.length != 4 || year !in 1901..java.time.Year.now().value) return null
         }
         return value
     }

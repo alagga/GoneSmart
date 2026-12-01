@@ -75,7 +75,10 @@ internal object DateAddedReconstruction {
         val total = batches.sumOf { it.tracks.size }
         var completed = 0
         val selectedKeys = batches.flatMap { it.tracks }.map { it.key }.toHashSet()
-        val evidence = library.filterNot { it.key in selectedKeys }
+        // Other detected bulk imports are not trustworthy personal anchors either.
+        val massKeys = detect(library, System.currentTimeMillis())?.candidates.orEmpty()
+            .flatMap { it.tracks }.map { it.key }.toHashSet()
+        val evidence = library.filterNot { it.key in selectedKeys || it.key in massKeys }
         return batches.flatMap { batch ->
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
             val offset = completed
@@ -91,7 +94,7 @@ internal object DateAddedReconstruction {
         value != null && value >= 315532800000L && value <= now
 
     private fun yearStart(year: Int, zone: ZoneId): Long? =
-        if (year in 1900..2100) LocalDate.of(year, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli() else null
+        if (year in 1901..2100) LocalDate.of(year, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli() else null
 
     private fun yearOf(date: Long, zone: ZoneId) = Instant.ofEpochMilli(date).atZone(zone).year
     private fun groupKey(track: TagAuditTrack): Pair<String, String>? {
@@ -116,10 +119,16 @@ internal object DateAddedReconstruction {
     fun propose(batch: Batch, mode: Mode, fallback: Boolean, zone: ZoneId,
                 library: List<TagAuditTrack> = batch.tracks, progress: (Int) -> Unit = {}): List<Proposal> {
         val upper = batch.start
+        // Release chronology can include genuine old records. Personal fallback
+        // must not invent acquisition before the earliest preserved library year.
+        val personalFloor = library.asSequence().mapNotNull { it.dateAdded }
+            .filter { valid(it, upper - 1) }.map { yearOf(it, zone) }.minOrNull() ?: 1980
         fun plausible(track: TagAuditTrack, date: Long?): Boolean =
-            valid(date, upper - 1) && (track.year !in 1900..2100 || yearOf(date!!, zone) >= track.year)
+            valid(date, upper - 1) && (track.year !in 1901..2100 || yearOf(date!!, zone) >= track.year)
         fun release(track: TagAuditTrack): Long? =
             yearStart(track.year, zone)?.takeIf { it < upper }
+        fun personalFallback(track: TagAuditTrack): Long? =
+            release(track)?.takeIf { track.year >= personalFloor }
         val groups = batch.tracks.mapNotNull { t -> groupKey(t)?.let { it to t } }
             .groupBy({ it.first }, { it.second })
         val groupDates = groups.mapValues { (_, tracks) ->
@@ -140,11 +149,27 @@ internal object DateAddedReconstruction {
         val volumes = batch.tracks.mapNotNull { t -> collectionVolume(t.folder)?.let { it to t } }
             .groupBy({ it.first }, { it.second })
         val seriesCounts = volumes.keys.groupingBy { it.first }.eachCount()
-        val volumeYears = volumes.mapValues { (key, tracks) ->
+        val directVolumeYears = volumes.mapValues { (key, tracks) ->
             val known = tracks.map { it.year }.filter { it in 1980..yearOf(upper, zone) }
             val repeated = known.groupingBy { it }.eachCount().filterValues { it >= 3 }
             if ((seriesCounts[key.first] ?: 0) >= 3 && known.size >= 5)
                 repeated.keys.maxOrNull() else null
+        }
+        // A missing numbered volume between two independently estimated
+        // volumes from the same year can inherit that coarse estimate. Never
+        // extrapolate beyond the observed sequence or invent months/days.
+        val volumeYears = directVolumeYears.toMutableMap()
+        for ((series, entries) in directVolumeYears.entries.groupBy { it.key.first }) {
+            val supported = entries.filter { it.value != null }.sortedBy { it.key.second }
+            for (entry in entries.filter { it.value == null }) {
+                val n = entry.key.second
+                val before = supported.lastOrNull { it.key.second < n }
+                val after = supported.firstOrNull { it.key.second > n }
+                if (before != null && after != null && before.value == after.value &&
+                    after.key.second - before.key.second <= 3) {
+                    volumeYears[series to n] = before.value
+                }
+            }
         }
         return batch.tracks.mapIndexed { index, track ->
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
@@ -162,21 +187,27 @@ internal object DateAddedReconstruction {
                     // personal acquisition evidence. Require an actual folder
                     // year; conflicting album/folder hints remain unresolved.
                     val volume = collectionVolume(track.folder)
-                    val volumeHint = volume?.let { volumeYears[it] }?.let { yearStart(it, zone) }
+                    val volumeHint = volume?.let { volumeYears[it] }?.takeIf { it >= personalFloor }?.let { yearStart(it, zone) }
                     // Ordinary commercial album folders may encode their release
                     // date, not acquisition. Do not treat those years as personal.
-                    val hint = hintedYear?.takeIf { folderYear != null && volume != null }?.let { yearStart(it, zone) }
+                    val hint = hintedYear?.takeIf { folderYear != null && volume != null && it >= personalFloor }?.let { yearStart(it, zone) }
                     when {
                         plausible(track, cohort) -> cohort!! to "Album/folder cohort modification estimate"
                         plausible(track, preservedFolderDates[track.folder.trim()]) -> preservedFolderDates[track.folder.trim()]!! to "Preserved earlier dates in same folder (estimate)"
                         plausible(track, volumeHint) -> volumeHint!! to "Personal volume year estimate (release-year cluster; not download date)"
                         plausible(track, hint) -> hint!! to "Personal folder year estimate (not download date)"
-                        fallback -> release(track)?.let { it to "Fallback release year (Jan 1 estimate; indexed, not verified)" }
+                        fallback -> personalFallback(track)?.let { it to "Fallback release year (Jan 1 estimate; indexed, not verified)" }
                         else -> null
                     }
                 }
             }
-            Proposal(track, candidate?.first, candidate?.second ?: "Unresolved; keep original date")
+            val unresolved = when {
+                track.year == 1900 -> "Invalid placeholder release year (1900); keep original date"
+                mode == Mode.PERSONAL && fallback && track.year in 1901 until personalFloor ->
+                    "Release predates observed library chronology; keep original date"
+                else -> "Unresolved; keep original date"
+            }
+            Proposal(track, candidate?.first, candidate?.second ?: unresolved)
         }.sortedWith(compareBy<Proposal> { it.date ?: Long.MAX_VALUE }.thenBy { it.track.key })
     }
 }

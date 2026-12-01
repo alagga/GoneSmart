@@ -38,12 +38,24 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
     private lateinit var release: RadioButton
     private lateinit var fallback: CheckBox
     private lateinit var list: ListView
+    private lateinit var toolbar: MaterialToolbar
+    private lateinit var setup: android.widget.ScrollView
+    private lateinit var results: LinearLayout
+    private lateinit var openResults: Button
+    private lateinit var resultSummary: TextView
+    private lateinit var filter: Button
+    private var filterIndex = 0
+    private var shown = emptyList<DateAddedReconstruction.Proposal>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val screen = skin.root("Date Added Reconstruction")
-        val root = skin.body(screen)
-        (screen.getChildAt(0) as MaterialToolbar).menu.add("Export review report").setOnMenuItemClickListener {
+        val screen = skin.root("Date Added Reconstruction") { navigateBack() }
+        val body = skin.body(screen)
+        toolbar = screen.getChildAt(0) as MaterialToolbar
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        setup = android.widget.ScrollView(this).apply { addView(root); isFillViewport = false }
+        body.addView(setup, LinearLayout.LayoutParams(-1, -1))
+        toolbar.menu.add("Export review report").setOnMenuItemClickListener {
             if (proposals.isEmpty() || task != null)
                 android.widget.Toast.makeText(this, "Complete a preview first.", android.widget.Toast.LENGTH_SHORT).show()
             else exportReview()
@@ -68,7 +80,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         }
         root.addView(modes)
         fallback = CheckBox(this).apply {
-            text = "Fall back to release year"; isChecked = true
+            text = "Fall back to plausible release year"; isChecked = true
             setTextColor(LibraryToolUi.SECONDARY); buttonTintList = radioColors
         }
         root.addView(fallback)
@@ -84,20 +96,93 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         root.addView(status)
         progress = skin.progress()
         root.addView(progress)
+        openResults = skin.button("Open results", primary = true) { showResults() }.apply {
+            visibility = android.view.View.GONE
+        }
+        root.addView(openResults)
+        root.addView(skin.text("Personal estimates use available evidence. Old release years outside the observed library chronology are not used as personal fallback."))
+        results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        resultSummary = skin.text(size = 13f)
+        results.addView(resultSummary)
+        filter = CompanionActionButtons.selector(this, "All results") {
+            val labels = arrayOf("All results", "Date evidence", "Year estimates", "Unresolved")
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Filter results")
+                .setSingleChoiceItems(labels, filterIndex) { dialog, index ->
+                    dialog.dismiss(); filterIndex = index; renderResults()
+                }.setNegativeButton("Cancel", null).show()
+        }
+        results.addView(filter)
         list = ListView(this).also(skin::list).apply {
             setOnItemClickListener { _, _, position, _ ->
-                proposals.getOrNull(position)?.let(::showProposal)
+                shown.getOrNull(position)?.let(::showProposal)
             }
         }
-        skin.attachReviewList(root, list)
+        results.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        body.addView(results, LinearLayout.LayoutParams(-1, -1))
+        results.visibility = android.view.View.GONE
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = navigateBack()
+        })
         modes.setOnCheckedChangeListener { _, _ -> fallback.isEnabled = personal.isChecked; preview() }
         fallback.setOnCheckedChangeListener { _, _ -> preview() }
         setContentView(screen)
     }
 
+    private fun navigateBack() {
+        if (results.visibility == android.view.View.VISIBLE) {
+            showSetup()
+        } else if (task != null) {
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Cancel scan?")
+                .setNegativeButton("Keep checking", null)
+                .setPositiveButton("Leave") { _, _ -> cancelWork(); finish() }.show()
+        } else finish()
+    }
+    private fun showSetup() {
+        results.visibility = android.view.View.GONE
+        setup.visibility = android.view.View.VISIBLE
+        toolbar.title = "Date Added Reconstruction"
+    }
+    private fun showResults() {
+        if (proposals.isEmpty()) return
+        setup.visibility = android.view.View.GONE
+        results.visibility = android.view.View.VISIBLE
+        toolbar.title = "Date Added review"
+        renderResults()
+    }
+    private fun yearEstimate(row: DateAddedReconstruction.Proposal) =
+        row.date != null && row.source.contains("year", ignoreCase = true)
+    private fun renderResults() {
+        val labels = arrayOf("All results", "Date evidence", "Year estimates", "Unresolved")
+        val dated = proposals.count { it.date != null && !yearEstimate(it) }
+        val years = proposals.count(::yearEstimate)
+        val unresolved = proposals.count { it.date == null }
+        val counts = intArrayOf(proposals.size, dated, years, unresolved)
+        resultSummary.text = proposals.size.toString() + " tracks · " + dated + " date evidence · " +
+            years + " year estimates · " + unresolved + " unresolved"
+        filter.text = labels[filterIndex] + " (" + counts[filterIndex] + ")  ▾"
+        shown = proposals.filter { row -> when (filterIndex) {
+            1 -> row.date != null && !yearEstimate(row)
+            2 -> yearEstimate(row)
+            3 -> row.date == null
+            else -> true
+        } }
+        list.adapter = skin.rows(shown) { row ->
+            val text = android.text.SpannableStringBuilder()
+            text.append(row.track.artist + " — " + row.track.title + "\n")
+            val start = text.length
+            text.append(if (row.date == null) "? Unresolved" else if (yearEstimate(row)) "! Year estimate" else "✓ Date evidence")
+            text.setSpan(android.text.style.ForegroundColorSpan(
+                if (row.date == null) 0xFFFF5C68.toInt() else if (yearEstimate(row)) 0xFFFFC857.toInt() else 0xFFA39AFF.toInt()),
+                start, text.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.append("\n" + date(row.track.dateAdded!!) + " → " + (row.date?.let(::date) ?: "Unchanged") + "\n" + row.source)
+            text
+        }
+    }
+
     private fun date(value: Long) = Instant.ofEpochMilli(value).atZone(zone).toLocalDate().toString()
 
     private fun startScan() {
+        showSetup()
         val token = ++generation
         task?.cancel(true)
         selectedBatches = emptyList()
@@ -225,12 +310,13 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        skin.updateReviewLayout()
+        // Portrait-only companion; keep current review state.
     }
 
     private fun preview() {
         val current = selectedBatches
         if (current.isEmpty()) return
+        showSetup()
         val mode = if (personal.isChecked) DateAddedReconstruction.Mode.PERSONAL else DateAddedReconstruction.Mode.RELEASE
         val useFallback = fallback.isChecked
         val token = ++generation
@@ -262,11 +348,9 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
                 this@DateAddedReconstructionActivity.proposals = proposals
                 status.text = chosenStarts.size.toString() + " selected batches · " +
                     current.sumOf { it.tracks.size } + " tracks · " + proposals.count { it.date != null } + " estimates"
-                list.adapter = skin.rows(proposals) { row ->
-                    row.track.artist + " — " + row.track.title + "\n" +
-                        date(row.track.dateAdded!!) + " → " + (row.date?.let(::date) ?: "Unchanged") +
-                        "\n" + row.source
-                }
+                filterIndex = 0
+                openResults.visibility = android.view.View.VISIBLE
+                showResults()
                 android.util.Log.i("GoneSmart", "DateAdded | revision=" + BuildConfig.GIT_REVISION +
                     " | mode=" + mode + " | cohort=" + current.sumOf { it.tracks.size } + " | estimates=" +
                     proposals.count { it.date != null } + " | sources=" +
@@ -276,6 +360,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
     }
 
     private fun setBusy(busy: Boolean) {
+        openResults.visibility = if (!busy && proposals.isNotEmpty()) android.view.View.VISIBLE else android.view.View.GONE
         cancel.visibility = if (busy) android.view.View.VISIBLE else android.view.View.GONE
         cancel.isEnabled = busy
         chooseBatches.isEnabled = !busy

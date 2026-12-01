@@ -13,7 +13,14 @@ internal object TagAuditGenrePolicy {
         "drum & bass" to "Drum and Bass", "drum n bass" to "Drum and Bass",
         "r&b" to "R&B", "rnb" to "R&B", "r and b" to "R&B",
         "r&b/soul" to "R&B; Soul", "soul and r&b" to "Soul; R&B",
-        "rock & roll" to "Rock & Roll"
+        "rock & roll" to "Rock & Roll",
+        "raop" to "Raop", "mash up" to "Mashup", "mashup" to "Mashup",
+        "progresive house" to "Progressive House", "рrogressive house" to "Progressive House",
+        "electrohouse" to "Electro House", "dub step" to "Dubstep", "dusbtep" to "Dubstep",
+        "handsup" to "Hands Up", "hand's up" to "Hands Up", "liquid funk" to "Liquid Drum and Bass",
+        "hiphop" to "Hip Hop", "psychadelic" to "Psychedelic", "ポップ" to "Pop",
+        "поп музыка" to "Pop", "singer & songwriter" to "Singer/Songwriter",
+        "pop rnb" to "Pop; R&B", "pop rock" to "Pop Rock"
     )
     private val additional = setOf("dance", "rap", "alternative", "electro", "electronic",
         "punk rock", "classic rock", "pop punk", "rock & roll", "grunge", "post grunge",
@@ -22,16 +29,21 @@ internal object TagAuditGenrePolicy {
         "southern rock", "soundtrack", "singer/songwriter", "indie", "indie dance", "ska",
         "country rock", "pop rock", "nu metal", "instrumental hip hop", "disco funk",
         "drumstep", "midtempo", "afro house", "organic house", "dance pop", "electro pop",
-        "melodic house & techno", "psychedelic", "folk house", "bigroom house", "future rave")
-    private val generic = setOf("other", "music", "sampler", "mixtape", "verschiedenes")
+        "melodic house & techno", "psychedelic", "folk house", "bigroom house", "future rave",
+        "moombahton", "future bounce", "groove house", "disco house", "nu disco", "breaks",
+        "acid", "minimal", "jackin' house", "pop folk", "urban pop", "progressive groove house",
+        "deutschrock", "jumpstyle", "uk rap", "dancecore", "grime", "garage rock", "folk punk", "world",
+        "film scores", "progressive euro", "raop", "mashup")
+    private val generic = setOf("other", "music", "sampler", "mixtape", "verschiedenes", "unknown genre")
     private val separators = Regex("""\s*(?:;|,|/|\s+&\s+)\s*""")
     private fun key(value: String) = MetadataTextRules.key(value).replace('-', ' ')
     private fun atom(value: String): String? {
-        val k = key(value)
+        val cleaned = value.trim().let { if (it.startsWith("[") && it.endsWith("]")) it.drop(1).dropLast(1).trim() else it }
+        val k = key(cleaned)
         if (k in generic || MetadataTextRules.missing(value)) return null
         aliases[k]?.let { return it }
-        if (k in additional) return value.trim()
-        return ExternalGenrePolicy.normalizedGenre(value)?.let { value.trim() }
+        if (k in additional) return cleaned
+        return ExternalGenrePolicy.normalizedGenre(cleaned)?.let { cleaned }
     }
 
     /** Parse only when all tokens are recognized; preserve semantic compound
@@ -62,14 +74,25 @@ internal object TagAuditGenrePolicy {
         return result.takeIf { it.isNotEmpty() }?.distinctBy(::key)
     }
 
+    private val domain = Regex("""(?i)^(?:www\.)?[a-z0-9][a-z0-9.-]*\.(?:com|net|org|ru|pl|club|info|eu|de|in)$""")
+    private fun isPromo(value: String) = MetadataTextRules.linkMarker.containsMatchIn(value) ||
+        domain.matches(value.trim()) || value.contains(Regex("""(?i)\bspe+edy\s*edm\b|^@"""))
+
     fun inspect(track: TagAuditTrack): TagAuditFinding? {
         val raw = track.genre
         if (MetadataTextRules.missing(raw) || key(raw) in generic)
             return TagAuditFinding("Genre", raw, null, "Missing or non-specific genre", TagAuditConfidence.REVIEW)
         val parsed = tokens(raw)
         if (parsed == null) {
-            val reason = if (MetadataTextRules.linkMarker.containsMatchIn(raw) ||
-                raw.contains(Regex("""(?i)\bspe+edy\s*edm\b|^@""")))
+            val parts = raw.split(Regex("""\s*[;,/]\s*""")).filter(String::isNotBlank)
+            // Preserve all recognizable genre information. Drop only explicit
+            // promotional domains or non-specific placeholders, not unknown styles.
+            val remaining = parts.filterNot { isPromo(it) || key(it) in generic || MetadataTextRules.missing(it) }
+            val cleaned = if (remaining.isNotEmpty() && remaining.size < parts.size)
+                tokens(remaining.joinToString("; ")) else null
+            if (cleaned != null) return TagAuditFinding("Genre", raw, cleaned.joinToString("; "),
+                "Remove explicit non-genre or promotional tokens; preserve recognized styles", TagAuditConfidence.CLEAR_TEXT)
+            val reason = if (isPromo(raw))
                 "Possible promotional genre value; find actual genre"
             else "Unrecognized genre or mixed genre text; preserve until verified"
             return TagAuditFinding("Genre", raw, null, reason, TagAuditConfidence.REVIEW)

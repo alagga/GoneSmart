@@ -116,6 +116,30 @@ class DateAddedReconstructionTest {
         assertTrue(result.all { it.date == epoch("2017-01-01") && it.source.contains("Personal volume") })
     }
 
+    @Test fun unsupportedMiddleVolumeUsesOnlyAgreeingNearbyAnchors() {
+        val rows = (1..45).map { i ->
+            val volume = (i - 1) / 15 + 1
+            t(i, year = if (volume == 2) 0 else 2017, album = "Original")
+                .copy(folder = "/Music/Collection/Collection vol. " + volume + "/Progressive")
+        }
+        val batch = DateAddedReconstruction.initialBatch(rows, now)!!
+        assertTrue(DateAddedReconstruction.propose(batch, DateAddedReconstruction.Mode.PERSONAL, false, zone)
+            .all { it.date == epoch("2017-01-01") })
+    }
+
+    @Test fun placeholderAndPreLibraryReleaseDatesAreNotPersonalDates() {
+        val rows = listOf(t(1, year = 1900), t(2, year = 1972), t(3, year = 2014))
+        val anchor = t(4, added = epoch("2007-08-23"))
+        val batch = DateAddedReconstruction.Batch(start, start, rows)
+        val personal = DateAddedReconstruction.propose(batch, DateAddedReconstruction.Mode.PERSONAL, true, zone, listOf(anchor))
+        assertNull(personal.single { it.track.key == "1" }.date)
+        assertNull(personal.single { it.track.key == "2" }.date)
+        assertEquals(epoch("2014-01-01"), personal.single { it.track.key == "3" }.date)
+        val release = DateAddedReconstruction.propose(batch, DateAddedReconstruction.Mode.RELEASE, true, zone)
+        assertNull(release.single { it.track.key == "1" }.date)
+        assertEquals(epoch("1972-01-01"), release.single { it.track.key == "2" }.date)
+    }
+
     @Test fun cannotInventDatesAfterImportOrBeforeKnownRelease() {
         val rows = (1..30).map { t(it, year = 2023, modified = epoch("2010-01-01")) }
         val b = DateAddedReconstruction.initialBatch(rows, now)!!
