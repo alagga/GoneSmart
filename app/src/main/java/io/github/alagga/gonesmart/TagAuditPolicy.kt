@@ -26,13 +26,21 @@ internal data class TagAuditFinding(
     val before: String,
     val proposed: String?,
     val reason: String,
-    val confidence: TagAuditConfidence
+    val confidence: TagAuditConfidence,
+    val remove: Boolean = false
 )
 
 internal object TagAuditPolicy {
     private fun absent(value: String) = TagAuditImportPolicy.missing(value)
     private val suspicious = Regex("""(?i)\b(?:speedy\s*edm|free\s+download|official\s+(?:music\s+video|audio)|(?:https?://|www\.))""")
     private val ambiguousCredit = Regex("""(?i)[&,/+]|\s+(?:and|vs\.?|x|feat\.?|ft\.?)\s+""")
+
+    // Only whole-field, explicit import junk in optional album fields is
+    // removable. Substrings and generic labels are not deletion evidence.
+    private val removableAlbum = Regex("""(?i)(?:speedy\s*edm(?:\s+(?:19|20)\d{2})?|free\s*(?:download|dl)|official\s+(?:music\s+video|video|audio|lyrics?\s+video))""")
+    fun isRemovableAlbum(value: String): Boolean =
+        removableAlbum.matches(MetadataTextRules.cleanDisplayWhitespace(value)) ||
+            value.trim().matches(Regex("""(?i)(?:https?://|www\.)[^\s]+"""))
 
     // Indexed artist entries are semicolon-separated. Normalize evidenced
     // comma delimiters, preserving genuine compound names. Raw TPE4 is not read yet.
@@ -43,7 +51,10 @@ internal object TagAuditPolicy {
         addAll(local)
         listOf("Title" to track.title, "Artist" to track.artist, "Album" to track.album,
             "Album artist" to track.albumArtist, "Composer" to track.composer).forEach { (field, value) ->
-            if (suspicious.containsMatchIn(value) && local.none { it.field == field }) {
+            if (field == "Album" && isRemovableAlbum(value) && local.none { it.field == field }) {
+                add(TagAuditFinding(field, value, "", "Promotional album value; no verified replacement. Remove only if selected.",
+                    TagAuditConfidence.REVIEW, remove = true))
+            } else if (suspicious.containsMatchIn(value) && local.none { it.field == field }) {
                 add(TagAuditFinding(field, value, null, "Possible promotional or website text",
                     TagAuditConfidence.REVIEW))
             }

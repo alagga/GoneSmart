@@ -99,6 +99,13 @@ class DateAddedReconstructionTest {
         assertEquals(epoch("2014-01-01"), DateAddedReconstruction.propose(unknown, DateAddedReconstruction.Mode.PERSONAL, true, zone).single().date!!)
     }
 
+    @Test fun promotionalAlbumCannotGroupUnrelatedFileDates() {
+        val rows = (1..30).map { t(it, album = "Speedy EDM", modified = if (it <= 2) epoch("2018-07-23") else null) }
+        val b = DateAddedReconstruction.initialBatch(rows, now)!!
+        val result = DateAddedReconstruction.propose(b, DateAddedReconstruction.Mode.PERSONAL, false, zone)
+        assertEquals(2, result.count { it.date != null })
+    }
+
     @Test fun commercialAlbumYearIsNotPersonalAcquisitionEvidence() {
         val rows = (1..30).map { t(it, album = "Album 2018").copy(folder = "/Music/Artist/Album") }
         val batch = DateAddedReconstruction.initialBatch(rows, now)!!

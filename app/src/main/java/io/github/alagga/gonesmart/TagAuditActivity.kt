@@ -248,8 +248,13 @@ class TagAuditActivity : AppCompatActivity() {
         inScope(item) && item.key !in ignored &&
             (proposed(item).isNullOrBlank() || proposed(item) != item.finding.before)
 
+    private fun isRemoval(item: TagReviewPolicy.Item) =
+        item.finding.remove && item.key !in manual && proposed(item) == ""
+    private fun displayProposal(item: TagReviewPolicy.Item): String =
+        if (isRemoval(item)) "(remove tag)" else proposed(item) ?: "No suggestion"
+
     private fun needsValue(item: TagReviewPolicy.Item) =
-        proposed(item).isNullOrBlank() || proposed(item) == item.finding.before
+        (proposed(item).isNullOrBlank() && !isRemoval(item)) || proposed(item) == item.finding.before
     private fun shown(item: TagReviewPolicy.Item) =
         if (category == TagReviewPolicy.Category.SELECTED) item.key in selected && selectable(item) &&
             (!missingOnly || needsValue(item))
@@ -267,6 +272,7 @@ class TagAuditActivity : AppCompatActivity() {
     private fun categoryColor(c: TagReviewPolicy.Category): Int = when (c) {
         TagReviewPolicy.Category.SAFE -> 0xFF4CC96A.toInt()
         TagReviewPolicy.Category.REVIEW -> 0xFFFFC857.toInt()
+        TagReviewPolicy.Category.REMOVABLE -> LibraryToolUi.ACCENT
         TagReviewPolicy.Category.MISSING -> 0xFFFF5C68.toInt()
         TagReviewPolicy.Category.SELECTED -> LibraryToolUi.ACCENT
         else -> LibraryToolUi.SECONDARY
@@ -274,6 +280,7 @@ class TagAuditActivity : AppCompatActivity() {
     private fun categorySymbol(c: TagReviewPolicy.Category): String = when (c) {
         TagReviewPolicy.Category.SAFE -> "✓"
         TagReviewPolicy.Category.REVIEW -> "!"
+        TagReviewPolicy.Category.REMOVABLE -> "⌫"
         TagReviewPolicy.Category.MISSING -> "?"
         TagReviewPolicy.Category.OPTIONAL -> "−"
         TagReviewPolicy.Category.SELECTED -> "✓"
@@ -304,7 +311,7 @@ class TagAuditActivity : AppCompatActivity() {
         val review = totals[TagReviewPolicy.Category.REVIEW] ?: 0
         val missing = totals[TagReviewPolicy.Category.MISSING] ?: 0
         summary.text = rows.size.toString() + " tracks checked · " + safe + " safe · " +
-            review + " review · " + missing + " no suggestion"
+            review + " review · " + (totals[TagReviewPolicy.Category.REMOVABLE] ?: 0) + " removable · " + missing + " no suggestion"
         categoryButton.text = styledCategory(category, " (" + (totals[category] ?: 0) + ")  ▾")
         visible = rows.mapNotNull { row ->
             val items = row.items.filter(::shown)
@@ -323,6 +330,7 @@ class TagAuditActivity : AppCompatActivity() {
         ) { row -> compactReview(row) }
         empty.visibility = if (visible.isEmpty()) View.VISIBLE else View.GONE
         empty.text = when (category) {
+            TagReviewPolicy.Category.REMOVABLE -> "No clearly promotional album values to remove."
             TagReviewPolicy.Category.MISSING -> "No requested tags without a suggestion."
             TagReviewPolicy.Category.SELECTED -> "No selected changes. Choose safe changes or review a tag manually."
             TagReviewPolicy.Category.OPTIONAL -> "No findings outside the requested fields."
@@ -358,7 +366,7 @@ class TagAuditActivity : AppCompatActivity() {
             text.append(": ").append(before(item))
             val value = proposed(item)
             if (value != null) {
-                text.append(" → ").append(value)
+                text.append(" → ").append(displayProposal(item))
                 if (item.key in manual) text.append(" · Manual")
                 else if (c == TagReviewPolicy.Category.REVIEW) text.append(" · Review")
             } else text.append(" · No suggestion")
@@ -383,7 +391,7 @@ class TagAuditActivity : AppCompatActivity() {
         }
         // Never silently pretend to write. Native writer and durable undo gate.
         AlertDialog.Builder(this).setTitle("Selected tags ready")
-            .setMessage(items.size.toString() + " selected values are ready, including accepted review and manual values. " +
+            .setMessage(items.size.toString() + " selected changes are ready, including " + items.count(::isRemoval) + " tag removals. " +
                 "Writing is not enabled in this test build: native tag writer and permanent undo are not verified. Nothing has changed.")
             .setPositiveButton("OK", null).show()
     }
@@ -420,6 +428,7 @@ class TagAuditActivity : AppCompatActivity() {
                                 .put("field", item.key.field).put("before", item.finding.before)
                                 .put("proposed", item.finding.proposed ?: org.json.JSONObject.NULL)
                                 .put("manual", drafts[item.key] ?: org.json.JSONObject.NULL)
+                                .put("remove", item.finding.remove && item.key !in drafts)
                                 .put("reason", item.finding.reason).put("category", category)
                                 .put("lookup", if (!mode) "not applicable" else
                                     outcomes[row.track.key] ?: if (row.canLookup) "not searched" else "blocked by artist/title uncertainty")
@@ -448,7 +457,7 @@ class TagAuditActivity : AppCompatActivity() {
             }
             card.addView(skin.text(item.key.field, 16f, LibraryToolUi.ACCENT, true))
             card.addView(skin.text("Current: " + before(item), 14f, LibraryToolUi.TEXT))
-            card.addView(skin.text("Proposed: " + (proposed(item) ?: "No suggestion"), 14f, LibraryToolUi.TEXT, true))
+            card.addView(skin.text("Proposed: " + displayProposal(item), 14f, LibraryToolUi.TEXT, true))
             card.addView(skin.text(item.finding.reason, 13f))
             when {
                 item.key in ignored -> card.addView(skin.button("Restore finding") {
@@ -605,7 +614,7 @@ class TagAuditActivity : AppCompatActivity() {
             Log.i("GoneSmart", "TagAudit | review counts=" + totals)
             if ((totals[category] ?: 0) == 0) {
                 category = listOf(TagReviewPolicy.Category.SAFE, TagReviewPolicy.Category.REVIEW,
-                    TagReviewPolicy.Category.MISSING, TagReviewPolicy.Category.OPTIONAL)
+                    TagReviewPolicy.Category.REMOVABLE, TagReviewPolicy.Category.MISSING, TagReviewPolicy.Category.OPTIONAL)
                     .firstOrNull { (totals[it] ?: 0) > 0 } ?: category
             }
             showResults()
