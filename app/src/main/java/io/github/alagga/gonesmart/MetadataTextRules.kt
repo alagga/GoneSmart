@@ -44,27 +44,65 @@ internal object MetadataTextRules {
         return value
     }
 
-    private val namedVersion = Regex("""(?i)^(.+?)\s+(?:remix|bootleg|mashup|rework)$""")
-    private val trailingVersion = Regex("""(?:\(([^()]+)\)|\[([^\[\]]+)\])\s*$""")
-    private val genericRemixer = Regex("""(?i)^(?:original|extended|radio|club|vip|official|unofficial|instrumental|vocal|dub|free|unknown|my|new|old|live|acoustic|remastered|(?:19|20)\d{2})(?:\s+.*)?$""")
     private val versionWord = Regex("""(?i)\b(?:remix|bootleg|mashup|rework)\b""")
+    private val versionLabel = Regex("""(?i)^(.+?)\s+(?:bootleg\s+remix|remix|bootleg|rework|mashup)(?:\s+(?:mix|edit|cut|extended|radio|club|original|version|remastered|instrumental|vocal|dub|video|at night))*$""")
+    private val versionTail = Regex("""(?i)\s+(?:extended|radio|club|dub|vocal|instrumental|original|electro|uplifting|edit|mix|(?:19|20)\d{2})$""")
+    private val generic = Regex("""(?i)^(?:original|extended|radio|club|vip|official|unofficial|instrumental|vocal|dub|free|unknown|id|my|new|old|live|acoustic|remastered|mix|edit|(?:19|20)\d{2}|\d+["']?)(?:\s+.*)?$""")
+    private val brackets = Regex("""\(([^()]*)\)|\[([^\[\]]*)\]""")
+    private val possessive = Regex("""(?i)^(.+?)[’']s\s+.+$""")
+    private val dashVersion = Regex("""\s+[-–—]\s+([^()\[\]]+)$""")
+    data class Credit(val name: String, val clear: Boolean)
 
     fun hasRemixMarker(value: String) = versionWord.containsMatchIn(value)
 
-    fun namedRemixerFromVersion(label: String): String? {
-        val name = namedVersion.matchEntire(label.trim())?.groupValues?.get(1)?.trim() ?: return null
-        return name.takeIf { it.isNotBlank() && !missing(it) && !genericRemixer.matches(it) &&
-            !looseMarker.containsMatchIn(it) && !linkMarker.containsMatchIn(it) &&
-            !versionWord.containsMatchIn(it) }
+    /** Parse explicit version labels; preserve known whole names before
+     * removing modifiers. Unknown named editions are never silently guessed. */
+    fun versionCredit(label: String, known: (String) -> Boolean = { false }): Credit? {
+        val raw = label.trim().trim('\'', '"', '’', '“', '”')
+        val normalized = raw.replace(Regex("""(?i)['’](bootleg|remix|rework)['’]"""), "$1")
+        val prefix = versionLabel.matchEntire(normalized)?.groupValues?.get(1)?.trim()
+            ?: return null
+        fun valid(name: String) = name.isNotBlank() && !missing(name) &&
+            (!generic.matches(name) || known(name)) && !looseMarker.containsMatchIn(name) &&
+            !linkMarker.containsMatchIn(name) && !versionWord.containsMatchIn(name) &&
+            !name.startsWith("feat.", true) && !name.startsWith("feat ", true) &&
+            !name.startsWith("ft.", true) && !name.contains(" - ") && !name.contains(';')
+        if (!valid(prefix)) return null
+        if (known(prefix)) return Credit(prefix, true)
+        var stripped = prefix
+        repeat(8) {
+            val next = versionTail.replace(stripped, "").trim()
+            if (next != stripped) stripped = next
+        }
+        if (!valid(stripped)) return null
+        if (known(stripped)) return Credit(stripped, true)
+        val owner = possessive.matchEntire(stripped)?.groupValues?.get(1)?.trim()
+        if (owner != null && valid(owner) && known(owner)) return Credit(owner, true)
+        // Prefer a catalogue-backed prefix only on an explicit possessive or
+        // recognized modifier boundary; arbitrary multi-word edition names
+        // are otherwise uncertain (not safe artist replacements).
+        if (owner != null) return Credit(stripped, false)
+        val simple = !stripped.contains(' ') && stripped.any(Char::isLetter)
+        return Credit(stripped, simple || (stripped != prefix && !generic.matches(stripped) &&
+            !stripped.contains(' ')))
     }
 
-    fun namedRemixerFromTitle(title: String): String? {
-        val bracket = trailingVersion.find(cleanTitle(title)) ?: return null
-        val label = bracket.groupValues[1].ifBlank { bracket.groupValues[2] }
-        // A mashup credit does not necessarily identify a remixer for TPE4.
-        if (label.endsWith(" mashup", ignoreCase = true)) return null
-        return namedRemixerFromVersion(label)
+    fun namedRemixerFromVersion(label: String): String? = versionCredit(label)?.name
+
+    fun remixerCreditFromTitle(title: String, known: (String) -> Boolean = { false }): Credit? {
+        val clean = cleanTitle(title)
+        val labels = brackets.findAll(clean).map { it.groupValues[1].ifBlank { it.groupValues[2] } }
+            .filter { hasRemixMarker(it) && !it.contains(Regex("""(?i)\bmashup\b""")) }.toList()
+        if (labels.size > 1) return null
+        if (labels.size == 1) return versionCredit(labels.single(), known)
+        // A bare dash-suffix is weaker than a bracketed credit; require
+        // local catalogue corroboration before treating it as clear.
+        val bare = dashVersion.find(clean)?.groupValues?.get(1) ?: return null
+        if (bare.contains(Regex("""(?i)\bmashup\b"""))) return null
+        return versionCredit(bare, known)?.let { it.copy(clear = it.clear && known(it.name)) }
     }
+
+    fun namedRemixerFromTitle(title: String): String? = remixerCreditFromTitle(title)?.name
 
     // Shared feature marker syntax. Audit uses bracketed candidates only:
     // a bare feature suffix may also contain the recording's version.

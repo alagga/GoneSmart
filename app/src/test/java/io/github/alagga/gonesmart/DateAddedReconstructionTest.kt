@@ -105,6 +105,17 @@ class DateAddedReconstructionTest {
         assertTrue(DateAddedReconstruction.propose(batch, DateAddedReconstruction.Mode.PERSONAL, false, zone).all { it.date == null })
     }
 
+    @Test fun personalVolumeUsesRepeatedReleaseYearRatherThanOldSingleTrackYear() {
+        val rows = (1..45).map { i ->
+            val volume = (i - 1) / 15 + 1
+            t(i, year = if (i % 5 == 0) 2001 else 2017, album = "Original album")
+                .copy(folder = "/Music/Collection/Collection vol. " + volume + "/Progressive")
+        }
+        val batch = DateAddedReconstruction.initialBatch(rows, now)!!
+        val result = DateAddedReconstruction.propose(batch, DateAddedReconstruction.Mode.PERSONAL, false, zone)
+        assertTrue(result.all { it.date == epoch("2017-01-01") && it.source.contains("Personal volume") })
+    }
+
     @Test fun cannotInventDatesAfterImportOrBeforeKnownRelease() {
         val rows = (1..30).map { t(it, year = 2023, modified = epoch("2010-01-01")) }
         val b = DateAddedReconstruction.initialBatch(rows, now)!!

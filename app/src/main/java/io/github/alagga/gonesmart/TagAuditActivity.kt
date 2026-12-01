@@ -41,7 +41,7 @@ class TagAuditActivity : AppCompatActivity() {
     private val lookedUp = mutableSetOf<String>()
     private var category = TagReviewPolicy.Category.SAFE
     private var genreMode = false
-    private var chosenFields = METADATA.toSet()
+    private var chosenFields = METADATA.filterNot { it == "Composer" }.toSet()
     private val skin by lazy { LibraryToolUi(this) }
     private val lastFm by lazy { LastFmClient(BuildConfig.LASTFM_API_KEY) }
     private lateinit var screen: LinearLayout
