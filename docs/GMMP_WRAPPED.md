@@ -116,6 +116,25 @@ and file paths stay in the companion's private local app storage.
 - No exact day-by-day replay, listening trends, top music across a deleted
   library, or retroactive reconstruction of 2026 without older snapshots.
 
+## 2026-12-01 Incomplete warning copy and boundary-specific guidance
+
+- Device screenshot confirmed that the earlier dialog printed literal `\\n\\n`
+  instead of a paragraph break and always mentioned a late ending snapshot
+  even when the ending snapshot was timely.
+- The warning text is now composed in a small pure policy function using
+  actual newlines and the existing approximate-boundary rule separately for
+  **late start** and **late end**. If the first baseline was late, explain
+  missing early plays; if the next baseline was late, explain that later plays
+  may be included; if both were late, include both explanations. Show actual
+  locally formatted capture dates in every incomplete warning.
+- The underlying snapshot and calendar selection semantics do not change.
+  No new GMMP hooks, recording, permissions, background processing, or
+  support log events are introduced. Companion-only English text;
+  **no new GMMP translations required**.
+- Added JVM regression tests for late-start-only, late-end-only, both, and
+  approximate/all-time non-warning cases, including real paragraph newlines.
+  Physical-device visual acceptance remains pending after exact-head CI.
+
 ## 2026-12-01 Incomplete selection confirmation
 
 - On explicit selection of an incomplete month/year, a standard AppCompat
