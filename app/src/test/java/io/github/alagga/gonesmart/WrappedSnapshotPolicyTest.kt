@@ -62,6 +62,8 @@ class WrappedSnapshotPolicyTest {
         val periods = WrappedSnapshotPolicy.periods(listOf(first, second), second, zone)
         val month = periods.single { it.key == "month:2026-11" }
         assertFalse(month.calendarExact)
+        assertFalse(month.incomplete)
+        assertEquals("November 2026", WrappedStoryRenderer.displayPeriod(month))
         assertEquals(7L, WrappedSnapshotPolicy.summarize(month).plays)
     }
 
@@ -74,7 +76,30 @@ class WrappedSnapshotPolicyTest {
         assertTrue(month.label.contains("partial"))
         assertFalse(month.calendarExact)
         assertEquals(7L, WrappedSnapshotPolicy.summarize(month).plays)
+        assertTrue(month.incomplete)
+        assertEquals("November 2026 (incomplete)", WrappedStoryRenderer.displayPeriod(month))
         assertEquals(3, periods.size) // all-time, dated interval and partial month
+        val visible = WrappedSnapshotPolicy.selectablePeriods(periods)
+        assertEquals(listOf("all", "month:2026-11"), visible.map { it.key })
+        assertFalse(visible.any { it.key.startsWith("span:") })
+    }
+
+    @Test
+    fun incompleteYearAndAllTimeUseDistinctLabels() {
+        val first = WrappedSnapshot(at("2026-01-29T10:00:00Z"),
+            listOf(song("/a.mp3", 3)))
+        val second = WrappedSnapshot(at("2027-01-02T10:00:00Z"),
+            listOf(song("/a.mp3", 13)))
+        val periods = WrappedSnapshotPolicy.periods(listOf(first, second), second, zone)
+        val incomplete = periods.single { it.key == "year:2026" }
+        assertTrue(incomplete.incomplete)
+        assertEquals("2026 (incomplete)", WrappedStoryRenderer.displayPeriod(incomplete))
+        val displayed = WrappedSnapshotPolicy.selectablePeriods(periods)
+        assertTrue(displayed.all { it.key == "all" ||
+            it.key.startsWith("month:") || it.key.startsWith("year:") })
+        assertEquals("All time", WrappedStoryRenderer.displayPeriod(
+            displayed.single { it.key == "all" }
+        ))
     }
 
     @Test
