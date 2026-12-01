@@ -1,0 +1,91 @@
+package io.github.alagga.gonesmart
+
+/** Audit vocabulary, separate from Auto-DJ provider ranking. */
+internal object TagAuditGenrePolicy {
+    private val aliases = mapOf(
+        "танцевальная музыка" to "Dance", "рок" to "Rock",
+        "альтернативная музыка" to "Alternative", "электронная музыка" to "Electronic",
+        "поп" to "Pop", "ダンス" to "Dance",
+        "german hip hop" to "German Hip Hop", "deutsch rap" to "German Hip Hop",
+        "hip hop/rap" to "Hip Hop", "rap/hip hop" to "Hip Hop", "hip hop rap" to "Hip Hop",
+        "hip hop" to "Hip Hop", "hands up!" to "Hands Up", "hands up" to "Hands Up",
+        "dnb" to "Drum and Bass", "d&b" to "Drum and Bass",
+        "drum & bass" to "Drum and Bass", "drum n bass" to "Drum and Bass",
+        "r&b" to "R&B", "rnb" to "R&B", "r and b" to "R&B",
+        "r&b/soul" to "R&B; Soul", "soul and r&b" to "Soul; R&B",
+        "rock & roll" to "Rock & Roll"
+    )
+    private val additional = setOf("dance", "rap", "alternative", "electro", "electronic",
+        "punk rock", "classic rock", "pop punk", "rock & roll", "grunge", "post grunge",
+        "german hip hop", "future bass", "big room", "hands up", "dance club", "electronica",
+        "edm", "trap", "hard rock", "alternative metal", "rap metal", "rap rock",
+        "southern rock", "soundtrack", "singer/songwriter", "indie", "indie dance", "ska",
+        "country rock", "pop rock", "nu metal", "instrumental hip hop", "disco funk",
+        "drumstep", "midtempo", "afro house", "organic house", "dance pop", "electro pop",
+        "melodic house & techno", "psychedelic", "folk house", "bigroom house", "future rave")
+    private val generic = setOf("other", "music", "sampler", "mixtape", "verschiedenes")
+    private val separators = Regex("""\s*(?:;|,|/|\s+&\s+)\s*""")
+    private fun key(value: String) = MetadataTextRules.key(value).replace('-', ' ')
+    private fun atom(value: String): String? {
+        val k = key(value)
+        if (k in generic || MetadataTextRules.missing(value)) return null
+        aliases[k]?.let { return it }
+        if (k in additional) return value.trim()
+        return ExternalGenrePolicy.normalizedGenre(value)?.let { value.trim() }
+    }
+
+    /** Parse only when all tokens are recognized; preserve semantic compound
+     * labels, and do not silently discard unknown portions of existing tags. */
+    fun tokens(value: String): List<String>? {
+        if (value.isBlank()) return null
+        val parts = value.split(';')
+        val result = mutableListOf<String>()
+        for (part in parts) {
+            val v = part.trim()
+            val whole = atom(v)
+            if (whole != null) {
+                result.addAll(whole.split(';').map(String::trim))
+                continue
+            }
+            val matches = separators.findAll(v).take(25).toList()
+            if (matches.isEmpty() || matches.size > 24) return null
+            var start = 0
+            while (start < v.length) {
+                val ends = matches.filter { it.range.first > start }.map { it.range.first } + v.length
+                val end = ends.asReversed().firstOrNull { atom(v.substring(start, it)) != null } ?: return null
+                result.addAll(atom(v.substring(start, end))!!.split(';').map(String::trim))
+                if (end == v.length) break
+                val delimiter = matches.firstOrNull { it.range.first == end } ?: return null
+                start = delimiter.range.last + 1
+            }
+        }
+        return result.takeIf { it.isNotEmpty() }?.distinctBy(::key)
+    }
+
+    fun inspect(track: TagAuditTrack): TagAuditFinding? {
+        val raw = track.genre
+        if (MetadataTextRules.missing(raw) || key(raw) in generic)
+            return TagAuditFinding("Genre", raw, null, "Missing or non-specific genre", TagAuditConfidence.REVIEW)
+        val parsed = tokens(raw)
+        if (parsed == null) {
+            val reason = if (MetadataTextRules.linkMarker.containsMatchIn(raw) ||
+                raw.contains(Regex("""(?i)\bspe+edy\s*edm\b|^@""")))
+                "Possible promotional genre value; find actual genre"
+            else "Unrecognized genre or mixed genre text; preserve until verified"
+            return TagAuditFinding("Genre", raw, null, reason, TagAuditConfidence.REVIEW)
+        }
+        val proposed = parsed.joinToString("; ")
+        if (MetadataTextRules.same(raw, proposed)) return null
+        return TagAuditFinding("Genre", raw, proposed, "Normalize recognized genre credits and remove duplicates",
+            TagAuditConfidence.CLEAR_TEXT)
+    }
+
+    fun providerGenres(tags: List<LastFmGenreTag>): List<String> =
+        tags.asSequence().filter { it.count > 0 }
+            .mapNotNull { t ->
+                atom(t.name)?.takeUnless { ';' in it }?.let { it.lowercase(java.util.Locale.ROOT) to t.count }
+            }.groupBy({ it.first }, { it.second })
+            .map { (name, counts) -> name to counts.max() }
+            .sortedByDescending { (name, score) -> score + if (' ' in name) 18 else 0 }
+            .take(3).map { it.first }
+}

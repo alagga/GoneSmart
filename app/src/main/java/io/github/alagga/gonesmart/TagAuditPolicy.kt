@@ -51,11 +51,7 @@ internal object TagAuditPolicy {
         val originalCredits = track.artist.split(';').map(String::trim).filter(String::isNotBlank)
         fun known(name: String) = originalCredits.any { MetadataTextRules.same(it, name) } ||
             evidence.knownElsewhere(name, track)
-        fun resolveNames(value: String): List<String>? {
-            if (known(value) || !ambiguousCredit.containsMatchIn(value)) return listOf(value)
-            val pieces = value.split(Regex("""(?i)\s+(?:&|\+|vs\.?|versus\.?|and|x|feat\.?|ft\.?)\s+|\s*;\s*|,\s*""")).map(String::trim)
-            return pieces.takeIf { it.size > 1 && it.none(::absent) && it.all(::known) }
-        }
+        fun resolveNames(value: String): List<String>? = TagAuditCreditRules.names(value, ::known)
         val hasRemix = MetadataTextRules.hasRemixMarker(track.title) || MetadataTextRules.hasRemixMarker(track.filename)
         val remix = MetadataTextRules.remixerCreditFromTitle(track.title, ::known)
             ?.takeUnless { suspicious.containsMatchIn(it.name) }
@@ -83,14 +79,14 @@ internal object TagAuditPolicy {
             if (remix != null && remixNames != null) {
                 additions.addAll(remixNames)
                 clear = clear && clearRemix
-            }
-            val features = MetadataTextRules.bracketedFeature.findAll(track.title)
-                .map { it.groupValues[1].trim() }.toList()
+            } else if (remix != null) clear = false
+            val features = MetadataTextRules.featuredCredits(track.title)
             for (feature in features) {
                 if (absent(feature) || suspicious.containsMatchIn(feature) ||
                     MetadataTextRules.hasRemixMarker(feature)) continue
                 val names = resolveNames(feature)
                 if (names != null) additions.addAll(names)
+                else clear = false
             }
             val merged = (credits + additions).distinctBy(::artistKey)
             if (merged.size > credits.size) {
@@ -98,6 +94,9 @@ internal object TagAuditPolicy {
                 add(TagAuditFinding("Artist", track.artist, merged.joinToString("; "),
                     "Explicit feature/remix credits; preserve existing artists and title",
                     if (clear) TagAuditConfidence.CLEAR_TEXT else TagAuditConfidence.REVIEW))
+            } else if (existing == null && features.any { resolveNames(it) == null }) {
+                add(TagAuditFinding("Artist", track.artist, null,
+                    "Explicit feature credit contains ambiguous performer names", TagAuditConfidence.REVIEW))
             } else if (existing == null && remix != null && remixNames == null &&
                 originalCredits.none { MetadataTextRules.same(it, remix.name) }) {
                 add(TagAuditFinding("Artist", track.artist, null,
@@ -109,30 +108,16 @@ internal object TagAuditPolicy {
                 if (track.year == 0) "Missing indexed release year; verify exact recording"
                 else "Implausible indexed release year; verify exact recording", TagAuditConfidence.REVIEW))
         }
-        if (absent(track.genre)) {
-            add(TagAuditFinding("Genre", track.genre, null, "Missing genre", TagAuditConfidence.REVIEW))
-        } else if (ExternalGenrePolicy.normalizedGenre(track.genre) == null &&
-            track.genre.split(';').any { !recognizedIndexedGenre(it) }) {
-            add(TagAuditFinding("Genre", track.genre, null, "Genre outside current recognized list; may still be valid",
-                TagAuditConfidence.REVIEW))
-        }
+        TagAuditGenrePolicy.inspect(track)?.let { add(it) }
     }
 
-    private val additionalIndexedGenres = setOf("dance", "rap", "alternative", "electro", "electronic",
-        "punk rock", "classic rock", "pop punk", "rock & roll", "grunge", "post grunge",
-        "german hip hop", "hip hop/rap", "rap/hip hop", "future bass", "big room", "hands up!",
-        "dance club", "soul and r&b", "electro & dance", "dance & trance")
-    private fun recognizedIndexedGenre(value: String): Boolean =
-        ExternalGenrePolicy.normalizedGenre(value) != null ||
-            MetadataTextRules.key(value).replace('-', ' ') in additionalIndexedGenres
-
     fun genreSuggestion(track: TagAuditTrack, tags: List<LastFmGenreTag>): TagAuditFinding? {
-        val genres = ExternalGenrePolicy.select(tags.filter { it.count > 0 }, 3)
+        val genres = TagAuditGenrePolicy.providerGenres(tags)
         if (genres.isEmpty()) return null
-        val old = track.genre.split(';').mapNotNull(ExternalGenrePolicy::normalizedGenre).toSet()
-        if (old == genres.toSet()) return null
+        val old = TagAuditGenrePolicy.tokens(track.genre).orEmpty().map(MetadataTextRules::key).toSet()
+        if (old == genres.map(MetadataTextRules::key).toSet()) return null
         return TagAuditFinding("Genre", track.genre, genres.joinToString("; "),
-            "Last.fm track community tags; review genre and recording version", TagAuditConfidence.REVIEW)
+            "Last.fm exact-query track community tags; review genre and recording version", TagAuditConfidence.REVIEW)
     }
 
     fun canLookup(track: TagAuditTrack, evidence: TagAuditArtistEvidence = TagAuditArtistEvidence(),

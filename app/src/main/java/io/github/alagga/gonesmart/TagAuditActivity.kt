@@ -25,7 +25,8 @@ class TagAuditActivity : AppCompatActivity() {
         val METADATA = listOf("Title", "Artist", "Album", "Album artist", "Composer", "Remixer", "Year")
         val ALL_FIELDS = (METADATA + "Genre").toSet()
     }
-    private data class Row(val track: TagAuditTrack, val findings: List<TagAuditFinding>, val canLookup: Boolean) {
+    private data class Row(val track: TagAuditTrack, val findings: List<TagAuditFinding>, val query: TagAuditLookupPolicy.Query?) {
+        val canLookup get() = query != null
         val items = TagReviewPolicy.items(track, findings, ALL_FIELDS)
     }
     private data class ReviewRow(val track: TagAuditTrack, val items: List<TagReviewPolicy.Item>)
@@ -39,6 +40,7 @@ class TagAuditActivity : AppCompatActivity() {
     private val ignored = mutableSetOf<TagReviewPolicy.Key>()
     private val manual = mutableMapOf<TagReviewPolicy.Key, String>()
     private val lookedUp = mutableSetOf<String>()
+    private val lookupOutcomes = mutableMapOf<String, String>()
     private var category = TagReviewPolicy.Category.SAFE
     private var genreMode = false
     private var chosenFields = METADATA.filterNot { it == "Composer" }.toSet()
@@ -197,7 +199,7 @@ class TagAuditActivity : AppCompatActivity() {
     private fun startScan(genresOnly: Boolean) {
         genreMode = genresOnly
         rows = emptyList()
-        selected.clear(); manual.clear(); ignored.clear(); lookedUp.clear()
+        selected.clear(); manual.clear(); ignored.clear(); lookedUp.clear(); lookupOutcomes.clear()
         category = if (genresOnly) TagReviewPolicy.Category.MISSING else TagReviewPolicy.Category.SAFE
         val token = begin("Reading current GMMP library…")
         task = worker.submit {
@@ -206,15 +208,16 @@ class TagAuditActivity : AppCompatActivity() {
                     post(token) { status.text = label; skin.progress(progress, done, total) }
                 }
                 val evidence = TagAuditArtistEvidence(tracks)
+                val recordings = TagAuditRecordingEvidence(tracks)
                 val inspected = tracks.mapIndexed { index, track ->
                     if (Thread.currentThread().isInterrupted) throw InterruptedException()
                     val local = TagAuditImportPolicy.inspect(track, evidence)
-                    val findings = TagAuditPolicy.inspect(track, evidence, local)
+                    val findings = recordings.enrich(track, TagAuditPolicy.inspect(track, evidence, local))
                     if (index % 250 == 0 || index == tracks.lastIndex) post(token) {
                         status.text = "Checking tags · " + (index + 1) + " / " + tracks.size
                         skin.progress(progress, index + 1, tracks.size)
                     }
-                    Row(track, findings, TagAuditPolicy.canLookup(track, evidence, local))
+                    Row(track, findings, TagAuditLookupPolicy.query(track, local, evidence))
                 }
                 post(token) {
                     rows = inspected
@@ -392,6 +395,7 @@ class TagAuditActivity : AppCompatActivity() {
         val drafts = manual.toMap()
         val fields = chosenFields.toSet()
         val mode = genreMode
+        val outcomes = lookupOutcomes.toMap()
         AlertDialog.Builder(this).setTitle("Export complete review?")
             .setMessage("Includes local filenames, artist/title and all reviewed tag values, selections and reasons. Only share with people you trust.")
             .setNegativeButton("Cancel", null)
@@ -417,6 +421,11 @@ class TagAuditActivity : AppCompatActivity() {
                                 .put("proposed", item.finding.proposed ?: org.json.JSONObject.NULL)
                                 .put("manual", drafts[item.key] ?: org.json.JSONObject.NULL)
                                 .put("reason", item.finding.reason).put("category", category)
+                                .put("lookup", if (!mode) "not applicable" else
+                                    outcomes[row.track.key] ?: if (row.canLookup) "not searched" else "blocked by artist/title uncertainty")
+                                .put("lookupArtist", if (mode) row.query?.artist ?: org.json.JSONObject.NULL else org.json.JSONObject.NULL)
+                                .put("lookupTitle", if (mode) row.query?.title ?: org.json.JSONObject.NULL else org.json.JSONObject.NULL)
+                                .put("lookupEvidence", if (mode) row.query?.evidence ?: org.json.JSONObject.NULL else org.json.JSONObject.NULL)
                                 .put("selected", item.key in selectedKeys))
                         }
                     }
@@ -514,8 +523,12 @@ class TagAuditActivity : AppCompatActivity() {
             return
         }
         val chosenTracks = selected.filter { it.field == "Genre" }.map { it.track }.toHashSet()
-        val candidates = rows.filter { (chosenTracks.isEmpty() || it.track.key in chosenTracks) &&
-            it.track.key !in lookedUp && it.canLookup }.take(100)
+        val candidates = rows.filter { row ->
+            (chosenTracks.isEmpty() || row.track.key in chosenTracks) &&
+                row.track.key !in lookedUp && row.canLookup &&
+                row.items.any { it.key.field == "Genre" && it.key !in ignored &&
+                    it.finding.proposed == null && it.key !in manual }
+        }.take(100)
         if (candidates.isEmpty()) {
             Toast.makeText(this, "No remaining eligible tracks. Suspect Artist/Title tags are skipped.", Toast.LENGTH_LONG).show()
             return
@@ -530,12 +543,21 @@ class TagAuditActivity : AppCompatActivity() {
         val token = begin("Looking up track genres…")
         task = worker.submit {
             val updates = mutableMapOf<String, TagAuditFinding?>()
+            val outcomes = mutableMapOf<String, String>()
             var failure = false
             for ((index, row) in candidates.withIndex()) {
                 if (Thread.currentThread().isInterrupted) return@submit
                 try {
-                    val tags = lastFm.getTrackGenreTagsForAudit(row.track.artist, row.track.title)
-                    updates[row.track.key] = TagAuditPolicy.genreSuggestion(row.track, tags)
+                    val query = row.query ?: continue
+                    val lookup = lastFm.getTrackGenreAuditResult(query.artist, query.title)
+                    val suggestion = TagAuditPolicy.genreSuggestion(row.track, lookup.tags)
+                    updates[row.track.key] = suggestion
+                    outcomes[row.track.key] = when {
+                        suggestion != null -> "suggestion"
+                        lookup.status != "matched" -> lookup.status
+                        TagAuditGenrePolicy.providerGenres(lookup.tags).isEmpty() -> "no recognized positive genre tags"
+                        else -> "existing genre matches"
+                    }
                     if (index < candidates.lastIndex) Thread.sleep(1100)
                 } catch (_: InterruptedException) { return@submit }
                 catch (_: Exception) { failure = true; break }
@@ -546,6 +568,7 @@ class TagAuditActivity : AppCompatActivity() {
             }
             post(token) {
                 lookedUp.addAll(updates.keys)
+                lookupOutcomes.putAll(outcomes)
                 rows = rows.map { row ->
                     val suggestion = updates[row.track.key]
                     if (suggestion == null) row else row.copy(findings = row.findings.filterNot { it.field == "Genre" } + suggestion)

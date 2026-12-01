@@ -612,19 +612,11 @@ class TrackMetadataNormalizer(
                     )
                     ?.trim()
 
-            if (
-                !artistText.isNullOrBlank()
-            ) {
-
-                artistStrings +=
-                    artistText
-            }
-
-            workingTitle =
-                workingTitle
-                    .removeRange(
-                        match.range
-                    )
+            val parts = artistText?.let(MetadataTextRules::featureParts)
+            if (parts != null) artistStrings += parts.name
+            workingTitle = if (parts != null) workingTitle.replaceRange(match.range,
+                parts.edition?.let { "($it)" }.orEmpty())
+            else break
         }
 
         val bareMatch =
@@ -644,19 +636,12 @@ class TrackMetadataNormalizer(
                     )
                     ?.trim()
 
-            if (
-                !artistText.isNullOrBlank()
-            ) {
-
-                artistStrings +=
-                    artistText
+            val parts = artistText?.let(MetadataTextRules::featureParts)
+            if (parts != null) {
+                artistStrings += parts.name
+                workingTitle = workingTitle.replaceRange(bareMatch.range,
+                    parts.edition?.let { "($it)" }.orEmpty())
             }
-
-            workingTitle =
-                workingTitle
-                    .removeRange(
-                        bareMatch.range
-                    )
         }
 
         return FeatureExtraction(

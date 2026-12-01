@@ -5,7 +5,7 @@ import java.util.Locale
 /** Shared text evidence; consumers decide whether it is safe for matching or tag review. */
 internal object MetadataTextRules {
     private val absent = setOf("", "unknown", "unknown artist", "unknown title", "<unknown>", "unbekannt", "none", "?")
-    private const val SPECIFIC_MARKER = "(?:official (?:music video|video|audio|lyrics? video|visuali[sz]er|music visuali[sz]er)|offizielles? (?:musikvideo|video|audio)|hq audio|hd audio|full song|lyrics? video|free (?:download|dl)|kostenloser download|out now!?|download (?:now|link)|stream/download|official upload|official musicvideo|premiere|video clip)"
+    private const val SPECIFIC_MARKER = "(?:official (?:music video|video|audio|lyrics? video|visuali[sz]er|music visuali[sz]er)(?: hd| hq| 4k)?|offizielles? (?:musikvideo|video|audio)|hq audio|hd audio|full song|lyrics? video|free ?(?:download|dl)|kostenloser download|out now!?|download (?:now|link)|stream/download|official upload|official musicvideo|premiere|video clip)"
     private const val MARKER = "$SPECIFIC_MARKER|official|audio|free|visuali[sz]er|lyrics?|hd|hq|4k|1080p|720p"
     val specificBracket = Regex("""(?i)\s*(?:\(\s*$SPECIFIC_MARKER\s*\)|\[\s*$SPECIFIC_MARKER\s*\])\s*$""")
     val bracketMarker = Regex("""(?i)\s*(?:\(\s*(?:$MARKER)\s*\)|\[\s*(?:$MARKER)\s*\])\s*$""")
@@ -17,6 +17,12 @@ internal object MetadataTextRules {
     val channel = Regex("""(?i)(?:\s+-\s+topic$|\s+vevo$|vevo$|^@[\p{L}\p{N}_.-]+$)""")
     val explicitJoin = Regex("""(?i)\s+(?:feat(?:uring)?\.?|ft\.?|vs\.?|versus\.?|pres(?:ents)?\.?|with|x)\s+""")
     val white = Regex("""\s+""")
+
+    private val encodedAmp = Regex("""(?i)&amp[;_]|&amp(?=\s)""")
+    fun decodeImportEntities(s: String) = encodedAmp.replace(s, "&")
+    fun cleanDisplayWhitespace(s: String) = white.replace(s.trim(), " ")
+        .replace(Regex("""([(\[])\s+"""), "$1")
+        .replace(Regex("""\s+([)\]])"""), "$1")
 
     fun missing(s: String) = s.trim().lowercase(Locale.ROOT) in absent
     fun key(s: String) = white.replace(s.trim(), " ").lowercase(Locale.ROOT)
@@ -100,6 +106,14 @@ internal object MetadataTextRules {
     fun remixerCreditFromTitle(title: String, known: (String) -> Boolean = { false }): Credit? {
         val clean = cleanTitle(title)
         val labels = brackets.findAll(clean).map { it.groupValues[1].ifBlank { it.groupValues[2] } }
+            .map { label ->
+                val feature = featureMarker.find(label)
+                if (feature == null) label
+                else if (feature.range.first == 0)
+                    featureParts(label.substring(feature.range.last + 1))?.edition.orEmpty()
+                else label.substring(0, feature.range.first).trim()
+            }
+            .map { it.replace(Regex("""(?i)\s+[-–—]\s+(edit|mix|version)$"""), " $1") }
             .filter { hasRemixMarker(it) && !it.contains(Regex("""(?i)\bmashup\b""")) }.toList()
         if (labels.size > 1) return null
         if (labels.size == 1) return versionCredit(labels.single(), known)
@@ -116,4 +130,40 @@ internal object MetadataTextRules {
     // a bare feature suffix may also contain the recording's version.
     val bracketedFeature = Regex("""(?i)[\(\[]\s*(?:feat(?:uring)?\.?|ft\.?)\s+([^\)\]]+)[\)\]]""")
     val bareFeature = Regex("""(?i)\s+(?:feat(?:uring)?\.?|ft\.?)\s+(.+)$""")
+    private val featureMarker = Regex("""(?i)(?:^|[\s,])(?:feat(?:uring)?\.?|ft\.?)\s+""")
+    private val versionEnding = Regex("""(?i)\b(?:remix|bootleg|rework|remode|mix|edit|version|dub|mashup)(?:\s+(?:edit|mix|extended|radio|club|version))*$""")
+    private val spacedDash = Regex("""\s+[-–—]\s+""")
+    private val genericEdition = Regex("""(?i)^(?:extended|original|radio|club|vocal|instrumental|acoustic|album|live|dub|electro)(?:\s+.+)?$""")
+    fun isEditionSuffix(text: String): Boolean =
+        versionEnding.containsMatchIn(text.trim()) || genericEdition.matches(text.trim())
+
+    data class FeatureParts(val name: String, val edition: String?)
+    fun featureParts(value: String): FeatureParts? {
+        val text = decodeImportEntities(value.trim())
+        val dash = spacedDash.find(text)
+        val name = if (dash != null) text.substring(0, dash.range.first).trim() else text
+        val edition = dash?.let { text.substring(it.range.last + 1).trim() }
+        if (edition != null && !isEditionSuffix(edition)) return null
+        if (missing(name) || isEditionSuffix(name) || linkMarker.containsMatchIn(name) ||
+            looseMarker.containsMatchIn(name) || name.contains('(') || name.contains('[') ||
+            name.contains(')') || name.contains(']')) return null
+        return FeatureParts(name, edition)
+    }
+
+    /** Explicit feature credits, including a feature after a named remix.
+     * Never treat an entire version label as an artist. */
+    fun featuredCredits(title: String): List<String> {
+        val result = mutableListOf<String>()
+        val clean = cleanTitle(title)
+        for (b in brackets.findAll(clean)) {
+            val label = b.groupValues[1].ifBlank { b.groupValues[2] }
+            val feature = featureMarker.find(label) ?: continue
+            featureParts(label.substring(feature.range.last + 1))?.let { result.add(it.name) }
+        }
+        // Only a bare feature marker outside the bracketed credits.
+        val outside = brackets.replace(clean, " ")
+        val bare = bareFeature.find(outside)?.groupValues?.get(1)
+        if (bare != null) featureParts(bare)?.let { result.add(it.name) }
+        return result.distinctBy(::key)
+    }
 }
