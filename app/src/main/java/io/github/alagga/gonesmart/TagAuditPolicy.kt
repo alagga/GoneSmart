@@ -107,30 +107,16 @@ internal object TagAuditPolicy {
                 if (track.year == 0) "Missing indexed release year; verify exact recording"
                 else "Implausible indexed release year; verify exact recording", TagAuditConfidence.REVIEW))
         }
-        if (absent(track.genre)) {
-            add(TagAuditFinding("Genre", track.genre, null, "Missing genre", TagAuditConfidence.REVIEW))
-        } else if (ExternalGenrePolicy.normalizedGenre(track.genre) == null &&
-            track.genre.split(';').any { !recognizedIndexedGenre(it) }) {
-            add(TagAuditFinding("Genre", track.genre, null, "Genre outside current recognized list; may still be valid",
-                TagAuditConfidence.REVIEW))
-        }
+        TagAuditGenrePolicy.inspect(track)?.let { add(it) }
     }
 
-    private val additionalIndexedGenres = setOf("dance", "rap", "alternative", "electro", "electronic",
-        "punk rock", "classic rock", "pop punk", "rock & roll", "grunge", "post grunge",
-        "german hip hop", "hip hop/rap", "rap/hip hop", "future bass", "big room", "hands up!",
-        "dance club", "soul and r&b", "electro & dance", "dance & trance")
-    private fun recognizedIndexedGenre(value: String): Boolean =
-        ExternalGenrePolicy.normalizedGenre(value) != null ||
-            MetadataTextRules.key(value).replace('-', ' ') in additionalIndexedGenres
-
     fun genreSuggestion(track: TagAuditTrack, tags: List<LastFmGenreTag>): TagAuditFinding? {
-        val genres = ExternalGenrePolicy.select(tags.filter { it.count > 0 }, 3)
+        val genres = TagAuditGenrePolicy.providerGenres(tags)
         if (genres.isEmpty()) return null
-        val old = track.genre.split(';').mapNotNull(ExternalGenrePolicy::normalizedGenre).toSet()
-        if (old == genres.toSet()) return null
+        val old = TagAuditGenrePolicy.tokens(track.genre).orEmpty().map(MetadataTextRules::key).toSet()
+        if (old == genres.map(MetadataTextRules::key).toSet()) return null
         return TagAuditFinding("Genre", track.genre, genres.joinToString("; "),
-            "Last.fm track community tags; review genre and recording version", TagAuditConfidence.REVIEW)
+            "Last.fm exact-query track community tags; review genre and recording version", TagAuditConfidence.REVIEW)
     }
 
     fun canLookup(track: TagAuditTrack, evidence: TagAuditArtistEvidence = TagAuditArtistEvidence(),

@@ -1,0 +1,42 @@
+package io.github.alagga.gonesmart
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class TagAuditGenrePolicyTest {
+    private fun track(genre: String) = TagAuditTrack("1", "Song.mp3", "Song", "Artist", "Album", genre)
+
+    @Test fun existingLegitimateGenresAreNotMissing() {
+        for (genre in listOf("Dance", "Classic Rock", "German Hip-hop", "Rap Metal",
+            "Soundtrack", "Melodic House & Techno", "Singer/Songwriter", "R&B")) {
+            val finding = TagAuditGenrePolicy.inspect(track(genre))
+            assertTrue(genre, finding == null || finding.proposed != null)
+        }
+    }
+
+    @Test fun multilingualAndMultiValueGenresNormalizeWithoutLosingInformation() {
+        val cases = mapOf("Танцевальная Музыка" to "Dance", "Рок" to "Rock",
+            "Танцевальная Музыка, Поп" to "Dance; Pop", "Electro & Dance" to "Electro; Dance",
+            "Dance, Trance" to "Dance; Trance", "House / Progressive House" to "House; Progressive House",
+            "Dance; Dance" to "Dance", "Melodic House & Techno; Melodic House & Techno" to "Melodic House & Techno")
+        for ((old, expected) in cases) {
+            val f = TagAuditGenrePolicy.inspect(track(old))!!
+            assertEquals(old, expected, f.proposed)
+            assertEquals(old, TagAuditConfidence.CLEAR_TEXT, f.confidence)
+        }
+    }
+
+    @Test fun unknownAndPromoGenreNeverSilentlyDiscarded() {
+        for (value in listOf("Speeeedy Edm", "Other", "House; Unverified genre", "Music", "Dabstep.ru")) {
+            val f = TagAuditGenrePolicy.inspect(track(value))!!
+            assertNull(value, f.proposed)
+            assertEquals(TagAuditConfidence.REVIEW, f.confidence)
+        }
+    }
+
+    @Test fun providerAllowsKnownStylesWithoutChangingAutoDjPolicy() {
+        assertEquals(listOf("future bass", "classic rock"), TagAuditGenrePolicy.providerGenres(listOf(
+            LastFmGenreTag("Future Bass", 99), LastFmGenreTag("Classic Rock", 50),
+            LastFmGenreTag("seen live", 100), LastFmGenreTag("Other", 100))))
+    }
+}
