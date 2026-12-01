@@ -24,6 +24,7 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
 import com.google.android.material.appbar.MaterialToolbar
@@ -274,7 +275,7 @@ class WrappedActivity : AppCompatActivity() {
                 parent: AdapterView<*>?, view: View?, position: Int, id: Long
             ) {
                 val period = choices.getOrNull(position)?.period ?: return
-                selectPeriod(period)
+                selectPeriod(period, userSelected = true)
             }
         }
         // The only period available after the first snapshot is All time.
@@ -285,13 +286,35 @@ class WrappedActivity : AppCompatActivity() {
             ?.let(::selectPeriod)
     }
 
-    private fun selectPeriod(period: WrappedPeriod) {
+    private fun selectPeriod(period: WrappedPeriod, userSelected: Boolean = false) {
         // Avoid recomputing an 18k+ track summary when Android delivers the
         // initial Spinner selection event after explicit initialization.
         if (chosen?.key == period.key && summary != null) return
         chosen = period
         summary = WrappedSnapshotPolicy.summarize(period)
         showSummary(period, summary!!)
+        // Never show a warning for the programmatic All time default or a
+        // restoration event. Only an actual incomplete user selection warns.
+        if (userSelected) showIncompletePeriodWarning(period)
+    }
+
+    private fun showIncompletePeriodWarning(period: WrappedPeriod) {
+        val (from, to) = WrappedSnapshotPolicy.incompleteSnapshotWindow(period)
+            ?: return
+        val format = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+        val periodName = WrappedStoryRenderer.displayPeriod(period)
+            .removeSuffix(" (incomplete)")
+        AlertDialog.Builder(this)
+            .setTitle("Incomplete listening period")
+            .setMessage(
+                "Warning: $periodName does not have a full listening history.\\n\\n" +
+                    "The statistics are calculated from snapshots captured on " +
+                    "${from.format(format)} and ${to.format(format)}. " +
+                    "Plays outside these snapshot dates cannot be reconstructed, " +
+                    "and a late ending snapshot may include days after the chosen period."
+            )
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun showSummary(period: WrappedPeriod, stats: WrappedSummary) {

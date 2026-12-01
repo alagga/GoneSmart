@@ -1,6 +1,7 @@
 package io.github.alagga.gonesmart
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -59,6 +60,21 @@ internal object WrappedSnapshotPolicy {
     /** Recap must have a selected period before any spinner callback arrives. */
     fun initialPeriod(available: List<WrappedPeriod>): WrappedPeriod? =
         available.firstOrNull { it.key == "all" } ?: available.firstOrNull()
+
+    /**
+     * Actual observation window of a severely incomplete calendar recap.
+     * Snapshot counters are not individual dated play events. This range
+     * only describes when the two cumulative counter reads occurred.
+     */
+    fun incompleteSnapshotWindow(
+        period: WrappedPeriod,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Pair<LocalDate, LocalDate>? {
+        if (!period.incomplete || period.start == null) return null
+        val first = Instant.ofEpochMilli(period.start.capturedAt).atZone(zone).toLocalDate()
+        val last = Instant.ofEpochMilli(period.end.capturedAt).atZone(zone).toLocalDate()
+        return first to last
+    }
 
     fun monthKey(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         YearMonth.from(Instant.ofEpochMilli(epochMs).atZone(zone)).toString()
