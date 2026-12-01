@@ -25,6 +25,11 @@ Status: **experimental, not released**. Developed from the stable v0.5.0 `main` 
   display **(incomplete)** in both the selector and the rendered story.
   First-week boundaries remain approximate without being presented as
   severely incomplete; the actual capture dates remain visible on the story.
+  Choosing an **incomplete** calendar period opens a dismissible warning
+  dialog with its actual local snapshot dates and an **OK** action. It appears
+  only on user selection, not on initial All time setup or every story page,
+  and makes clear that counter changes between snapshots cannot reconstruct
+  plays outside the observation window.
 - Story cards (1080 × 1920 pixels) show plays, favorite songs/artists/albums/
   genres, and **estimated** track minutes. They use GoneSmart visual branding:
   “GMMP Wrapped · by GoneSmart”, with user-facing attribution
@@ -110,6 +115,23 @@ and file paths stay in the companion's private local app storage.
   Some versions may not expose a stable duration; the estimate can be low.
 - No exact day-by-day replay, listening trends, top music across a deleted
   library, or retroactive reconstruction of 2026 without older snapshots.
+
+## 2026-12-01 Incomplete selection confirmation
+
+- On explicit selection of an incomplete month/year, a standard AppCompat
+  alert dialog warns that the period is not fully covered. It lists the
+  actual first and last snapshot dates (device-local calendar dates), rather
+  than fabricated month boundaries, with a single **OK** dismissal.
+- The period's summary/preview is already displayed underneath the modal.
+  Programmatic initial **All time** selection and exact/first-week-approximate
+  periods never warn. Dismissing the alert leaves the selected recap visible.
+- This is companion-only English UI using Android's existing AlertDialog
+  treatment, not an injected GMMP control. No extra permissions, DB reads,
+  background listeners or diagnostics. The existing GoneSmart Logs and
+  Logcat tags are unchanged; **no new GMMP-facing translations required**.
+  JVM tests cover actual local date endpoints and non-warning cases.
+- Source/CI checks are separate from physical-device acceptance; exact-head
+  Build and on-device dialog review remain required.
 
 ## 2026-12-01 Calendar-only picker and incomplete periods
 
