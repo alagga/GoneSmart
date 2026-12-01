@@ -30,7 +30,9 @@ internal data class WrappedPeriod(
     val label: String,
     val start: WrappedSnapshot?,
     val end: WrappedSnapshot,
-    val calendarExact: Boolean
+    val calendarExact: Boolean,
+    /** Late baseline(s) omit more than the accepted early-month approximation. */
+    val incomplete: Boolean = false
 )
 
 internal data class WrappedSong(val title: String, val artist: String, val count: Long)
@@ -46,6 +48,14 @@ internal data class WrappedSummary(
 )
 
 internal object WrappedSnapshotPolicy {
+    /**
+     * Calendar choices only. Snapshot-to-snapshot comparisons remain available
+     * internally for statistics and tests, but are not user-facing periods.
+     */
+    fun selectablePeriods(periods: List<WrappedPeriod>): List<WrappedPeriod> =
+        periods.filter { it.key == "all" ||
+            it.key.startsWith("month:") || it.key.startsWith("year:") }
+
     /** Recap must have a selected period before any spinner callback arrives. */
     fun initialPeriod(available: List<WrappedPeriod>): WrappedPeriod? =
         available.firstOrNull { it.key == "all" } ?: available.firstOrNull()
@@ -105,7 +115,7 @@ internal object WrappedSnapshotPolicy {
                 result += WrappedPeriod(
                     "month:$month",
                     if (approximate) month.toString() else "$month · partial",
-                    start, end, exact
+                    start, end, exact, incomplete = !approximate
                 )
             }
             if (month.monthValue == 1) {
@@ -118,7 +128,7 @@ internal object WrappedSnapshotPolicy {
                     result += WrappedPeriod(
                         "year:${month.year}",
                         if (approximate) "${month.year}" else "${month.year} · partial",
-                        start, nextYear, exact
+                        start, nextYear, exact, incomplete = !approximate
                     )
                 }
             }

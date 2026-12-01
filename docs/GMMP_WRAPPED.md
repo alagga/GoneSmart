@@ -17,9 +17,14 @@ Status: **experimental, not released**. Developed from the stable v0.5.0 `main` 
   polling is added for the badge.
 - All-time recap uses GMMP's latest saved **cumulative** play counters and is
   available as soon as a verified snapshot exists.
-- The period picker lists only actually available data: All time, completed
-  months and years where comparable snapshots exist, plus dated snapshot
-  intervals. No disabled or greyed-out placeholder periods.
+- The period picker lists only actually available **All time**, monthly
+  and yearly recaps. The raw snapshot-to-snapshot comparisons are internal
+  implementation details and are no longer selectable. No disabled, greyed-out
+  or technical snapshot interval entries. Months/years with a baseline that
+  begins after the first seven days (or a similarly late closing boundary)
+  display **(incomplete)** in both the selector and the rendered story.
+  First-week boundaries remain approximate without being presented as
+  severely incomplete; the actual capture dates remain visible on the story.
 - Story cards (1080 × 1920 pixels) show plays, favorite songs/artists/albums/
   genres, and **estimated** track minutes. They use GoneSmart visual branding:
   “GMMP Wrapped · by GoneSmart”, with user-facing attribution
@@ -105,6 +110,29 @@ and file paths stay in the companion's private local app storage.
   Some versions may not expose a stable duration; the estimate can be low.
 - No exact day-by-day replay, listening trends, top music across a deleted
   library, or retroactive reconstruction of 2026 without older snapshots.
+
+## 2026-12-01 Calendar-only picker and incomplete periods
+
+- Device screenshot confirms an exposed "snapshot interval" entry for
+  2026-11-29 through 2026-12-01. It was an internal difference-of-counters
+  period, not an ordinary month; it added noise and duplicated the November
+  recap. The picker now uses `selectablePeriods()` to show only All time,
+  month and year entries; `periods()` retains internal spans for compatibility
+  and testing.
+- `WrappedPeriod.incomplete` is set by the existing snapshot-boundary rule:
+  a late (> first 7 days) starting/closing baseline makes that calendar recap
+  incomplete. The November 29 baseline is therefore visibly
+  **November 2026 (incomplete)**. This label is also printed on the story
+  image to avoid misleading shared or saved cards. Early first-week snapshots
+  remain approximate without the "incomplete" tag.
+- The UI displays "Incomplete period" in recap details where applicable.
+  No GMMP writes, new permission, background capture, hook, new Logcat
+  tag or companion Logs event. No new GMMP-facing translations required;
+  the affected copy is companion English. Existing shared selector and
+  controls are unchanged. Screenshot-based validation is available for the
+  previous picker only; updated on-device acceptance is pending.
+- Added deterministic JVM tests for early vs late boundaries and hidden
+  snapshot intervals; exact-head CI still required.
 
 ## 2026-11-29 Wrapped back navigation and tagline draw
 

@@ -196,22 +196,21 @@ class WrappedActivity : AppCompatActivity() {
             return
         }
 
-        val available = WrappedSnapshotPolicy.periods(monthly, latest)
+        val available = WrappedSnapshotPolicy.selectablePeriods(
+            WrappedSnapshotPolicy.periods(monthly, latest)
+        )
         WrappedNoticeStore.markViewed(this)
         val allTime = available.firstOrNull { it.key == "all" }
         val months = available.filter { it.key.startsWith("month:") }
             .sortedByDescending { it.key }
         val years = available.filter { it.key.startsWith("year:") }
             .sortedByDescending { it.key }
-        val intervals = available.filter { it.key.startsWith("span:") }
-            .sortedByDescending { it.end.capturedAt }
         // Only present periods that can actually be played back.
         // Do not fill the dropdown with unavailable greyed-out years/months.
         choices = buildList {
             allTime?.let { add(Choice("All time", it)) }
             months.forEach { add(Choice(WrappedStoryRenderer.displayPeriod(it), it)) }
             years.forEach { add(Choice(WrappedStoryRenderer.displayPeriod(it), it)) }
-            intervals.forEach { add(Choice(it.label, it)) }
         }.distinctBy { it.period?.key }
 
         content.addView(text("LISTENING PERIOD", 13f, true, accent))
@@ -336,7 +335,10 @@ class WrappedActivity : AppCompatActivity() {
         }
         if (period.start != null && !period.calendarExact) {
             gap(summaryPanel, 8)
-            summaryPanel.addView(text("Approximate period", 12f))
+            summaryPanel.addView(text(
+                if (period.incomplete) "Incomplete period" else "Approximate period",
+                12f
+            ))
         }
     }
 
