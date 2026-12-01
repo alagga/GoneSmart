@@ -84,8 +84,7 @@ internal object TagAuditPolicy {
                 additions.addAll(remixNames)
                 clear = clear && clearRemix
             }
-            val features = MetadataTextRules.bracketedFeature.findAll(track.title)
-                .map { it.groupValues[1].trim() }.toList()
+            val features = MetadataTextRules.featuredCredits(track.title)
             for (feature in features) {
                 if (absent(feature) || suspicious.containsMatchIn(feature) ||
                     MetadataTextRules.hasRemixMarker(feature)) continue
@@ -98,6 +97,9 @@ internal object TagAuditPolicy {
                 add(TagAuditFinding("Artist", track.artist, merged.joinToString("; "),
                     "Explicit feature/remix credits; preserve existing artists and title",
                     if (clear) TagAuditConfidence.CLEAR_TEXT else TagAuditConfidence.REVIEW))
+            } else if (existing == null && features.any { resolveNames(it) == null }) {
+                add(TagAuditFinding("Artist", track.artist, null,
+                    "Explicit feature credit contains ambiguous performer names", TagAuditConfidence.REVIEW))
             } else if (existing == null && remix != null && remixNames == null &&
                 originalCredits.none { MetadataTextRules.same(it, remix.name) }) {
                 add(TagAuditFinding("Artist", track.artist, null,

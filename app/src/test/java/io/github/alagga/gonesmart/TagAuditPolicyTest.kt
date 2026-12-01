@@ -175,6 +175,21 @@ class TagAuditPolicyTest {
         assertEquals(TagAuditConfidence.REVIEW, TagAuditPolicy.inspect(ambiguous).single { it.field == "Artist" }.confidence)
     }
 
+    @Test fun featureCreditsExcludeVersionTextAndRetainRemixer() {
+        val t = track(title = "When Love Takes Over (feat. Kelly Rowland - Extended Version)",
+            artist = "David Guetta")
+        val finding = TagAuditPolicy.inspect(t).single { it.field == "Artist" }
+        assertEquals("David Guetta; Kelly Rowland", finding.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT, finding.confidence)
+        val n = TrackMetadataNormalizer().normalize(t.artist, t.title)
+        assertEquals(listOf("Kelly Rowland"), n.featuredArtists)
+        assertEquals("Extended Version", n.versionLabel)
+        val r = track(title = "Song (Vice Remix feat. Pusha T)")
+        val findings = TagAuditPolicy.inspect(r)
+        assertEquals("Vice", findings.single { it.field == "Remixer" }.proposed)
+        assertEquals("Artist; Vice; Pusha T", findings.single { it.field == "Artist" }.proposed)
+    }
+
     @Test fun matchingRecognizesMissingPlaceholderAndPreservesKnownCompound() {
         val normalizer = TrackMetadataNormalizer { setOf("Earth, Wind & Fire") }
         assertEquals(listOf("Earth, Wind & Fire"), normalizer.normalize("Earth, Wind & Fire", "Song").artists)
