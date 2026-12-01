@@ -73,7 +73,7 @@ internal object MetadataTextRules {
             !linkMarker.containsMatchIn(name) && !versionWord.containsMatchIn(name) &&
             !name.startsWith("feat.", true) && !name.startsWith("feat ", true) &&
             !name.startsWith("ft.", true) && !name.contains(" - ") && !name.contains(';')
-        if (!valid(prefix)) return null
+        if (!valid(prefix) || prefix.matches(Regex("""(?i)(?:official|unofficial|original|extended|radio|club|instrumental|vocal|dub|unknown|mix|edit)"""))) return null
         if (known(prefix)) return Credit(prefix, true)
         var stripped = prefix
         repeat(8) {

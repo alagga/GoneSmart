@@ -12,13 +12,33 @@ internal class TagAuditRecordingEvidence(tracks: List<TagAuditTrack>) {
             MetadataTextRules.channel.containsMatchIn(t.artist)) return null
         return Key(MetadataTextRules.key(t.artist), MetadataTextRules.key(t.title), MetadataTextRules.key(t.album))
     }
+    private data class Identity(val artist: String, val title: String)
+    private fun identity(t: TagAuditTrack): Identity? {
+        if (MetadataTextRules.missing(t.artist) || MetadataTextRules.missing(t.title) ||
+            MetadataTextRules.key(t.artist) in setOf("various artists", "va", "various") ||
+            MetadataTextRules.channel.containsMatchIn(t.artist) || MetadataTextRules.linkMarker.containsMatchIn(t.artist) ||
+            MetadataTextRules.linkMarker.containsMatchIn(t.title)) return null
+        return Identity(MetadataTextRules.key(t.artist), MetadataTextRules.key(t.title))
+    }
+    private val identities = tracks.mapNotNull { t -> identity(t)?.let { it to t } }
+        .groupBy({ it.first }, { it.second }).filterValues { it.size > 1 }
     private val groups = tracks.mapNotNull { t -> key(t)?.let { it to t } }
         .groupBy({ it.first }, { it.second }).filterValues { it.size > 1 }
 
     fun enrich(track: TagAuditTrack, findings: List<TagAuditFinding>): List<TagAuditFinding> {
-        val peers = key(track)?.let { groups[it] }?.filter { it.key != track.key } ?: return findings
-        if (peers.isEmpty()) return findings
-        return findings.map { f ->
+        val identityPeers = identity(track)?.let { identities[it] }.orEmpty().filter { it.key != track.key }
+        val missingAlbum = MetadataTextRules.missing(track.album) || TagAuditPolicy.isRemovableAlbum(track.album)
+        val album = if (missingAlbum) identityPeers.map { it.album }.filterNot {
+            MetadataTextRules.missing(it) || TagAuditPolicy.isRemovableAlbum(it) ||
+                MetadataTextRules.linkMarker.containsMatchIn(it) || MetadataTextRules.looseMarker.containsMatchIn(it)
+        }.distinctBy(MetadataTextRules::key).singleOrNull() else null
+        val withAlbum = if (album != null && findings.none { it.field == "Album" && it.proposed != null && !it.remove }) {
+            findings.filterNot { it.field == "Album" } + TagAuditFinding("Album", track.album, album,
+                "Exact local artist and full title; one observed album, verify edition", TagAuditConfidence.REVIEW)
+        } else findings
+        val peers = key(track)?.let { groups[it] }?.filter { it.key != track.key }.orEmpty()
+        if (peers.isEmpty()) return withAlbum
+        return withAlbum.map { f ->
             if (f.proposed != null) return@map f
             val candidate = when {
                 f.field == "Year" && track.year <= 1900 ->

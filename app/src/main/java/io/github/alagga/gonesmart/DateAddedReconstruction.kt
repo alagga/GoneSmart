@@ -116,6 +116,25 @@ internal object DateAddedReconstruction {
         return null
     }
 
+    // A folder named only as a date is not a commercial album-year label.
+    // Use its year only; day/month and actual acquisition are not established.
+    private fun datedFolderYear(folder: String): Int? {
+        val leaf = folder.substringAfterLast('/').trim()
+        val dotted = Regex("""^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$""").matchEntire(leaf)
+        val iso = Regex("""^(\d{4})-(\d{2})-(\d{2})$""").matchEntire(leaf)
+        return runCatching {
+            when {
+                dotted != null -> {
+                    val (day, month, rawYear) = dotted.destructured
+                    val year = rawYear.toInt() + if (rawYear.length == 2) 2000 else 0
+                    LocalDate.of(year, month.toInt(), day.toInt()).year
+                }
+                iso != null -> LocalDate.parse(leaf).year
+                else -> null
+            }
+        }.getOrNull()
+    }
+
     fun propose(batch: Batch, mode: Mode, fallback: Boolean, zone: ZoneId,
                 library: List<TagAuditTrack> = batch.tracks, progress: (Int) -> Unit = {}): List<Proposal> {
         val upper = batch.start
@@ -129,6 +148,8 @@ internal object DateAddedReconstruction {
             yearStart(track.year, zone)?.takeIf { it < upper }
         fun personalFallback(track: TagAuditTrack): Long? =
             release(track)?.takeIf { track.year >= personalFloor }
+        val datedFolders = batch.tracks.groupingBy { it.folder.trim() }.eachCount()
+            .filterValues { it >= 2 }.mapValues { (folder, _) -> datedFolderYear(folder) }
         val groups = batch.tracks.mapNotNull { t -> groupKey(t)?.let { it to t } }
             .groupBy({ it.first }, { it.second })
         val groupDates = groups.mapValues { (_, tracks) ->
@@ -191,9 +212,12 @@ internal object DateAddedReconstruction {
                     // Ordinary commercial album folders may encode their release
                     // date, not acquisition. Do not treat those years as personal.
                     val hint = hintedYear?.takeIf { folderYear != null && volume != null && it >= personalFloor }?.let { yearStart(it, zone) }
+                    val datedHint = datedFolders[track.folder.trim()]?.takeIf { it >= personalFloor }
+                        ?.let { yearStart(it, zone) }
                     when {
                         plausible(track, cohort) -> cohort!! to "Album/folder cohort modification estimate"
                         plausible(track, preservedFolderDates[track.folder.trim()]) -> preservedFolderDates[track.folder.trim()]!! to "Preserved earlier dates in same folder (estimate)"
+                        plausible(track, datedHint) -> datedHint!! to "Dated folder year estimate (day/month and download date not verified)"
                         plausible(track, volumeHint) -> volumeHint!! to "Personal volume year estimate (release-year cluster; not download date)"
                         plausible(track, hint) -> hint!! to "Personal folder year estimate (not download date)"
                         fallback -> personalFallback(track)?.let { it to "Fallback release year (Jan 1 estimate; indexed, not verified)" }

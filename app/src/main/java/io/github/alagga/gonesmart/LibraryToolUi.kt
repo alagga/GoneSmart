@@ -32,6 +32,13 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
         val ACCENT = 0xFFA39AFF.toInt()
         val ACCENT_DARK = 0xFF34305F.toInt()
     }
+    fun reviewLabel(symbol: String, label: String, color: Int, suffix: String = ""): CharSequence {
+        val value = symbol + "  " + label + suffix
+        return android.text.SpannableString(value).apply {
+            setSpan(android.text.style.ForegroundColorSpan(color), 0, value.length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
     fun dp(n: Int) = (n * activity.resources.displayMetrics.density + .5f).toInt()
     fun rounded(color: Int, radius: Int = 16) = GradientDrawable().apply {
         setColor(color)

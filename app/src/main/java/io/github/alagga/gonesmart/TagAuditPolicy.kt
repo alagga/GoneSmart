@@ -99,12 +99,25 @@ internal object TagAuditPolicy {
                 if (names != null) additions.addAll(names)
                 else clear = false
             }
-            val merged = (credits + additions).distinctBy(::artistKey)
+            // Explicit features already embedded in an unresolved aggregate
+            // must not be appended again (e.g. "A & B; B"). Only an independently
+            // proven delimiter conversion may replace the aggregate.
+            val distinct = additions.distinctBy(::artistKey)
+            val nonOverlapping = distinct.filter { candidate ->
+                val overlapping = credits.any { TagAuditCreditRules.overlapsCompound(it, candidate) } ||
+                    distinct.any { other -> TagAuditCreditRules.overlapsCompound(other, candidate) }
+                if (overlapping) clear = false
+                !overlapping
+            }
+            val merged = (credits + nonOverlapping).distinctBy(::artistKey)
             if (merged.size > credits.size) {
                 if (existing != null) remove(existing)
                 add(TagAuditFinding("Artist", track.artist, merged.joinToString("; "),
                     "Explicit feature/remix credits; preserve existing artists and title",
                     if (clear) TagAuditConfidence.CLEAR_TEXT else TagAuditConfidence.REVIEW))
+            } else if (existing == null && nonOverlapping.size < distinct.size) {
+                add(TagAuditFinding("Artist", track.artist, null,
+                    "Explicit credit overlaps an existing compound; resolve separators before appending", TagAuditConfidence.REVIEW))
             } else if (existing == null && features.any { resolveNames(it) == null }) {
                 add(TagAuditFinding("Artist", track.artist, null,
                     "Explicit feature credit contains ambiguous performer names", TagAuditConfidence.REVIEW))

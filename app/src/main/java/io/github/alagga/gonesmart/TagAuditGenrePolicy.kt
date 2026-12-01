@@ -20,7 +20,10 @@ internal object TagAuditGenrePolicy {
         "handsup" to "Hands Up", "hand's up" to "Hands Up", "liquid funk" to "Liquid Drum and Bass",
         "hiphop" to "Hip Hop", "psychadelic" to "Psychedelic", "ポップ" to "Pop",
         "поп музыка" to "Pop", "singer & songwriter" to "Singer/Songwriter",
-        "pop rnb" to "Pop; R&B", "pop rock" to "Pop Rock"
+        "pop rnb" to "Pop; R&B", "pop rock" to "Pop Rock",
+        "progessive house" to "Progressive House", "prgoressive house" to "Progressive House",
+        "melbourne boumce" to "Melbourne Bounce", "handup" to "Hands Up",
+        "electrónica" to "Electronic", "rock & roll/rockabilly" to "Rock & Roll; Rockabilly"
     )
     private val additional = setOf("dance", "rap", "alternative", "electro", "electronic",
         "punk rock", "classic rock", "pop punk", "rock & roll", "grunge", "post grunge",
@@ -33,8 +36,12 @@ internal object TagAuditGenrePolicy {
         "moombahton", "future bounce", "groove house", "disco house", "nu disco", "breaks",
         "acid", "minimal", "jackin' house", "pop folk", "urban pop", "progressive groove house",
         "deutschrock", "jumpstyle", "uk rap", "dancecore", "grime", "garage rock", "folk punk", "world",
-        "film scores", "progressive euro", "raop", "mashup")
-    private val generic = setOf("other", "music", "sampler", "mixtape", "verschiedenes", "unknown genre")
+        "film scores", "progressive euro", "raop", "mashup",
+        "tribal house", "eurodance", "psychedelic trance", "brazilian bass", "melodic dubstep",
+        "britpop", "electro soul", "retrowave", "deep progressive house", "dutch house",
+        "big room house", "hard dance", "uk hardcore", "rockabilly", "latin", "acoustic",
+        "melbourne bounce", "funky / groove / jackin' house")
+    private val generic = setOf("other", "music", "sampler", "mixtape", "verschiedenes", "unknown genre", "no genre", "genre")
     private val separators = Regex("""\s*(?:;|,|/|\s+&\s+)\s*""")
     private fun key(value: String) = MetadataTextRules.key(value).replace('-', ' ')
     private fun atom(value: String): String? {
