@@ -51,7 +51,7 @@ internal object MetadataTextRules {
     }
 
     private val versionWord = Regex("""(?i)\b(?:remix|bootleg|mashup|rework)\b""")
-    private val versionLabel = Regex("""(?i)^(.+?)\s+(?:bootleg\s+remix|remix|bootleg|rework|mashup)(?:\s+(?:mix|edit|cut|extended|radio|club|original|version|remastered|instrumental|vocal|dub|video|at night))*$""")
+    private val versionLabel = Regex("""(?i)^(.+?)\s+(?:bootleg\s+remix|re[- ]?remix|remix|bootleg|rework|mashup)(?:\s+(?:mix|edit|cut|extended|radio|club|original|version|remastered|instrumental|vocal|dub|video|audio|at night|(?:19|20)\d{2}|v?\d{1,2}))*$""")
     private val versionTail = Regex("""(?i)\s+(?:extended|radio|club|dub|vocal|instrumental|original|electro|uplifting|edit|mix|(?:19|20)\d{2})$""")
     private val generic = Regex("""(?i)^(?:original|extended|radio|club|vip|official|unofficial|instrumental|vocal|dub|free|unknown|id|my|new|old|live|acoustic|remastered|mix|edit|(?:19|20)\d{2}|\d+["']?)(?:\s+.*)?$""")
     private val brackets = Regex("""\(([^()]*)\)|\[([^\[\]]*)\]""")
@@ -73,7 +73,13 @@ internal object MetadataTextRules {
             !linkMarker.containsMatchIn(name) && !versionWord.containsMatchIn(name) &&
             !name.startsWith("feat.", true) && !name.startsWith("feat ", true) &&
             !name.startsWith("ft.", true) && !name.contains(" - ") && !name.contains(';')
-        if (!valid(prefix)) return null
+        // "Extended Skrillex Bootleg": a leading edition word is not part
+        // of a name only when the complete remainder is independently known.
+        val leadingEdition = Regex("""(?i)^(?:extended|radio|club|original|vocal|instrumental)\s+(.+)$""")
+            .matchEntire(prefix)?.groupValues?.get(1)?.trim()
+        if (!known(prefix) && leadingEdition != null && known(leadingEdition) && valid(leadingEdition))
+            return Credit(leadingEdition, true)
+        if (!valid(prefix) || prefix.matches(Regex("""(?i)(?:official|unofficial|original|extended|radio|club|instrumental|vocal|dub|unknown|mix|edit)"""))) return null
         if (known(prefix)) return Credit(prefix, true)
         var stripped = prefix
         repeat(8) {
@@ -121,7 +127,11 @@ internal object MetadataTextRules {
         if (labels.size == 1) return versionCredit(labels.single(), known)
         // A bare dash-suffix is weaker than a bracketed credit; require
         // local catalogue corroboration before treating it as clear.
-        val bare = dashVersion.find(clean)?.groupValues?.get(1) ?: return null
+        // An explicitly generic final edit bracket can follow the named
+        // dash remix without changing the remixer identity.
+        val withoutTrailingEdit = Regex("""(?i)\s*[\[(](?:(?:19|20)\d{2}\s+)?(?:extended|radio|club|original|vocal|instrumental|edit)?\s*(?:edit|mix|version)[\])]\s*$""")
+            .replace(clean, "").trim()
+        val bare = dashVersion.find(withoutTrailingEdit)?.groupValues?.get(1) ?: return null
         if (bare.contains(Regex("""(?i)\bmashup\b"""))) return null
         return versionCredit(bare, known)?.let { it.copy(clear = it.clear && known(it.name)) }
     }

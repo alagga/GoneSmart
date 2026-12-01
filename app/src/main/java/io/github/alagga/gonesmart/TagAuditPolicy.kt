@@ -63,17 +63,34 @@ internal object TagAuditPolicy {
         fun known(name: String) = originalCredits.any { MetadataTextRules.same(it, name) } ||
             evidence.knownElsewhere(name, track)
         fun resolveNames(value: String): List<String>? = TagAuditCreditRules.names(value, ::known)
-        val hasRemix = MetadataTextRules.hasRemixMarker(track.title) || MetadataTextRules.hasRemixMarker(track.filename)
+        val remixerMarker = Regex("""(?i)\b(?:remix|bootleg|rework)\b""")
+        val hasRemix = remixerMarker.containsMatchIn(track.title) || remixerMarker.containsMatchIn(track.filename)
         val remix = MetadataTextRules.remixerCreditFromTitle(track.title, ::known)
             ?.takeUnless { suspicious.containsMatchIn(it.name) }
+        // A filename can identify a missing version only if its complete
+        // artist/title prefix agrees with the indexed identity. Review only.
+        // Never substitute a different version or append this to Artist.
+        val filenameRemix = if (remix == null && !MetadataTextRules.hasRemixMarker(track.title) &&
+            !track.title.contains(Regex("""(?i)\b(?:mix|edit|version|live|acoustic|vip)\b"""))) {
+            val file = MetadataTextRules.cleanTitle(track.filename)
+            val label = Regex("""\s*[\[(]([^()\[\]]+)[\])]\s*$""").find(file)
+            val prefix = label?.let { file.substring(0, it.range.first).trim() }
+            val matches = prefix != null && originalCredits.any { name ->
+                MetadataTextRules.same(prefix, name + " - " + track.title) ||
+                    MetadataTextRules.same(prefix, name + " – " + track.title)
+            }
+            if (matches) MetadataTextRules.remixerCreditFromTitle(file, ::known)
+                ?.takeUnless { suspicious.containsMatchIn(it.name) } else null
+        } else null
         val remixNames = remix?.let { resolveNames(it.name) }
         val clearRemix = remix != null && remixNames != null &&
             (remix.clear || remixNames.all(::known))
         // Safe denotes the extracted identity, not permission to overwrite an
         // unknown raw TPE4. The eventual writer must read/compare raw frames.
         if (hasRemix && !track.title.contains(Regex("""(?i)\bmashup\b"""))) {
-            add(TagAuditFinding("Remixer", "", remixNames?.joinToString("; ") ?: remix?.name,
-                if (remix == null) "Remixer identity unresolved; raw remixer tag not read"
+            add(TagAuditFinding("Remixer", "", remixNames?.joinToString("; ") ?: remix?.name ?: filenameRemix?.name,
+                if (filenameRemix != null) "Filename suggests a different recording version; verify title and raw remixer tag"
+                else if (remix == null) "Remixer identity unresolved; raw remixer tag not read"
                 else "Explicit version credit; raw TPE4 must be checked before writing",
                 if (clearRemix) TagAuditConfidence.CLEAR_TEXT else TagAuditConfidence.REVIEW))
         }
@@ -99,12 +116,25 @@ internal object TagAuditPolicy {
                 if (names != null) additions.addAll(names)
                 else clear = false
             }
-            val merged = (credits + additions).distinctBy(::artistKey)
+            // Explicit features already embedded in an unresolved aggregate
+            // must not be appended again (e.g. "A & B; B"). Only an independently
+            // proven delimiter conversion may replace the aggregate.
+            val distinct = additions.distinctBy(::artistKey)
+            val nonOverlapping = distinct.filter { candidate ->
+                val overlapping = credits.any { TagAuditCreditRules.overlapsCompound(it, candidate) } ||
+                    distinct.any { other -> TagAuditCreditRules.overlapsCompound(other, candidate) }
+                if (overlapping) clear = false
+                !overlapping
+            }
+            val merged = (credits + nonOverlapping).distinctBy(::artistKey)
             if (merged.size > credits.size) {
                 if (existing != null) remove(existing)
                 add(TagAuditFinding("Artist", track.artist, merged.joinToString("; "),
                     "Explicit feature/remix credits; preserve existing artists and title",
                     if (clear) TagAuditConfidence.CLEAR_TEXT else TagAuditConfidence.REVIEW))
+            } else if (existing == null && nonOverlapping.size < distinct.size) {
+                add(TagAuditFinding("Artist", track.artist, null,
+                    "Explicit credit overlaps an existing compound; resolve separators before appending", TagAuditConfidence.REVIEW))
             } else if (existing == null && features.any { resolveNames(it) == null }) {
                 add(TagAuditFinding("Artist", track.artist, null,
                     "Explicit feature credit contains ambiguous performer names", TagAuditConfidence.REVIEW))

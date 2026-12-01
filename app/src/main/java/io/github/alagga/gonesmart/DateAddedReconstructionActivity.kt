@@ -105,7 +105,8 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         resultSummary = skin.text(size = 13f)
         results.addView(resultSummary)
         filter = CompanionActionButtons.selector(this, "All results") {
-            val labels = arrayOf("All results", "Date evidence", "Year estimates", "Unresolved")
+            val counts = filterCounts()
+            val labels = Array<CharSequence>(4) { i -> styledFilter(i, " (" + counts[i] + ")") }
             androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Filter results")
                 .setSingleChoiceItems(labels, filterIndex) { dialog, index ->
                     dialog.dismiss(); filterIndex = index; renderResults()
@@ -151,15 +152,22 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
     }
     private fun yearEstimate(row: DateAddedReconstruction.Proposal) =
         row.date != null && row.source.contains("year", ignoreCase = true)
+    private val filterLabels = arrayOf("All results", "Date evidence", "Year estimates", "Unresolved")
+    private val filterSymbols = arrayOf("≡", "✓", "!", "?")
+    private val filterColors = intArrayOf(LibraryToolUi.ACCENT, 0xFF4CC96A.toInt(), 0xFFFFC857.toInt(), 0xFFFF5C68.toInt())
+    private fun styledFilter(index: Int, suffix: String = "") =
+        skin.reviewLabel(filterSymbols[index], filterLabels[index], filterColors[index], suffix)
+    private fun filterCounts(): IntArray = intArrayOf(proposals.size,
+        proposals.count { it.date != null && !yearEstimate(it) },
+        proposals.count(::yearEstimate), proposals.count { it.date == null })
     private fun renderResults() {
-        val labels = arrayOf("All results", "Date evidence", "Year estimates", "Unresolved")
         val dated = proposals.count { it.date != null && !yearEstimate(it) }
         val years = proposals.count(::yearEstimate)
         val unresolved = proposals.count { it.date == null }
         val counts = intArrayOf(proposals.size, dated, years, unresolved)
         resultSummary.text = proposals.size.toString() + " tracks · " + dated + " date evidence · " +
             years + " year estimates · " + unresolved + " unresolved"
-        filter.text = labels[filterIndex] + " (" + counts[filterIndex] + ")  ▾"
+        filter.text = styledFilter(filterIndex, " (" + counts[filterIndex] + ")  ▾")
         shown = proposals.filter { row -> when (filterIndex) {
             1 -> row.date != null && !yearEstimate(row)
             2 -> yearEstimate(row)
@@ -172,7 +180,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
             val start = text.length
             text.append(if (row.date == null) "? Unresolved" else if (yearEstimate(row)) "! Year estimate" else "✓ Date evidence")
             text.setSpan(android.text.style.ForegroundColorSpan(
-                if (row.date == null) 0xFFFF5C68.toInt() else if (yearEstimate(row)) 0xFFFFC857.toInt() else 0xFFA39AFF.toInt()),
+                filterColors[if (row.date == null) 3 else if (yearEstimate(row)) 2 else 1]),
                 start, text.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             text.append("\n" + date(row.track.dateAdded!!) + " → " + (row.date?.let(::date) ?: "Unchanged") + "\n" + row.source)
             text

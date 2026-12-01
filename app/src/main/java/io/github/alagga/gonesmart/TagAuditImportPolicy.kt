@@ -189,7 +189,8 @@ internal object TagAuditImportPolicy {
                 // Do not automatically split genuine compound names. Where the
                 // parts are not corroborated, expose the comma conversion for review.
                 val eligible = parts.filter { (whole, pieces) ->
-                    !evidence.knownElsewhere(whole, track) &&
+                    (!evidence.knownElsewhere(whole, track) ||
+                        (pieces.size == 2 && key(pieces.last()) in featured)) &&
                     pieces.size > 1 && pieces.none(::missing) &&
                         (corroborated(pieces) || pieces.none { '&' in it || MetadataTextRules.explicitJoin.containsMatchIn(it) })
                 }

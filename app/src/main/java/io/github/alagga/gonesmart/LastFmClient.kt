@@ -74,15 +74,27 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
             "&artist=" + encode(artist) + "&track=" + encode(title) +
             "&api_key=" + encode(apiKey) + "&autocorrect=0&format=json"
         return try {
-            val tags = requestJson(url).optJSONObject("toptags") ?: return LastFmGenreAuditResult(emptyList(), "no exact recording result")
+            val tags = requestJson(url, audit = true).optJSONObject("toptags") ?: return LastFmGenreAuditResult(emptyList(), "no exact recording result")
             val identity = tags.optJSONObject("@attr") ?: return LastFmGenreAuditResult(emptyList(), "provider identity missing")
             if (!identity.optString("artist").trim().equals(artist.trim(), ignoreCase = true) ||
                 !identity.optString("track").trim().equals(title.trim(), ignoreCase = true)) return LastFmGenreAuditResult(emptyList(), "provider identity mismatch")
             val result = parseGenreTags(tags.opt("tag"))
             LastFmGenreAuditResult(result, if (result.isEmpty()) "no track tags" else "matched")
         } catch (error: LastFmApiException) {
-            if (error.isMissingResource()) LastFmGenreAuditResult(emptyList(), "no exact recording result") else throw error
+            if (error.errorCode == 6 || error.errorCode == 7) LastFmGenreAuditResult(emptyList(), "recording not found or invalid track query") else throw error
         }
+    }
+
+    /** Sanitized diagnostic: never expose request URL, API key, response body or track identity. */
+    internal fun genreAuditFailure(error: Exception): String = when (error) {
+        is LastFmApiException -> "Last.fm API error " + error.errorCode
+        is LastFmHttpException -> "Last.fm HTTP " + error.status
+        is java.net.SocketTimeoutException -> "Last.fm request timed out"
+        is java.net.UnknownHostException -> "Last.fm host could not be reached"
+        is javax.net.ssl.SSLException -> "Last.fm secure connection failed"
+        is java.io.IOException -> "Last.fm network connection failed"
+        is org.json.JSONException -> "Last.fm returned an unreadable response"
+        else -> "Last.fm request failed (" + error.javaClass.simpleName + ")"
     }
 
     fun getArtistGenreTags(artist: String): List<LastFmGenreTag> {
@@ -529,8 +541,8 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
         if (apiKey.isBlank()) error("Last.fm API key is not configured")
     }
 
-    private fun requestJson(url: String): JSONObject {
-        val root = JSONObject(get(url))
+    private fun requestJson(url: String, audit: Boolean = false): JSONObject {
+        val root = JSONObject(get(url, audit))
         if (root.has("error")) {
             throw LastFmApiException(
                 errorCode = root.optInt("error", -1),
@@ -540,7 +552,7 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
         return root
     }
 
-    private fun get(url: String): String {
+    private fun get(url: String, audit: Boolean = false): String {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "GET"
@@ -563,6 +575,13 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
             }
 
             if (statusCode !in 200..299) {
+                if (audit) {
+                    // Track-level misses can arrive as HTTP errors with a JSON API code.
+                    // Do not swallow rate limits, credentials or server failures.
+                    val apiError = runCatching { JSONObject(body) }.getOrNull()
+                    if (statusCode in 400..404 && apiError?.has("error") == true) return body
+                    throw LastFmHttpException(statusCode)
+                }
                 error("Last.fm HTTP $statusCode: $body")
             }
             return body
@@ -570,6 +589,8 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
             connection.disconnect()
         }
     }
+
+    private class LastFmHttpException(val status: Int) : Exception("Last.fm HTTP $status")
 
     private class LastFmApiException(
         val errorCode: Int,

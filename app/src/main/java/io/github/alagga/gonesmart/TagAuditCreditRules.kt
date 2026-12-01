@@ -6,6 +6,22 @@ internal object TagAuditCreditRules {
     private val join = Regex("""(?i)\s+(?:&|\+|x|vs\.?|versus|and)\s+|,\s*""")
     private val ambiguous = Regex("""(?i)[&,/+;]|\s+(?:and|vs\.?|x|feat\.?|ft\.?|with|pres\.?)\s+""")
 
+    private val overlapJoin = Regex("""(?i)\s*(?:[,/]|\s+[&+]\s+|\s+(?:and|vs\.?|versus|x|feat(?:uring)?\.?|ft\.?)\s+)\s*""")
+    /** Detect exact component overlap; never guess that a compound is a set of artists. */
+    fun overlapsCompound(a: String, b: String): Boolean {
+        if (MetadataTextRules.same(a, b)) return false
+        fun contains(whole: String, part: String): Boolean {
+            val matches = overlapJoin.findAll(whole).take(9).toList()
+            if (matches.isEmpty() || matches.size > 8) return false
+            val starts = listOf(0) + matches.map { it.range.last + 1 }
+            val ends = matches.map { it.range.first } + whole.length
+            return starts.any { start -> ends.any { end ->
+                end > start && MetadataTextRules.same(whole.substring(start, end), part)
+            } }
+        }
+        return contains(a, b) || contains(b, a)
+    }
+
     fun names(value: String, known: (String) -> Boolean): List<String>? {
         val text = MetadataTextRules.decodeImportEntities(value.trim())
         if (MetadataTextRules.missing(text) || MetadataTextRules.linkMarker.containsMatchIn(text) ||
