@@ -354,12 +354,17 @@ internal object WrappedStoryRenderer {
     fun displayPeriod(period: WrappedPeriod): String {
         return when {
             period.start == null -> "All time"
-            period.key.startsWith("month:") ->
-                runCatching {
+            period.key.startsWith("month:") -> {
+                val title = runCatching {
                     YearMonth.parse(period.key.removePrefix("month:"))
                         .format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
                 }.getOrDefault(period.label)
-            period.key.startsWith("year:") -> period.key.removePrefix("year:")
+                if (period.incomplete) "$title (incomplete)" else title
+            }
+            period.key.startsWith("year:") -> {
+                val title = period.key.removePrefix("year:")
+                if (period.incomplete) "$title (incomplete)" else title
+            }
             else -> period.label
         }
     }
