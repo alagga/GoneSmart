@@ -6,6 +6,22 @@ import org.junit.Test
 class TagAuditGenrePolicyTest {
     private fun track(genre: String) = TagAuditTrack("1", "Song.mp3", "Song", "Artist", "Album", genre)
 
+    @Test fun fourthExportSpellingAndRecognizedStyles() {
+        for ((old, expected) in mapOf("Progessive House" to "Progressive House",
+            "Prgoressive House" to "Progressive House", "Melbourne Boumce" to "Melbourne Bounce",
+            "Handup" to "Hands Up", "Electrónica" to "Electronic")) {
+            val finding = TagAuditGenrePolicy.inspect(track(old))!!
+            assertEquals(expected, finding.proposed)
+            assertEquals(TagAuditConfidence.CLEAR_TEXT, finding.confidence)
+        }
+        for (genre in listOf("Tribal House", "Eurodance", "Psychedelic Trance", "Brazilian Bass",
+            "Melodic Dubstep", "Funky / Groove / Jackin' House", "Hard Dance/uk Hardcore")) {
+            val finding = TagAuditGenrePolicy.inspect(track(genre))
+            assertTrue(genre, finding == null || finding.proposed != null)
+        }
+        assertNull(TagAuditGenrePolicy.inspect(track("House, Progressive, Electronic, Dance"))!!.proposed)
+    }
+
     @Test fun existingLegitimateGenresAreNotMissing() {
         for (genre in listOf("Dance", "Classic Rock", "German Hip-hop", "Rap Metal",
             "Soundtrack", "Melodic House & Techno", "Singer/Songwriter", "R&B")) {

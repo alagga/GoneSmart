@@ -8,6 +8,26 @@ class TagAuditPolicyTest {
         genre: String = "house", filename: String = "Artist - Song.mp3") =
         TagAuditTrack("key", filename, title, artist, album, genre)
 
+    @Test fun explicitFeatureDoesNotAppendDuplicateToAnAggregate() {
+        val t = track(title = "Collide (feat. Nino Lucarelli)", artist = "Helix, Nino Lucarelli")
+        val evidence = TagAuditArtistEvidence(listOf(t, t.copy(key = "peer")))
+        val finding = TagAuditPolicy.inspect(t, evidence).single { it.field == "Artist" }
+        assertEquals("Helix; Nino Lucarelli", finding.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT, finding.confidence)
+        val ambiguous = track(title = "Always on my mind (feat. Thandi)", artist = "Avaion & Thandi")
+        val ambiguousEvidence = TagAuditArtistEvidence(listOf(ambiguous, ambiguous.copy(key = "peer")))
+        val review = TagAuditPolicy.inspect(ambiguous, ambiguousEvidence).single { it.field == "Artist" }
+        assertNull(review.proposed)
+        assertEquals(TagAuditConfidence.REVIEW, review.confidence)
+    }
+
+    @Test fun genericOfficialIsNotRemixerEvenWhenInCatalogue() {
+        val t = track(title = "Kiss Me Again (Official Remix)")
+        val findings = TagAuditPolicy.inspect(t, TagAuditArtistEvidence(listOf(t, track(artist = "Official").copy(key = "peer"))))
+        assertNull(findings.single { it.field == "Remixer" }.proposed)
+        assertFalse(findings.any { it.field == "Artist" && it.proposed?.contains("Official") == true })
+    }
+
     @Test fun cleanTrackHasNoFindings() {
         assertTrue(TagAuditPolicy.inspect(track()).isEmpty())
     }

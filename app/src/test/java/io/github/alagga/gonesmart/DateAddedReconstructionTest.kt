@@ -14,6 +14,20 @@ class DateAddedReconstructionTest {
         TagAuditTrack("$i", "Song.mp3", "Song", "Artist", album, "", year = year,
             dateAdded = added, folder = "/Music/$album", fileModified = modified)
 
+    @Test fun dateNamedFoldersContributeOnlyPlausibleYearEstimate() {
+        val tracks = listOf(
+            t(1, year = 0).copy(folder = "/Music/Neffex/08.05.17"),
+            t(2, year = 2017).copy(folder = "/Music/Neffex/08.05.17"),
+            t(3, year = 2018).copy(folder = "/Music/Neffex/08.05.17"),
+            t(4, year = 0).copy(folder = "/Music/Neffex/31.02.17"),
+            t(5, year = 0).copy(folder = "/Music/Neffex/31.02.17"),
+            t(6, year = 0).copy(folder = "/Music/Neffex/2016-01-03"))
+        val batch = DateAddedReconstruction.Batch(start, start, tracks)
+        val result = DateAddedReconstruction.propose(batch, DateAddedReconstruction.Mode.PERSONAL, false, zone)
+        assertEquals(2, result.count { it.date == epoch("2017-01-01") && it.source.contains("Dated folder") })
+        assertTrue(result.filter { it.track.key.toInt() >= 3 }.all { it.date == null })
+    }
+
     @Test fun onlyEarliestDenseBatchIsEligible() {
         val early = (1..30).map { t(it, start + it * 1000L) }
         val late = (31..80).map { t(it, epoch("2022-01-01")) }

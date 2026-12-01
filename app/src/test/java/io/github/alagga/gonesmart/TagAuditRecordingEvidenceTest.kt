@@ -6,6 +6,22 @@ import org.junit.Test
 class TagAuditRecordingEvidenceTest {
     private val t = TagAuditTrack("a", "Song.mp3", "Song (VIP Mix)", "Artist", "Album", "Unknown", yearIndexed = true)
 
+    @Test fun oneExactTitleArtistAlbumCandidateIsReviewOnly() {
+        val missing = t.copy(album = "Speedy EDM")
+        val peer = t.copy(key = "peer", album = "Actual album")
+        val result = TagAuditRecordingEvidence(listOf(missing, peer)).enrich(missing, TagAuditPolicy.inspect(missing))
+        val finding = result.single { it.field == "Album" }
+        assertEquals("Actual album", finding.proposed)
+        assertFalse(finding.remove)
+        assertEquals(TagAuditConfidence.REVIEW, finding.confidence)
+        val absent = missing.copy(album = "")
+        val found = TagAuditRecordingEvidence(listOf(absent, peer)).enrich(absent, TagAuditPolicy.inspect(absent))
+        assertEquals("Actual album", found.single { it.field == "Album" }.proposed)
+        val conflict = peer.copy(key = "other", album = "Other edition")
+        assertTrue(TagAuditRecordingEvidence(listOf(missing, peer, conflict))
+            .enrich(missing, TagAuditPolicy.inspect(missing)).single { it.field == "Album" }.remove)
+    }
+
     @Test fun exactLocalCopiesSupplyReviewOnlyValues() {
         val peer = t.copy(key = "b", year = 2017, genre = "Future House")
         val f = TagAuditRecordingEvidence(listOf(t, peer)).enrich(t, TagAuditPolicy.inspect(t))

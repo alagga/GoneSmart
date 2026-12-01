@@ -288,13 +288,8 @@ class TagAuditActivity : AppCompatActivity() {
         TagReviewPolicy.Category.SELECTED -> "✓"
         TagReviewPolicy.Category.IGNORED -> "⊘"
     }
-    private fun styledCategory(c: TagReviewPolicy.Category, suffix: String = ""): CharSequence {
-        val text = categorySymbol(c) + "  " + c.label + suffix
-        return android.text.SpannableString(text).apply {
-            setSpan(android.text.style.ForegroundColorSpan(categoryColor(c)), 0, text.length,
-                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-    }
+    private fun styledCategory(c: TagReviewPolicy.Category, suffix: String = ""): CharSequence =
+        skin.reviewLabel(categorySymbol(c), c.label, categoryColor(c), suffix)
 
     private fun chooseCategory() {
         val categories = TagReviewPolicy.Category.values()
@@ -340,14 +335,14 @@ class TagAuditActivity : AppCompatActivity() {
         }
         selectVisible.isEnabled = hasSelection && visible.any { row -> row.items.any(::selectable) }
         genres.visibility = if (genreMode) View.VISIBLE else View.GONE
+        updateSelection()
+    }
+    private fun updateSelection() {
         if (genreMode) {
             val eligible = genreCandidates().size
             genres.text = "Find genres online (" + minOf(100, eligible) + " of " + eligible + ")"
             genres.isEnabled = eligible > 0
         }
-        updateSelection()
-    }
-    private fun updateSelection() {
         selection.text = visible.size.toString() + " tracks · " + selected.size +
             " tags selected · preview only"
         reviewSelected.text = "Review selected (" + selected.size + ")"
