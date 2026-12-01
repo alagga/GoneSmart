@@ -28,11 +28,15 @@ internal class TagAuditRecordingEvidence(tracks: List<TagAuditTrack>) {
     fun enrich(track: TagAuditTrack, findings: List<TagAuditFinding>): List<TagAuditFinding> {
         val identityPeers = identity(track)?.let { identities[it] }.orEmpty().filter { it.key != track.key }
         val missingAlbum = MetadataTextRules.missing(track.album) || TagAuditPolicy.isRemovableAlbum(track.album)
-        val album = if (missingAlbum) identityPeers.map { it.album }.filterNot {
+        val albums = if (missingAlbum) identityPeers.map { it.album }.filterNot {
             MetadataTextRules.missing(it) || TagAuditPolicy.isRemovableAlbum(it) ||
                 MetadataTextRules.linkMarker.containsMatchIn(it) || MetadataTextRules.looseMarker.containsMatchIn(it)
-        }.distinctBy(MetadataTextRules::key).singleOrNull() else null
-        val withAlbum = if (album != null && findings.none { it.field == "Album" && it.proposed != null && !it.remove }) {
+        }.distinctBy(MetadataTextRules::key) else emptyList()
+        val album = albums.singleOrNull()
+        val withAlbum = if (albums.size > 1 && findings.none { it.field == "Album" && it.proposed != null && !it.remove }) {
+            findings.filterNot { it.field == "Album" } + TagAuditFinding("Album", track.album, null,
+                "Exact local artist and full title have conflicting albums; verify edition", TagAuditConfidence.REVIEW)
+        } else if (album != null && findings.none { it.field == "Album" && it.proposed != null && !it.remove }) {
             findings.filterNot { it.field == "Album" } + TagAuditFinding("Album", track.album, album,
                 "Exact local artist and full title; one observed album, verify edition", TagAuditConfidence.REVIEW)
         } else findings

@@ -28,6 +28,32 @@ class TagAuditPolicyTest {
         assertFalse(findings.any { it.field == "Artist" && it.proposed?.contains("Official") == true })
     }
 
+    @Test fun reportedVersionSuffixesAndFilenameEvidence() {
+        val known = listOf("Deadmau5", "Far out", "Don Diablo", "Skrillex", "Kygo")
+            .mapIndexed { i, name -> track(artist = name).copy(key = "cat$i") }
+        val cases = mapOf("Song (Deadmau5 Remix Version 1)" to "Deadmau5",
+            "Song (Far out Remix Edit 2010)" to "Far out",
+            "Song (Don Diablo Remix Audio)" to "Don Diablo",
+            "Song (Extended Skrillex Bootleg)" to "Skrillex",
+            "Wait - Kygo Remix (2024 Edit)" to "Kygo",
+            "Song (Tiesto and Ken Loi Re-Remix)" to "Tiesto and Ken Loi")
+        for ((title, name) in cases) {
+            val row = track(title = title)
+            assertEquals(title, name, TagAuditPolicy.inspect(row, TagAuditArtistEvidence(known + row))
+                .single { it.field == "Remixer" }.proposed)
+        }
+        val row = track(title = "Good Morning", artist = "Grouplove",
+            filename = "Grouplove - Good Morning (Madison Mars Remix).mp3")
+        val result = TagAuditPolicy.inspect(row)
+        assertEquals("Madison Mars", result.single { it.field == "Remixer" }.proposed)
+        assertEquals(TagAuditConfidence.REVIEW, result.single { it.field == "Remixer" }.confidence)
+        assertFalse(result.any { it.field == "Artist" && it.proposed?.contains("Madison Mars") == true })
+        assertNull(TagAuditPolicy.inspect(row.copy(title = "Good Morning (Radio Edit)"))
+            .single { it.field == "Remixer" }.proposed)
+        assertFalse(TagAuditPolicy.inspect(track(title = "Riddle auf zwei Beinen", artist = "Mashup-Germany",
+            filename = "Mashup-Germany - Riddle auf zwei Beinen.mp3")).any { it.field == "Remixer" })
+    }
+
     @Test fun cleanTrackHasNoFindings() {
         assertTrue(TagAuditPolicy.inspect(track()).isEmpty())
     }

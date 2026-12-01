@@ -18,8 +18,10 @@ class TagAuditRecordingEvidenceTest {
         val found = TagAuditRecordingEvidence(listOf(absent, peer)).enrich(absent, TagAuditPolicy.inspect(absent))
         assertEquals("Actual album", found.single { it.field == "Album" }.proposed)
         val conflict = peer.copy(key = "other", album = "Other edition")
-        assertTrue(TagAuditRecordingEvidence(listOf(missing, peer, conflict))
-            .enrich(missing, TagAuditPolicy.inspect(missing)).single { it.field == "Album" }.remove)
+        val unresolved = TagAuditRecordingEvidence(listOf(missing, peer, conflict))
+            .enrich(missing, TagAuditPolicy.inspect(missing)).single { it.field == "Album" }
+        assertFalse(unresolved.remove)
+        assertNull(unresolved.proposed)
     }
 
     @Test fun exactLocalCopiesSupplyReviewOnlyValues() {
