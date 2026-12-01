@@ -19,7 +19,7 @@ class TagAuditPolicyTest {
         assertTrue(findings.any { it.field == "Remixer" && it.proposed == "DubVision" })
     }
 
-    @Test fun missingRemixerIsAppendedToArtistForReviewOnly() {
+    @Test fun explicitRemixerIsAppendedToArtistAsSafeProposal() {
         val findings = TagAuditPolicy.inspect(track(title = "Song (DubVision Remix)", artist = "Original; Featured"))
         val artist = findings.single { it.field == "Artist" }
         assertEquals("Original; Featured; DubVision", artist.proposed)
@@ -43,6 +43,14 @@ class TagAuditPolicyTest {
             assertEquals(label, TagAuditConfidence.CLEAR_TEXT, findings.single { it.field == "Remixer" }.confidence)
             assertEquals("Artist; " + expected, findings.single { it.field == "Artist" }.proposed)
         }
+    }
+
+    @Test fun unfamiliarEditionSuffixIsNotAutomaticallyGreen() {
+        val t = track(title = "Song (Avicii Killer Remix)")
+        val known = track(artist = "Avicii").copy(key = "catalog")
+        val finding = TagAuditPolicy.inspect(t, TagAuditArtistEvidence(listOf(t, known))).single { it.field == "Remixer" }
+        assertEquals("Avicii", finding.proposed)
+        assertEquals(TagAuditConfidence.REVIEW, finding.confidence)
     }
 
     @Test fun existingRemixerIsNotDuplicated() {
@@ -72,7 +80,7 @@ class TagAuditPolicyTest {
         val findings = TagAuditPolicy.inspect(t)
         assertEquals("Actual Artist", findings.single { it.field == "Artist" }.proposed)
         assertEquals("Song (DubVision Remix)", findings.single { it.field == "Title" }.proposed)
-        assertTrue(findings.all { it.confidence == TagAuditConfidence.REVIEW })
+        assertTrue(findings.filter { it.field == "Artist" || it.field == "Title" }.all { it.confidence == TagAuditConfidence.REVIEW })
         assertFalse(TagAuditPolicy.canLookup(t))
     }
 

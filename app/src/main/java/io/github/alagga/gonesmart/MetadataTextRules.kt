@@ -77,11 +77,19 @@ internal object MetadataTextRules {
         if (!valid(stripped)) return null
         if (known(stripped)) return Credit(stripped, true)
         val owner = possessive.matchEntire(stripped)?.groupValues?.get(1)?.trim()
+            ?: stripped.takeIf { it.endsWith("'s", true) || it.endsWith("’s", true) }?.dropLast(2)?.trim()
         if (owner != null && valid(owner) && known(owner)) return Credit(owner, true)
         // Prefer a catalogue-backed prefix only on an explicit possessive or
         // recognized modifier boundary; arbitrary multi-word edition names
         // are otherwise uncertain (not safe artist replacements).
         if (owner != null) return Credit(stripped, false)
+        // Unknown named editions: a known longest prefix is a useful candidate,
+        // but never green merely because the remaining words were discarded.
+        val knownPrefix = stripped.indices.reversed().asSequence()
+            .filter { stripped[it].isWhitespace() }
+            .map { stripped.substring(0, it).trim() }
+            .firstOrNull { valid(it) && known(it) }
+        if (knownPrefix != null) return Credit(knownPrefix, false)
         val simple = !stripped.contains(' ') && stripped.any(Char::isLetter)
         return Credit(stripped, simple || (stripped != prefix && !generic.matches(stripped) &&
             !stripped.contains(' ')))

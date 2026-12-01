@@ -61,7 +61,7 @@ internal object TagAuditPolicy {
             ?.takeUnless { suspicious.containsMatchIn(it.name) }
         val remixNames = remix?.let { resolveNames(it.name) }
         val clearRemix = remix != null && remixNames != null &&
-            (remix.clear || remixNames.all(::known))
+            (remix.clear || (remixNames.size > 1 && remixNames.all(::known)))
         // Safe denotes the extracted identity, not permission to overwrite an
         // unknown raw TPE4. The eventual writer must read/compare raw frames.
         if (hasRemix && !track.title.contains(Regex("""(?i)\bmashup\b"""))) {

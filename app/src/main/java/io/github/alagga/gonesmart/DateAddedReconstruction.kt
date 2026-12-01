@@ -103,7 +103,7 @@ internal object DateAddedReconstruction {
     private fun collectionVolume(folder: String): Pair<String, Int>? {
         val parts = folder.split('/').filter(String::isNotBlank)
         // A parent volume can contain genre-specific child folders.
-        for (i in 1 until parts.lastIndex) {
+        for (i in 1..parts.lastIndex) {
             val match = volumeName.matchEntire(parts[i].trim()) ?: continue
             val stem = match.groupValues[1].trim()
             if (!parts[i - 1].equals(stem, ignoreCase = true)) continue
