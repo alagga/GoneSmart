@@ -104,7 +104,7 @@ class TagAuditPolicyTest {
             filename = "Above & Beyond - Song.mp3")).any { it.field == "Artist" })
         assertFalse(TagAuditPolicy.inspect(track(artist = "Earth, Wind & Fire",
             filename = "Earth, Wind & Fire - Song.mp3")).any { it.field == "Artist" })
-        assertNull(TagAuditPolicy.inspect(track(artist = "Artist feat. Guest",
+        assertEquals("Artist; Guest", TagAuditPolicy.inspect(track(artist = "Artist feat. Guest",
             filename = "Artist feat. Guest - Song.mp3")).single { it.field == "Artist" }.proposed)
     }
 
@@ -188,6 +188,30 @@ class TagAuditPolicyTest {
         val findings = TagAuditPolicy.inspect(r)
         assertEquals("Vice", findings.single { it.field == "Remixer" }.proposed)
         assertEquals("Artist; Vice; Pusha T", findings.single { it.field == "Artist" }.proposed)
+    }
+
+    @Test fun dashBeforeRemixIsNotEmbeddedArtist() {
+        val t = track(title = "Midnight Dream - Kygo Remix.mp3", artist = "Kygo",
+            filename = "Midnight Dream - Kygo Remix.mp3")
+        val findings = TagAuditPolicy.inspect(t)
+        assertFalse(findings.any { it.field == "Artist" && it.proposed == "Midnight Dream" })
+        assertEquals("Midnight Dream - Kygo Remix", findings.single { it.field == "Title" }.proposed)
+    }
+
+    @Test fun explicitFeatureInArtistPreservesKnownCompound() {
+        val t = track(artist = "Matisse & Sadko x Florentin feat. Sam Martin")
+        val catalog = listOf("Matisse & Sadko", "Florentin", "Sam Martin").mapIndexed { i, name ->
+            track(artist = name).copy(key = "known" + i)
+        }
+        val result = TagAuditPolicy.inspect(t, TagAuditArtistEvidence(catalog + t)).single { it.field == "Artist" }
+        assertEquals("Matisse & Sadko; Florentin; Sam Martin", result.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT, result.confidence)
+    }
+
+    @Test fun whitespaceCleanupDoesNotRemoveLegitimateUnderscores() {
+        assertEquals("Some Say", TagAuditPolicy.inspect(track(title = "Some  Say"))
+            .single { it.field == "Title" }.proposed)
+        assertFalse(TagAuditPolicy.inspect(track(artist = "i_o")).any { it.proposed == "i o" })
     }
 
     @Test fun matchingRecognizesMissingPlaceholderAndPreservesKnownCompound() {

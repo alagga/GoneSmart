@@ -1,0 +1,47 @@
+package io.github.alagga.gonesmart
+
+/** Local evidence only; never fuzzy-split real artist names. */
+internal object TagAuditCreditRules {
+    private val feature = Regex("""(?i)\s+(?:feat(?:uring)?\.?|ft\.?)\s+""")
+    private val join = Regex("""(?i)\s+(?:&|\+|x|vs\.?|versus|and)\s+|,\s*""")
+    private val ambiguous = Regex("""(?i)[&,/+;]|\s+(?:and|vs\.?|x|feat\.?|ft\.?|with|pres\.?)\s+""")
+
+    fun names(value: String, known: (String) -> Boolean): List<String>? {
+        val text = MetadataTextRules.decodeImportEntities(value.trim())
+        if (MetadataTextRules.missing(text) || MetadataTextRules.linkMarker.containsMatchIn(text) ||
+            MetadataTextRules.channel.containsMatchIn(text) || text.contains(" - ") ||
+            text.contains(" – ") || text.contains(" — ")) return null
+        if (known(text)) return listOf(text)
+        if (MetadataTextRules.isEditionSuffix(text)) return null
+        if (!ambiguous.containsMatchIn(text)) return listOf(text)
+        // Prefer a whole known compound over splitting its internal "&"/comma.
+        // Every segment of an ambiguous collaboration must be corroborated.
+        val matches = join.findAll(text).take(9).toList()
+        if (matches.isEmpty() || matches.size > 8) return null
+        fun split(start: Int, index: Int): List<String>? {
+            val remaining = text.substring(start).trim()
+            if (known(remaining)) return listOf(remaining)
+            for (i in matches.lastIndex downTo index) {
+                val m = matches[i]
+                if (m.range.first <= start) continue
+                val prefix = text.substring(start, m.range.first).trim()
+                if (!known(prefix)) continue
+                val rest = split(m.range.last + 1, i + 1) ?: continue
+                return listOf(prefix) + rest
+            }
+            return null
+        }
+        return split(0, 0)
+    }
+
+    fun explicitFeatureCredits(value: String, known: (String) -> Boolean): List<String>? {
+        val pieces = feature.split(value).map(String::trim)
+        if (pieces.size < 2) return null
+        val result = mutableListOf<String>()
+        for (piece in pieces) {
+            val resolved = names(piece, known) ?: return null
+            result.addAll(resolved)
+        }
+        return result.distinctBy(MetadataTextRules::key)
+    }
+}

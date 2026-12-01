@@ -51,11 +51,7 @@ internal object TagAuditPolicy {
         val originalCredits = track.artist.split(';').map(String::trim).filter(String::isNotBlank)
         fun known(name: String) = originalCredits.any { MetadataTextRules.same(it, name) } ||
             evidence.knownElsewhere(name, track)
-        fun resolveNames(value: String): List<String>? {
-            if (known(value) || !ambiguousCredit.containsMatchIn(value)) return listOf(value)
-            val pieces = value.split(Regex("""(?i)\s+(?:&|\+|vs\.?|versus\.?|and|x|feat\.?|ft\.?)\s+|\s*;\s*|,\s*""")).map(String::trim)
-            return pieces.takeIf { it.size > 1 && it.none(::absent) && it.all(::known) }
-        }
+        fun resolveNames(value: String): List<String>? = TagAuditCreditRules.names(value, ::known)
         val hasRemix = MetadataTextRules.hasRemixMarker(track.title) || MetadataTextRules.hasRemixMarker(track.filename)
         val remix = MetadataTextRules.remixerCreditFromTitle(track.title, ::known)
             ?.takeUnless { suspicious.containsMatchIn(it.name) }
