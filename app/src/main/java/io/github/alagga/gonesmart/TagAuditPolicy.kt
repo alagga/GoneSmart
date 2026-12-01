@@ -57,7 +57,7 @@ internal object TagAuditPolicy {
             ?.takeUnless { suspicious.containsMatchIn(it.name) }
         val remixNames = remix?.let { resolveNames(it.name) }
         val clearRemix = remix != null && remixNames != null &&
-            (remix.clear || (remixNames.size > 1 && remixNames.all(::known)))
+            (remix.clear || remixNames.all(::known))
         // Safe denotes the extracted identity, not permission to overwrite an
         // unknown raw TPE4. The eventual writer must read/compare raw frames.
         if (hasRemix && !track.title.contains(Regex("""(?i)\bmashup\b"""))) {
@@ -103,7 +103,7 @@ internal object TagAuditPolicy {
                     "Possible missing remixer; review compound artist credit", TagAuditConfidence.REVIEW))
             }
         }
-        if (track.yearIndexed && (track.year < 1900 || track.year > java.time.Year.now().value)) {
+        if (track.yearIndexed && (track.year <= 1900 || track.year > java.time.Year.now().value)) {
             add(TagAuditFinding("Year", track.year.takeIf { it != 0 }?.toString().orEmpty(), null,
                 if (track.year == 0) "Missing indexed release year; verify exact recording"
                 else "Implausible indexed release year; verify exact recording", TagAuditConfidence.REVIEW))

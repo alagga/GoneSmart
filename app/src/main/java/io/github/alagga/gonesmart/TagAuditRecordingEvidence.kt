@@ -22,7 +22,7 @@ internal class TagAuditRecordingEvidence(tracks: List<TagAuditTrack>) {
             if (f.proposed != null) return@map f
             val candidate = when {
                 f.field == "Year" && track.year == 0 ->
-                    peers.map { it.year }.filter { it in 1900..java.time.Year.now().value }
+                    peers.map { it.year }.filter { it in 1901..java.time.Year.now().value }
                         .distinct().singleOrNull()?.toString()
                 f.field == "Genre" && (MetadataTextRules.missing(track.genre) ||
                     MetadataTextRules.key(track.genre) in setOf("other", "music", "sampler")) ->

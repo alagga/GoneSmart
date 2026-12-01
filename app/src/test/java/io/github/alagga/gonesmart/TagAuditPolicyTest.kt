@@ -49,8 +49,36 @@ class TagAuditPolicyTest {
         val t = track(title = "Song (Avicii Killer Remix)")
         val known = track(artist = "Avicii").copy(key = "catalog")
         val finding = TagAuditPolicy.inspect(t, TagAuditArtistEvidence(listOf(t, known))).single { it.field == "Remixer" }
-        assertEquals("Avicii", finding.proposed)
+        assertEquals("Avicii Killer", finding.proposed)
         assertEquals(TagAuditConfidence.REVIEW, finding.confidence)
+    }
+
+    @Test fun completeCollaboratorsAndMultiwordNamesNeverTruncated() {
+        val names = listOf("Avicii", "Philgood", "Alex Gaudino", "Jason Rooney", "Tom Geiss",
+            "Mikael Weermets", "Johan Wedel", "Prince", "Oliver")
+        val catalog = names.mapIndexed { i, name -> track(artist = name).copy(key = "cat" + i) }
+        for ((label, expected) in mapOf("Avicii vs. Philgood" to "Avicii; Philgood",
+            "Alex Gaudino & Jason Rooney" to "Alex Gaudino; Jason Rooney",
+            "Tom Geiss vs. Mikael Weermets & Johan Wedel" to "Tom Geiss; Mikael Weermets; Johan Wedel")) {
+            val t = track(title = "Song (" + label + " Remix)")
+            val findings = TagAuditPolicy.inspect(t, TagAuditArtistEvidence(catalog + t))
+            assertEquals(expected, findings.single { it.field == "Remixer" }.proposed)
+            assertEquals(TagAuditConfidence.CLEAR_TEXT, findings.single { it.field == "Remixer" }.confidence)
+            assertEquals("Artist; " + expected, findings.single { it.field == "Artist" }.proposed)
+        }
+        for (name in listOf("Prince Fatty", "Oliver Huntemann", "Avicii & Unknown Collaborator")) {
+            val t = track(title = "Song (" + name + " Remix)")
+            assertEquals(name, TagAuditPolicy.inspect(t, TagAuditArtistEvidence(catalog + t))
+                .single { it.field == "Remixer" }.proposed)
+        }
+    }
+
+    @Test fun explicitMultiwordNameAndFilenameExtensionAreClear() {
+        val t = track(title = "Song (M. Shinoda Remix)")
+        assertEquals(TagAuditConfidence.CLEAR_TEXT, TagAuditPolicy.inspect(t).single { it.field == "Remixer" }.confidence)
+        val f = track(title = "Waves.wav", filename = "Waves.wav")
+        assertEquals("Waves", TagAuditPolicy.inspect(f).single { it.field == "Title" }.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT, TagAuditPolicy.inspect(f).single { it.field == "Title" }.confidence)
     }
 
     @Test fun existingRemixerIsNotDuplicated() {
@@ -115,7 +143,7 @@ class TagAuditPolicyTest {
         val separate = TagAuditArtistEvidence(listOf(duo, soloA, soloB))
         val finding = TagAuditPolicy.inspect(duo, separate).single { it.field == "Artist" }
         assertEquals("A; B", finding.proposed)
-        assertEquals(TagAuditConfidence.REVIEW, finding.confidence)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT, finding.confidence)
         val whole = TagAuditArtistEvidence(listOf(duo, duo.copy(key = "other"), soloA, soloB))
         assertFalse(TagAuditPolicy.inspect(duo, whole).any { it.field == "Artist" })
         assertFalse(TagAuditPolicy.canLookup(duo, separate))

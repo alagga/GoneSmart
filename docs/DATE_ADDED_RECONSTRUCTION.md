@@ -19,3 +19,5 @@ Before enabling writes, prove native GMMP date-added-only writer, current track 
 2026-11-30: commercial album year alone no longer used as personal acquisition evidence. Count-based transfer and reconstruction progress; explicit Export review report includes all selected batch proposals, original indexed year and file mtime, source and batch list. No write. Device review required.
 
 2026-12-01: report shows no pre-import mtimes among 6,171 rows. Personal collection volume year estimates use repeated indexed release-year evidence, never actual acquisition claim. Commercial folder release years no longer personal estimates; release fallback remains optional. See handoff section 18.
+
+2026-12-01: reject placeholder 1900 in both modes, personal fallback bounded by earliest preserved library year (1980 if no anchor); explicit release chronology retains legitimate historical years. Exclude other detected bulk imports as acquisition evidence. Separate setup and full-page filtered result view shared design. No writes.

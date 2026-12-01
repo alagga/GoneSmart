@@ -95,10 +95,12 @@ internal object MetadataTextRules {
             .filter { stripped[it].isWhitespace() }
             .map { stripped.substring(0, it).trim() }
             .firstOrNull { valid(it) && known(it) }
-        if (knownPrefix != null) return Credit(knownPrefix, false)
-        val simple = !stripped.contains(' ') && stripped.any(Char::isLetter)
-        return Credit(stripped, simple || (stripped != prefix && !generic.matches(stripped) &&
-            !stripped.contains(' ')))
+        // Never substitute a prefix for a complete credit. A known first
+        // name is not evidence that the rest is an edition (Prince Fatty,
+        // Avicii vs. Philgood, Alex Gaudino & Jason Rooney).
+        val plain = stripped.any(Char::isLetter) && !stripped.contains(Regex("""[&,+/;]|(?i:\s+(?:and|vs\.?|versus|x)\s+)""")) &&
+            !stripped.contains(Regex("""[\[\]()]"""))
+        return Credit(stripped, plain && knownPrefix == null)
     }
 
     fun namedRemixerFromVersion(label: String): String? = versionCredit(label)?.name
