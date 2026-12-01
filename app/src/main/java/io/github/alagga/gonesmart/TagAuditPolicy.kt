@@ -79,13 +79,14 @@ internal object TagAuditPolicy {
             if (remix != null && remixNames != null) {
                 additions.addAll(remixNames)
                 clear = clear && clearRemix
-            }
+            } else if (remix != null) clear = false
             val features = MetadataTextRules.featuredCredits(track.title)
             for (feature in features) {
                 if (absent(feature) || suspicious.containsMatchIn(feature) ||
                     MetadataTextRules.hasRemixMarker(feature)) continue
                 val names = resolveNames(feature)
                 if (names != null) additions.addAll(names)
+                else clear = false
             }
             val merged = (credits + additions).distinctBy(::artistKey)
             if (merged.size > credits.size) {

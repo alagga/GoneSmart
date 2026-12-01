@@ -135,7 +135,10 @@ internal object TagAuditImportPolicy {
                 !same(track.artist, fromFile.artist) &&
                 track.artist.split(';').size == 1 && !evidence.knownElsewhere(track.artist, track) &&
                 !MetadataTextRules.hasRemixMarker(track.title) &&
-                !MetadataTextRules.bracketedFeature.containsMatchIn(track.title)) {
+                MetadataTextRules.featuredCredits(track.title).isEmpty() &&
+                TagAuditCreditRules.explicitFeatureCredits(track.artist, ::known) == null &&
+                MetadataTextRules.decodeImportEntities(track.artist) == track.artist &&
+                !track.artist.contains(',')) {
                 finding("Artist", track.artist, null, "Artist differs from filename credit; may be uploader or alternate credit")
             }
         }
@@ -192,7 +195,7 @@ internal object TagAuditImportPolicy {
             } else if (proposed != null) {
                 finding("Artist", track.artist, proposed, "Separate credits occur elsewhere in GMMP; verify collaboration")
             } else if (suspect.any { MetadataTextRules.explicitJoin.containsMatchIn(it) } ||
-                track.artist.contains('_') || track.artist.contains('\n') ||
+                (track.artist.contains('_') && !evidence.knownElsewhere(track.artist, track)) || track.artist.contains('\n') ||
                 MetadataTextRules.white.replace(track.artist, " ") != track.artist.trim() ||
                 MetadataTextRules.linkMarker.containsMatchIn(track.artist) || MetadataTextRules.looseMarker.containsMatchIn(track.artist)) {
                 finding("Artist", track.artist, null, "Possible artist separator or formatting issue; preserve actual performer names")

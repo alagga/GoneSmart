@@ -25,7 +25,8 @@ class TagAuditActivity : AppCompatActivity() {
         val METADATA = listOf("Title", "Artist", "Album", "Album artist", "Composer", "Remixer", "Year")
         val ALL_FIELDS = (METADATA + "Genre").toSet()
     }
-    private data class Row(val track: TagAuditTrack, val findings: List<TagAuditFinding>, val canLookup: Boolean) {
+    private data class Row(val track: TagAuditTrack, val findings: List<TagAuditFinding>, val query: TagAuditLookupPolicy.Query?) {
+        val canLookup get() = query != null
         val items = TagReviewPolicy.items(track, findings, ALL_FIELDS)
     }
     private data class ReviewRow(val track: TagAuditTrack, val items: List<TagReviewPolicy.Item>)
@@ -216,7 +217,7 @@ class TagAuditActivity : AppCompatActivity() {
                         status.text = "Checking tags · " + (index + 1) + " / " + tracks.size
                         skin.progress(progress, index + 1, tracks.size)
                     }
-                    Row(track, findings, TagAuditPolicy.canLookup(track, evidence, local))
+                    Row(track, findings, TagAuditLookupPolicy.query(track, local, evidence))
                 }
                 post(token) {
                     rows = inspected
@@ -422,6 +423,9 @@ class TagAuditActivity : AppCompatActivity() {
                                 .put("reason", item.finding.reason).put("category", category)
                                 .put("lookup", if (!mode) "not applicable" else
                                     outcomes[row.track.key] ?: if (row.canLookup) "not searched" else "blocked by artist/title uncertainty")
+                                .put("lookupArtist", if (mode) row.query?.artist ?: org.json.JSONObject.NULL else org.json.JSONObject.NULL)
+                                .put("lookupTitle", if (mode) row.query?.title ?: org.json.JSONObject.NULL else org.json.JSONObject.NULL)
+                                .put("lookupEvidence", if (mode) row.query?.evidence ?: org.json.JSONObject.NULL else org.json.JSONObject.NULL)
                                 .put("selected", item.key in selectedKeys))
                         }
                     }
@@ -544,7 +548,8 @@ class TagAuditActivity : AppCompatActivity() {
             for ((index, row) in candidates.withIndex()) {
                 if (Thread.currentThread().isInterrupted) return@submit
                 try {
-                    val lookup = lastFm.getTrackGenreAuditResult(row.track.artist, row.track.title)
+                    val query = row.query ?: continue
+                    val lookup = lastFm.getTrackGenreAuditResult(query.artist, query.title)
                     val suggestion = TagAuditPolicy.genreSuggestion(row.track, lookup.tags)
                     updates[row.track.key] = suggestion
                     outcomes[row.track.key] = when {
