@@ -99,7 +99,7 @@ internal object DateAddedReconstruction {
     private fun yearOf(date: Long, zone: ZoneId) = Instant.ofEpochMilli(date).atZone(zone).year
     private fun groupKey(track: TagAuditTrack): Pair<String, String>? {
         val album = track.album.trim().lowercase(Locale.ROOT)
-        return if (MetadataTextRules.missing(album) || track.folder.isBlank()) null
+        return if (MetadataTextRules.missing(album) || TagAuditPolicy.isRemovableAlbum(album) || track.folder.isBlank()) null
             else album to track.folder.trim()
     }
 

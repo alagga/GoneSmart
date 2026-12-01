@@ -251,7 +251,32 @@ class TagAuditPolicyTest {
     @Test fun suspiciousAlbumIsNotAutomaticallyDeleted() {
         val finding = TagAuditPolicy.inspect(track(album = "Speedy EDM 2026")).single()
         assertEquals(TagAuditConfidence.REVIEW, finding.confidence)
-        assertNull(finding.proposed)
+        assertEquals("", finding.proposed)
+        assertTrue(finding.remove)
+    }
+
+    @Test fun onlyWholePromotionalAlbumsCanBeRemoved() {
+        for (album in listOf("Speedy EDM", "Free Download", "Official Audio", "https://example.com/album")) {
+            val finding = TagAuditPolicy.inspect(track(album = album)).single { it.field == "Album" }
+            assertTrue(finding.remove)
+        }
+        for (album in listOf("Speedy EDM Classics", "Free Download Stories", "Live", "Official")) {
+            assertFalse(TagAuditPolicy.inspect(track(album = album)).any { it.remove })
+        }
+    }
+
+    @Test fun commaWithKnownCompoundAndExplicitRemixerIsSafe() {
+        val t = track(artist = "Original, Matisse & Sadko", title = "Song (Matisse & Sadko Remix)")
+        val catalog = listOf("Original", "Matisse & Sadko").mapIndexed { i, name ->
+            track(artist = name).copy(key = "cat$i")
+        }
+        val result = TagAuditPolicy.inspect(t, TagAuditArtistEvidence(catalog + t)).single { it.field == "Artist" }
+        assertEquals("Original; Matisse & Sadko", result.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT, result.confidence)
+        val whole = track(artist = "Earth, Wind & Fire")
+        val evidence = TagAuditArtistEvidence(listOf(whole, whole.copy(key = "other"),
+            track(artist = "Earth").copy(key = "a"), track(artist = "Wind & Fire").copy(key = "b")))
+        assertFalse(TagAuditPolicy.inspect(whole, evidence).any { it.field == "Artist" })
     }
 
     @Test fun missingMetadataNeverPromotedToClear() {

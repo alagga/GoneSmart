@@ -177,14 +177,19 @@ internal object TagAuditImportPolicy {
             }
             val commaCredits = credits.filter { ',' in it }
             if (commaCredits.isNotEmpty() && none { it.field == "Artist" }) {
-                val featured = MetadataTextRules.featuredCredits(track.title).map(::key).toSet()
+                val featured = MetadataTextRules.featuredCredits(track.title)
+                    .flatMap { TagAuditCreditRules.names(it, ::known) ?: emptyList() }.map(::key).toSet()
+                val remixers = MetadataTextRules.remixerCreditFromTitle(track.title, ::known)
+                    ?.let { TagAuditCreditRules.names(it.name, ::known) }.orEmpty().map(::key).toSet()
+                val explicit = featured + remixers
                 val parts = commaCredits.associateWith { it.split(',').map(String::trim) }
-                fun corroborated(pieces: List<String>) = pieces.all { evidence.knownElsewhere(it, track) } ||
-                    pieces.drop(1).all { key(it) in featured }
+                fun corroborated(pieces: List<String>) = pieces.all { name ->
+                    known(name) || key(name) in explicit
+                } || pieces.drop(1).all { key(it) in featured }
                 // Do not automatically split genuine compound names. Where the
                 // parts are not corroborated, expose the comma conversion for review.
                 val eligible = parts.filter { (whole, pieces) ->
-                    (!evidence.knownElsewhere(whole, track) || corroborated(pieces)) &&
+                    !evidence.knownElsewhere(whole, track) &&
                     pieces.size > 1 && pieces.none(::missing) &&
                         (corroborated(pieces) || pieces.none { '&' in it || MetadataTextRules.explicitJoin.containsMatchIn(it) })
                 }

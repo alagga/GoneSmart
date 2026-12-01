@@ -31,6 +31,19 @@ class TagReviewPolicyTest {
         assertNull(item.finding.proposed)
     }
 
+    @Test fun removalIsExplicitNotMissingOrSafeAndConflictsFailClosed() {
+        val row = t.copy(album = "Speedy EDM")
+        val remove = TagAuditPolicy.inspect(row).single { it.field == "Album" }
+        fun album(findings: List<TagAuditFinding>, fields: Set<String>) =
+            TagReviewPolicy.items(row, findings, fields).single { it.key.field == "Album" }
+        assertEquals(TagReviewPolicy.Category.REMOVABLE, album(listOf(remove), setOf("Album")).category)
+        assertEquals("", album(listOf(remove), setOf("Album")).finding.proposed)
+        assertEquals(TagReviewPolicy.Category.OPTIONAL, album(listOf(remove), emptySet()).category)
+        val conflict = album(listOf(remove, f("Album", row.album, "Real album", TagAuditConfidence.REVIEW)), setOf("Album"))
+        assertFalse(conflict.finding.remove)
+        assertEquals(TagReviewPolicy.Category.MISSING, conflict.category)
+    }
+
     @Test fun manualValuesMustBeNonemptyAndYearValid() {
         assertNull(TagReviewPolicy.manualValue("Year", "unknown"))
         assertNull(TagReviewPolicy.manualValue("Year", "9999"))

@@ -4,7 +4,7 @@ package io.github.alagga.gonesmart
  * No draft is authority to modify a file. */
 internal object TagReviewPolicy {
     enum class Category(val label: String) {
-        SAFE("Safe changes"), REVIEW("Needs review"), MISSING("No suggestion"),
+        SAFE("Safe changes"), REVIEW("Needs review"), REMOVABLE("Removable tags"), MISSING("No suggestion"),
         OPTIONAL("Not requested"), SELECTED("Selected changes"), IGNORED("Ignored")
     }
     data class Key(val track: String, val field: String)
@@ -23,16 +23,20 @@ internal object TagReviewPolicy {
             }
         }
         return grouped.mapNotNull { (field, values) ->
-            val candidates = values.mapNotNull { it.proposed?.takeIf(String::isNotBlank) }.distinct()
+            val candidates = values.mapNotNull { finding ->
+                finding.proposed?.takeIf { it.isNotBlank() || (finding.remove && field == "Album" && finding.before.isNotBlank()) }
+            }.distinct()
             val first = values.first()
-            val candidate = candidates.singleOrNull()
+            val candidate = candidates.singleOrNull()?.takeUnless { it.isEmpty() && values.size > 1 }
             val conflict = values.size > 1
             val proposal = first.copy(proposed = candidate?.takeUnless { it == first.before },
                 reason = values.map { it.reason }.distinct().joinToString("; "),
-                confidence = if (conflict) TagAuditConfidence.REVIEW else first.confidence)
+                confidence = if (conflict) TagAuditConfidence.REVIEW else first.confidence,
+                remove = !conflict && first.remove && field == "Album" && candidate == "" && first.before.isNotBlank())
             val category = when {
                 field !in fields -> Category.OPTIONAL
-                proposal.proposed == null -> Category.MISSING
+                proposal.remove -> Category.REMOVABLE
+                proposal.proposed.isNullOrBlank() -> Category.MISSING
                 proposal.confidence == TagAuditConfidence.CLEAR_TEXT && !conflict -> Category.SAFE
                 else -> Category.REVIEW
             }
