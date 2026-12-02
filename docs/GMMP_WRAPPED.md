@@ -116,6 +116,52 @@ and file paths stay in the companion's private local app storage.
 - No exact day-by-day replay, listening trends, top music across a deleted
   library, or retroactive reconstruction of 2026 without older snapshots.
 
+## 2026-12-02 Animated story viewer and shareable Top 5 card
+
+### Implementation plan and acceptance requirements
+
+1. **Keep setup separate from playback.** The QoL → Wrapped setup still selects
+   a real available All-time/month/year period and one of the four Standard or
+   three Parody designs. The preview now foregrounds a compact, shareable Top 5
+   statistics card instead of the introduction. Existing incomplete-period
+   warnings, badges and design/slogan persistence remain.
+2. **Tell a story.** A full-screen Android viewer displays nine original
+   1080×1920 artwork pages: intro, plays, top song, artists, albums, genres,
+   estimated track-length minutes, Top 5 summary, and outro. Animated
+   fade/slide/scale entrances and segmented progress bars accompany timed
+   advancement (9.5 seconds, 13 seconds for the summary). Swipe or tap right
+   to advance, tap left to revisit, touch-and-hold to pause; the last card
+   stays visible. Close, Share and Save remain available.
+3. **Make the summary directly interactive.** Tap its lower genre tile to
+   hide/show the genre. This preference persists in GoneSmart private settings.
+   When hidden, the separate genre story page is omitted too; the other pages,
+   especially summary, remain visible. Toggling keeps the viewer on the
+   summary and rebuilds progress indicators.
+4. **Preserve all seven themes and image exports.** The existing renderer
+   applies the selected theme, including Parody colors and the selected
+   humorous tagline, to every page and the new summary. Share/Save export
+   the current *static* card with the genre visibility the viewer currently
+   shows, not a screencast or MP4.
+5. **Validate.** JVM tests enforce page order/count, both genre states and
+   unchanged style names. Exact-head CI must pass unit tests, Debug APK,
+   unsigned Release smoke test, and artifact upload. On-device visual review
+   (small screen, gestures, animation, share/save, hit testing and accessibility)
+   is distinct and remains pending.
+
+Data accuracy: cumulative GMMP play counters and their snapshot differences
+are *not* full dated scrobbles. The minutes card and summary correctly say
+**estimated track minutes** rather than measured listening duration.
+The artist/song Top 5 comes exclusively from those same counters. No album
+artwork is fabricated or fetched and no Spotify UI or logos are copied.
+
+Audit: companion-only English content, **no new GMMP-facing translations**.
+No new GMMP hooks, database writes, permissions, background services, playback
+actions or companion Logs events. New UI animation only runs when the story
+dialog is open; it stops on dismissal. Source and deterministic JVM tests
+cover the navigation policy, but live device compatibility is not yet
+verified. Existing companion design conventions continue for the setup
+screen and dialog actions.
+
 ## 2026-12-01 Incomplete warning copy and boundary-specific guidance
 
 - Device screenshot confirmed that the earlier dialog printed literal `\\n\\n`
