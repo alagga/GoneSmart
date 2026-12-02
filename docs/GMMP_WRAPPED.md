@@ -136,6 +136,9 @@ fills for the current card and then remains complete.
 - The **prominent bottom Share this card** action is always available on every
   chapter. It opens Android's native chooser for an unmodified final 1080×1920
   PNG, allowing installed Instagram or other sharing targets as supported.
+  Opening Share or Save before an animation has completed finishes the current
+  reveal instead of pausing it indefinitely; the user can still press Next
+  upon returning from the system chooser.
   **Save** remains a smaller top action so direct gallery export continues to
   work; **Close** remains at the upper left. Both Share and Save generate the
   fully revealed card with current design, period, and optional genre, never
