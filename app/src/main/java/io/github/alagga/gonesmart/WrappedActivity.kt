@@ -391,6 +391,7 @@ class WrappedActivity : AppCompatActivity() {
         } else 0
         var current: Bitmap? = null
         var animator: ValueAnimator? = null
+        var genreHint: TextView? = null
         val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val canvas = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val picture = ImageView(this).apply {
@@ -448,6 +449,12 @@ class WrappedActivity : AppCompatActivity() {
             current = bitmap
             picture.animate().cancel()
             picture.setImageBitmap(bitmap)
+            genreHint?.apply {
+                visibility = if (page == WrappedStoryRenderer.SUMMARY_PAGE) {
+                    View.VISIBLE
+                } else View.GONE
+                text = if (showSummaryGenre) "Tap to hide genre" else "Tap to show genre"
+            }
             if (animate) {
                 picture.alpha = 0.08f
                 picture.translationX = dp(25).toFloat()
@@ -567,6 +574,19 @@ class WrappedActivity : AppCompatActivity() {
             }
         }
         canvas.addView(gesture, FrameLayout.LayoutParams(-1, -1))
+
+        genreHint = text("Tap to hide genre", 13f, true).apply {
+            setPadding(dp(15), dp(10), dp(15), dp(10))
+            background = rounded(0xBB151419.toInt(), 16f)
+            gravity = Gravity.CENTER
+            setOnClickListener { toggleGenre() }
+            visibility = View.GONE
+        }
+        canvas.addView(genreHint, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        ).apply { topMargin = dp(38) })
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
