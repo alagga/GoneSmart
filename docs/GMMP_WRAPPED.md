@@ -116,6 +116,47 @@ and file paths stay in the companion's private local app storage.
 - No exact day-by-day replay, listening trends, top music across a deleted
   library, or retroactive reconstruction of 2026 without older snapshots.
 
+## 2026-12-02 Manual immersive story navigation
+
+Following maintainer device feedback, the Wrapped storytelling UI now uses a
+**manual-advance contract**: each animated chapter finishes and **holds its
+final frame indefinitely**, instead of timing out into the next page. A discreet
+**Next ›** control appears at the lower right only after that chapter's
+count-ups and staggered reveals complete. Horizontal swipe left/right and
+side-tap navigation remain available at any time (including early skip and
+review), with no swipe-triggered fake play/scrobble events. The last chapter
+offers **Done**; nothing auto-dismisses. A visible segmented progress bar
+fills for the current card and then remains complete.
+
+- Entire story runs in a portrait **immersive full-screen Android dialog**,
+  hiding system status and navigation bars for this window. The selected
+  Standard/Parody palette fills the screen around correctly fitted 9:16 artwork.
+  The story artwork, buttons and progress have separate layout regions and never
+  cover one another. System UI returns when the dialog is dismissed.
+- The **prominent bottom Share this card** action is always available on every
+  chapter. It opens Android's native chooser for an unmodified final 1080×1920
+  PNG, allowing installed Instagram or other sharing targets as supported.
+  **Save** remains a smaller top action so direct gallery export continues to
+  work; **Close** remains at the upper left. Both Share and Save generate the
+  fully revealed card with current design, period, and optional genre, never
+  a transient animation frame or app chrome.
+- Genre remains directly tappable on the summary and can also be toggled with
+  an accessible viewer-only control; no labels or dark button overlays are
+  burned into the PNG. The genre selection persists.
+- Rank rows in the exported Top 5 artist/song columns now use a **98px rhythm**
+  rather than the earlier oversized 134px spacing. The transition into the
+  summary has original text: **"THE ARTISTS. THE TRACKS. YOUR ROTATION."**
+  followed by **"Here's what you played most."**
+- JVM regression tests check bounded forward/back navigation for both genre
+  modes and the summary's compact text baselines. Animation completion does
+  not call navigation. On-device visual verification and talkback still require
+  the maintainer's device.
+
+This is companion-only English copy; no new GMMP hooks, data collection,
+permissions, background services, playback modifications, or translations.
+Exact-head feature/integration CI and final APK delivery rules remain in
+`AGENTS.md`.
+
 ## 2026-12-02 Storytelling, motion and artwork polish
 
 Maintainer screenshot feedback: the setup preview had become the height of a
