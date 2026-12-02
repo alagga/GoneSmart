@@ -256,13 +256,18 @@ class WrappedActivity : AppCompatActivity() {
         gap(content, 22)
 
         storyPreview = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
+            scaleType = ImageView.ScaleType.FIT_CENTER
             background = rounded(surface, 24f)
             clipToOutline = true
+            contentDescription = "Top 5 Wrapped summary. Tap to open this card in the story."
             setOnClickListener { openStory(startAtSummary = true) }
         }
+        // Display the full 9:16 share card: CENTER_CROP formerly cut off
+        // the lower minutes/genre tile that users want to interact with.
+        val previewWidth = resources.displayMetrics.widthPixels - dp(44)
+        val previewHeight = (previewWidth * 1920f / 1080f).toInt()
         content.addView(storyPreview, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(275)
+            ViewGroup.LayoutParams.MATCH_PARENT, previewHeight
         ))
         gap(content, 8)
         content.addView(text(
