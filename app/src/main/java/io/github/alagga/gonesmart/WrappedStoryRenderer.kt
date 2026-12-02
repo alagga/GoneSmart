@@ -92,6 +92,14 @@ internal object WrappedStoryRenderer {
             3, 2, 4, 5, REVIEW_CHAPTER_PAGE, SUMMARY_PAGE, OUTRO_PAGE)
             .filter { showGenre || it != 5 }
 
+    /** A swipe or explicit Next/Back action is required after each reveal. */
+    fun navigateIndex(currentIndex: Int, visiblePages: List<Int>, offset: Int): Int =
+        (currentIndex + offset).coerceIn(0, visiblePages.lastIndex.coerceAtLeast(0))
+
+    /** Tight two-column Top 5 card: consistent 98px rank rhythm. */
+    fun summaryRankBaseline(rank: Int): Float =
+        650f + 98f * rank.coerceIn(0, 4)
+
     /** Eased count-up that stays exact at the end and never fabricates counts. */
     fun animatedCount(target: Long, progress: Float, begin: Float = 0.16f,
                       end: Float = 0.78f): Long {
@@ -426,7 +434,7 @@ internal object WrappedStoryRenderer {
                                 label.take(count.coerceAtLeast(0)) + "…"
                             }
                             canvas.drawText(safeText, x,
-                                675f + 134f * rank + (1f - visibility) * 34f, font)
+                                summaryRankBaseline(rank) + (1f - visibility) * 28f, font)
                         }
                     }
                 }
@@ -480,10 +488,11 @@ internal object WrappedStoryRenderer {
                 }
             }
             REVIEW_CHAPTER_PAGE -> {
-                line("THE BIG", 80f, 695f, 111f, true, revealAt = 0.12f)
-                line("PICTURE.", 80f, 835f, 111f, true, revealAt = 0.33f)
-                line("Your top five, all in one place.",
-                    80f, 1080f, 44f, revealAt = 0.65f)
+                line("THE ARTISTS.", 80f, 655f, 97f, true, revealAt = 0.12f)
+                line("THE TRACKS.", 80f, 785f, 97f, true, revealAt = 0.32f)
+                line("YOUR ROTATION.", 80f, 915f, 85f, true, revealAt = 0.53f)
+                line("Here's what you played most.",
+                    80f, 1100f, 43f, revealAt = 0.72f)
             }
         }
 

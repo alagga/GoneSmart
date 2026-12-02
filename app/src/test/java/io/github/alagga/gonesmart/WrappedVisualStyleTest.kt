@@ -87,6 +87,37 @@ class WrappedVisualStyleTest {
     }
 
     @Test
+    fun explicitNavigationStaysWithinVisibleStoryAndNeverSkipsAutomatically() {
+        for (genre in listOf(true, false)) {
+            val pages = WrappedStoryRenderer.visiblePages(genre)
+            assertEquals(0, WrappedStoryRenderer.navigateIndex(0, pages, -1))
+            assertEquals(1, WrappedStoryRenderer.navigateIndex(0, pages, 1))
+            assertEquals(pages.lastIndex, WrappedStoryRenderer.navigateIndex(
+                pages.lastIndex, pages, 1
+            ))
+            assertEquals(pages.lastIndex - 1, WrappedStoryRenderer.navigateIndex(
+                pages.lastIndex, pages, -1
+            ))
+            assertEquals(pages.indexOf(WrappedStoryRenderer.SUMMARY_PAGE),
+                WrappedStoryRenderer.navigateIndex(
+                    pages.indexOf(WrappedStoryRenderer.REVIEW_CHAPTER_PAGE),
+                    pages, 1
+                ))
+        }
+    }
+
+    @Test
+    fun topFiveSummaryRowsAreCompactAndNeverCollideWithMinutes() {
+        assertEquals(650f, WrappedStoryRenderer.summaryRankBaseline(0))
+        assertEquals(1042f, WrappedStoryRenderer.summaryRankBaseline(4))
+        for (rank in 0..3) {
+            assertEquals(98f, WrappedStoryRenderer.summaryRankBaseline(rank + 1) -
+                WrappedStoryRenderer.summaryRankBaseline(rank))
+        }
+        assertTrue(WrappedStoryRenderer.summaryRankBaseline(4) < 1270f)
+    }
+
+    @Test
     fun oldPersistedDesignNamesRemainStable() {
         for (name in listOf("VIBRANT", "NEON", "SUNSET", "MIDNIGHT")) {
             assertEquals(name, WrappedVisualStyle.valueOf(name).name)
