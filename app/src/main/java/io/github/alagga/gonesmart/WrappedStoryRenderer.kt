@@ -74,6 +74,12 @@ internal object WrappedStoryRenderer {
     const val OUTRO_PAGE = 8
     const val PAGE_COUNT = 9
 
+    init {
+        check(palettes.size == PAGE_COUNT) {
+            "Every Wrapped story page must have a Vibrant palette"
+        }
+    }
+
     fun visiblePages(showGenre: Boolean): List<Int> =
         (0 until PAGE_COUNT).filter { showGenre || it != 5 }
 
