@@ -69,14 +69,20 @@ internal object WrappedStoryRenderer {
         intArrayOf(0xFF35207B.toInt(), 0xFF9C68FB.toInt())
     )
 
-    const val PAGE_COUNT = 8
+    const val SUMMARY_PAGE = 7
+    const val OUTRO_PAGE = 8
+    const val PAGE_COUNT = 9
+
+    fun visiblePages(showGenre: Boolean): List<Int> =
+        (0 until PAGE_COUNT).filter { showGenre || it != 5 }
 
     fun render(
         period: WrappedPeriod,
         summary: WrappedSummary,
         page: Int,
         style: WrappedVisualStyle = WrappedVisualStyle.VIBRANT,
-        tagline: String? = null
+        tagline: String? = null,
+        showGenre: Boolean = true
     ): Bitmap {
         val index = page.coerceIn(0, PAGE_COUNT - 1)
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
@@ -326,7 +332,36 @@ internal object WrappedStoryRenderer {
                 line("${summary.estimatedMinutes}", 80f, 960f, 155f, true)
                 line("Minutes with your favorite music.", 80f, 1070f, 38f)
             }
-            7 -> {
+            SUMMARY_PAGE -> {
+                // Compact original share card: top five for both categories,
+                // estimated track-length minutes and a tappable genre tile.
+                line("YOUR MUSIC IN REVIEW", 80f, 452f, 64f, true)
+                line("TOP 5 ARTISTS", 80f, 560f, 41f, true)
+                line("TOP 5 SONGS", 555f, 560f, 41f, true)
+                fun summaryColumn(names: List<String>, x: Float) {
+                    names.take(5).forEachIndexed { rank, name ->
+                        line("${rank + 1}  $name", x, 665f + 134f * rank, 36f, bold = true)
+                    }
+                }
+                summaryColumn(summary.artists.map { it.name }, 80f)
+                summaryColumn(summary.songs.map { it.title }, 555f)
+
+                val statsPanel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xBB13121B.toInt()
+                }
+                canvas.drawRoundRect(62f, 1420f, 1018f, 1640f, 35f, 35f, statsPanel)
+                canvas.drawRoundRect(62f, 1660f, 1018f, 1830f, 35f, 35f, statsPanel)
+                line("ESTIMATED TRACK MINUTES", 95f, 1487f, 31f, true)
+                line("${summary.estimatedMinutes}", 95f, 1588f, 76f, true)
+                if (showGenre) {
+                    line("TOP GENRE", 95f, 1720f, 34f, true)
+                    line(summary.genres.firstOrNull()?.name ?: "Unknown", 95f, 1800f, 58f, true)
+                } else {
+                    line("GENRE HIDDEN", 95f, 1742f, 40f, true)
+                    line("Tap here to show it again", 95f, 1794f, 28f)
+                }
+            }
+            OUTRO_PAGE -> {
                 line("THAT'S A WRAP.", 80f, 705f, 95f, true)
                 line("${summary.plays} plays", 80f, 880f, 70f, true)
                 multiline(summary.songs.firstOrNull()?.title ?: "Your music", 1020f, 68f)
