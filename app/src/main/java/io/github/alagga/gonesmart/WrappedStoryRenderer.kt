@@ -339,8 +339,16 @@ internal object WrappedStoryRenderer {
                 line("TOP 5 ARTISTS", 80f, 560f, 41f, true)
                 line("TOP 5 SONGS", 555f, 560f, 41f, true)
                 fun summaryColumn(names: List<String>, x: Float) {
+                    val font = paint(37f, bold = true)
                     names.take(5).forEachIndexed { rank, name ->
-                        line("${rank + 1}  $name", x, 665f + 134f * rank, 36f, bold = true)
+                        val label = "${rank + 1}  $name"
+                        val maxWidth = 440f
+                        val safeText = if (font.measureText(label) <= maxWidth) label else {
+                            val count = font.breakText(label, true,
+                                maxWidth - font.measureText("…"), null)
+                            label.take(count.coerceAtLeast(0)) + "…"
+                        }
+                        canvas.drawText(safeText, x, 665f + 134f * rank, font)
                     }
                 }
                 summaryColumn(summary.artists.map { it.name }, 80f)
