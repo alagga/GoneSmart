@@ -67,12 +67,18 @@ internal object WrappedStoryRenderer {
         intArrayOf(0xFF63204B.toInt(), 0xFFFFA34B.toInt()),
         intArrayOf(0xFF174857.toInt(), 0xFF7BAFFF.toInt()),
         intArrayOf(0xFF35207B.toInt(), 0xFF9C68FB.toInt()),
-        intArrayOf(0xFF1E124E.toInt(), 0xFFAA63E7.toInt())
+        intArrayOf(0xFF1E124E.toInt(), 0xFFAA63E7.toInt()),
+        intArrayOf(0xFF3A165A.toInt(), 0xFFAC438A.toInt()),
+        intArrayOf(0xFF093C53.toInt(), 0xFF35AEB5.toInt()),
+        intArrayOf(0xFF3B266C.toInt(), 0xFFAF4AA3.toInt())
     )
 
     const val SUMMARY_PAGE = 7
     const val OUTRO_PAGE = 8
-    const val PAGE_COUNT = 9
+    const val PLAY_CHAPTER_PAGE = 9
+    const val FAVORITES_CHAPTER_PAGE = 10
+    const val REVIEW_CHAPTER_PAGE = 11
+    const val PAGE_COUNT = 12
 
     init {
         check(palettes.size == PAGE_COUNT) {
@@ -80,8 +86,29 @@ internal object WrappedStoryRenderer {
         }
     }
 
+    /** Narrative beats are interleaved without changing the saved image page IDs. */
     fun visiblePages(showGenre: Boolean): List<Int> =
-        (0 until PAGE_COUNT).filter { showGenre || it != 5 }
+        listOf(0, PLAY_CHAPTER_PAGE, 1, 6, FAVORITES_CHAPTER_PAGE,
+            3, 2, 4, 5, REVIEW_CHAPTER_PAGE, SUMMARY_PAGE, OUTRO_PAGE)
+            .filter { showGenre || it != 5 }
+
+    /** Eased count-up that stays exact at the end and never fabricates counts. */
+    fun animatedCount(target: Long, progress: Float, begin: Float = 0.16f,
+                      end: Float = 0.78f): Long {
+        if (target <= 0L) return 0L
+        val t = ((progress - begin) / (end - begin)).coerceIn(0f, 1f)
+        val eased = 1.0 - (1.0 - t.toDouble()) * (1.0 - t.toDouble()) *
+            (1.0 - t.toDouble())
+        return (target.toDouble() * eased).toLong().coerceIn(0L, target)
+    }
+
+    /** Intro and bridge pages are shorter than the statistics reveals. */
+    fun pageDurationMs(page: Int): Long = when (page) {
+        PLAY_CHAPTER_PAGE, FAVORITES_CHAPTER_PAGE, REVIEW_CHAPTER_PAGE -> 5500L
+        SUMMARY_PAGE -> 16500L
+        3, 4, 5 -> 11500L
+        else -> 10000L
+    }
 
     fun render(
         period: WrappedPeriod,
@@ -91,9 +118,28 @@ internal object WrappedStoryRenderer {
         tagline: String? = null,
         showGenre: Boolean = true
     ): Bitmap {
-        val index = page.coerceIn(0, PAGE_COUNT - 1)
         val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
+        draw(Canvas(bitmap), period, summary, page, style, tagline, showGenre)
+        return bitmap
+    }
+
+    /** GPU canvas path for the live story. Image export always uses progress 1. */
+    fun draw(
+        canvas: Canvas,
+        period: WrappedPeriod,
+        summary: WrappedSummary,
+        page: Int,
+        style: WrappedVisualStyle = WrappedVisualStyle.VIBRANT,
+        tagline: String? = null,
+        showGenre: Boolean = true,
+        progress: Float = 1f
+    ) {
+        val index = page.coerceIn(0, PAGE_COUNT - 1)
+        val motion = progress.coerceIn(0f, 1f)
+        fun fade(at: Float): Float = ((motion - at) / 0.16f).coerceIn(0f, 1f)
+        fun count(value: Long, at: Float = 0.16f): String =
+            animatedCount(value, motion, at, (at + 0.55f).coerceAtMost(0.95f))
+                .toString()
         val bg = Paint(Paint.ANTI_ALIAS_FLAG)
         val palette = if (style == WrappedVisualStyle.VIBRANT) {
             palettes[index]
@@ -246,16 +292,19 @@ internal object WrappedStoryRenderer {
                     else Typeface.create("sans-serif", Typeface.NORMAL)
             }
         fun line(text: String, x: Float, y: Float, size: Float, bold: Boolean = false,
-                 opacity: Int = 255) {
-            val p = paint(size, bold, opacity)
+                 opacity: Int = 255, revealAt: Float = 0f) {
+            val visibility = fade(revealAt)
+            if (visibility <= 0f) return
+            val p = paint(size, bold, (opacity * visibility).toInt().coerceIn(0, 255))
             val limited = if (p.measureText(text) > WIDTH - x - 75) {
                 val room = WIDTH - x - 105f
                 val count = p.breakText(text, true, room, null)
                 text.take(count.coerceAtLeast(0)) + "…"
             } else text
-            canvas.drawText(limited, x, y, p)
+            canvas.drawText(limited, x, y + (1f - visibility) * 45f, p)
         }
-        fun multiline(text: String, y: Float, size: Float, maxLines: Int = 3): Float {
+        fun multiline(text: String, y: Float, size: Float, maxLines: Int = 3,
+                      revealAt: Float = 0.15f): Float {
             val p = paint(size, true)
             val words = text.trim().split(Regex("\\s+"))
             var row = ""
@@ -264,7 +313,7 @@ internal object WrappedStoryRenderer {
             for (word in words) {
                 val next = if (row.isEmpty()) word else "$row $word"
                 if (p.measureText(next) > 905f && row.isNotEmpty()) {
-                    line(row, 80f, baseline, size, true)
+                    line(row, 80f, baseline, size, true, revealAt = revealAt)
                     baseline += size * 1.2f
                     used++
                     if (used >= maxLines - 1) {
@@ -275,16 +324,21 @@ internal object WrappedStoryRenderer {
                 } else row = next
             }
             if (row.isNotEmpty()) {
-                line(row, 80f, baseline, size, true)
+                line(row, 80f, baseline, size, true, revealAt = revealAt)
                 baseline += size * 1.2f
             }
             return baseline
         }
         fun rankList(items: List<Pair<String, Long>>, y: Float, max: Int = 5) {
             items.take(max).forEachIndexed { rank, (name, plays) ->
-                line("${rank + 1}.", 80f, y + 122f * rank, 42f, true)
-                line(name, 160f, y + 122f * rank, 43f, true)
-                line("$plays plays", 160f, y + 122f * rank + 47f, 30f, opacity = 205)
+                val whenVisible = 0.14f + rank * 0.125f
+                line("${rank + 1}.", 80f, y + 122f * rank, 42f, true,
+                    revealAt = whenVisible)
+                line(name, 160f, y + 122f * rank, 43f, true,
+                    revealAt = whenVisible)
+                line("${count(plays, whenVisible)} plays",
+                    160f, y + 122f * rank + 47f, 30f, opacity = 205,
+                    revealAt = whenVisible + 0.04f)
             }
         }
 
@@ -300,26 +354,32 @@ internal object WrappedStoryRenderer {
 
         when (index) {
             0 -> {
-                line("YOUR MUSIC.", 80f, 760f, 100f, true)
-                line("YOUR STORY.", 80f, 885f, 100f, true)
-                line("A look back at what you played.", 80f, 1050f, 41f)
+                line("YOUR MUSIC.", 80f, 760f, 100f, true, revealAt = 0.10f)
+                line("YOUR STORY.", 80f, 885f, 100f, true, revealAt = 0.30f)
+                line("A look back at what you played.", 80f, 1050f, 41f,
+                    revealAt = 0.55f)
                 line(
                     parodyTagline ?: "Powered by GoneMAD Music Player.",
                     80f, 1130f, if (parodyTagline != null) 46f else 32f,
-                    bold = parodyTagline != null
+                    bold = parodyTagline != null, revealAt = 0.66f
                 )
             }
             1 -> {
-                line("TOTAL PLAYS", 80f, 700f, 68f, true)
-                line("${summary.plays}", 80f, 900f, 175f, true)
-                line(if (period.start == null) "Your all-time listens." else "Your plays in ${displayPeriod(period)}.", 80f, 1040f, 40f)
+                line("TOTAL PLAYS", 80f, 700f, 68f, true, revealAt = 0.07f)
+                line(count(summary.plays), 80f, 900f, 175f, true, revealAt = 0.18f)
+                line(if (period.start == null) "Your all-time listens." else
+                    "Your plays in ${displayPeriod(period)}.", 80f, 1040f, 40f,
+                    revealAt = 0.64f)
             }
             2 -> {
-                line("YOUR #1 SONG", 80f, 660f, 68f, true)
+                line("YOUR #1 SONG", 80f, 660f, 68f, true, revealAt = 0.08f)
                 val first = summary.songs.firstOrNull()
-                multiline(first?.title ?: "No plays available", 850f, 92f)
-                line(first?.artist.orEmpty(), 80f, 1120f, 51f)
-                line("${first?.count ?: 0} plays", 80f, 1210f, 46f, true)
+                multiline(first?.title ?: "No plays available", 850f, 92f,
+                    revealAt = 0.25f)
+                line(first?.artist.orEmpty(), 80f, 1120f, 51f,
+                    revealAt = 0.46f)
+                line("${count(first?.count ?: 0L, 0.44f)} plays",
+                    80f, 1210f, 46f, true, revealAt = 0.50f)
             }
             3 -> {
                 line("TOP ARTISTS", 80f, 580f, 69f, true)
@@ -334,59 +394,96 @@ internal object WrappedStoryRenderer {
                 rankList(summary.genres.map { it.name to it.count }, 780f)
             }
             6 -> {
-                line("ESTIMATED", 80f, 650f, 68f, true)
-                line("TRACK MINUTES", 80f, 735f, 68f, true)
-                line("${summary.estimatedMinutes}", 80f, 960f, 155f, true)
-                line("Minutes with your favorite music.", 80f, 1070f, 38f)
+                line("ESTIMATED", 80f, 650f, 68f, true, revealAt = 0.09f)
+                line("TRACK MINUTES", 80f, 735f, 68f, true, revealAt = 0.22f)
+                line(count(summary.estimatedMinutes), 80f, 960f, 155f, true,
+                    revealAt = 0.27f)
+                line("Based on track lengths and play counts.",
+                    80f, 1070f, 38f, revealAt = 0.68f)
             }
             SUMMARY_PAGE -> {
-                // Compact original share card: top five for both categories,
-                // estimated track-length minutes and a tappable genre tile.
-                line("YOUR MUSIC IN REVIEW", 80f, 452f, 64f, true)
-                line("TOP 5 ARTISTS", 80f, 560f, 41f, true)
-                line("TOP 5 SONGS", 555f, 560f, 41f, true)
+                // All seven designs share this clean export. The tappable
+                // indication lives solely in WrappedActivity, not the PNG.
+                line("YOUR MUSIC IN REVIEW", 80f, 458f, 64f, true,
+                    revealAt = 0.05f)
+                line("TOP 5 ARTISTS", 80f, 570f, 41f, true,
+                    revealAt = 0.12f)
+                line("TOP 5 SONGS", 555f, 570f, 41f, true,
+                    revealAt = 0.12f)
                 fun summaryColumn(names: List<String>, x: Float) {
-                    val font = paint(37f, bold = true)
                     names.take(5).forEachIndexed { rank, name ->
-                        val label = "${rank + 1}  $name"
-                        val maxWidth = 440f
-                        val safeText = if (font.measureText(label) <= maxWidth) label else {
-                            val count = font.breakText(label, true,
-                                maxWidth - font.measureText("…"), null)
-                            label.take(count.coerceAtLeast(0)) + "…"
+                        val visibility = fade(0.20f + rank * 0.11f)
+                        if (visibility > 0f) {
+                            val font = paint(37f, bold = true,
+                                opacity = (255f * visibility).toInt())
+                            val label = "${rank + 1}  $name"
+                            val maxWidth = 440f
+                            val safeText = if (font.measureText(label) <= maxWidth) {
+                                label
+                            } else {
+                                val count = font.breakText(label, true,
+                                    maxWidth - font.measureText("…"), null)
+                                label.take(count.coerceAtLeast(0)) + "…"
+                            }
+                            canvas.drawText(safeText, x,
+                                675f + 134f * rank + (1f - visibility) * 34f, font)
                         }
-                        canvas.drawText(safeText, x, 665f + 134f * rank, font)
                     }
                 }
                 summaryColumn(summary.artists.map { it.name }, 80f)
                 summaryColumn(summary.songs.map { it.title }, 555f)
-
-                val statsPanel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xBB13121B.toInt()
-                }
+                line("ESTIMATED TRACK MINUTES", 80f, 1440f, 36f, true,
+                    revealAt = 0.58f)
                 if (showGenre) {
-                    canvas.drawRoundRect(62f, 1420f, 1018f, 1640f, 35f, 35f, statsPanel)
-                    canvas.drawRoundRect(62f, 1660f, 1018f, 1830f, 35f, 35f, statsPanel)
-                    line("ESTIMATED TRACK MINUTES", 95f, 1487f, 31f, true)
-                    line("${summary.estimatedMinutes}", 95f, 1588f, 76f, true)
-                    line("TOP GENRE", 95f, 1720f, 34f, true)
-                    line(summary.genres.firstOrNull()?.name ?: "Unknown", 95f, 1800f, 58f, true)
+                    line(count(summary.estimatedMinutes, 0.60f),
+                        80f, 1560f, 95f, true, revealAt = 0.63f)
+                    line("TOP GENRE", 80f, 1660f, 35f, true,
+                        revealAt = 0.76f)
+                    line(summary.genres.firstOrNull()?.name ?: "Unknown",
+                        80f, 1750f, 60f, true, revealAt = 0.83f)
                 } else {
-                    // When excluded, the export really excludes genre text.
-                    // Enlarge the minutes instead of advertising "hidden".
-                    canvas.drawRoundRect(62f, 1420f, 1018f, 1830f, 35f, 35f, statsPanel)
-                    line("ESTIMATED TRACK MINUTES", 95f, 1540f, 36f, true)
-                    line("${summary.estimatedMinutes}", 95f, 1750f, 135f, true)
+                    line(count(summary.estimatedMinutes, 0.60f),
+                        80f, 1640f, 132f, true, revealAt = 0.65f)
                 }
             }
             OUTRO_PAGE -> {
-                line("THAT'S A WRAP.", 80f, 705f, 95f, true)
-                line("${summary.plays} plays", 80f, 880f, 70f, true)
-                multiline(summary.songs.firstOrNull()?.title ?: "Your music", 1020f, 68f)
-                line("Share your GMMP Wrapped story!", 80f, 1300f, 40f)
+                line("THAT'S A WRAP.", 80f, 705f, 95f, true,
+                    revealAt = 0.09f)
+                line("${count(summary.plays, 0.24f)} plays",
+                    80f, 880f, 70f, true, revealAt = 0.29f)
+                multiline(summary.songs.firstOrNull()?.title ?: "Your music",
+                    1020f, 68f, revealAt = 0.48f)
+                line("Your library. Your music. Your story.",
+                    80f, 1300f, 40f, revealAt = 0.65f)
                 parodyTagline?.let {
-                    line(it, 80f, 1405f, 44f, bold = true)
+                    line(it, 80f, 1405f, 44f, bold = true, revealAt = 0.78f)
                 }
+            }
+            PLAY_CHAPTER_PAGE -> {
+                line("EVERY PLAY", 80f, 650f, 98f, true, revealAt = 0.10f)
+                line("LEFT A MARK.", 80f, 790f, 98f, true, revealAt = 0.33f)
+                line("Your library kept the count.", 80f, 1050f, 47f,
+                    revealAt = 0.60f)
+                line("Let's see what stands out.", 80f, 1140f, 39f,
+                    revealAt = 0.76f)
+            }
+            FAVORITES_CHAPTER_PAGE -> {
+                line("THE SOUNDTRACK", 80f, 610f, 85f, true,
+                    revealAt = 0.09f)
+                line("YOU CAME BACK TO.", 80f, 740f, 70f, true,
+                    revealAt = 0.34f)
+                val favorite = summary.artists.firstOrNull()?.name
+                if (favorite != null) {
+                    multiline(favorite, 1000f, 82f, revealAt = 0.61f)
+                    line("Your most-played artist.", 80f, 1325f, 35f,
+                        revealAt = 0.80f)
+                }
+            }
+            REVIEW_CHAPTER_PAGE -> {
+                line("THE BIG", 80f, 695f, 111f, true, revealAt = 0.12f)
+                line("PICTURE.", 80f, 835f, 111f, true, revealAt = 0.33f)
+                line("Your top five, all in one place.",
+                    80f, 1080f, 44f, revealAt = 0.65f)
             }
         }
 
@@ -397,11 +494,11 @@ internal object WrappedStoryRenderer {
             val start = Instant.ofEpochMilli(period.start.capturedAt)
                 .atZone(ZoneId.systemDefault())
             line("Approx. ${start.format(dt)} — ${end.format(dt)}",
-                80f, 1735f, 28f, opacity = 215)
+                80f, if (index == SUMMARY_PAGE) 397f else 1735f,
+                28f, opacity = 215)
         }
         line("Your music · Your Wrapped", 80f, 1845f,
             30f, opacity = 215)
-        return bitmap
     }
 
     fun displayPeriod(period: WrappedPeriod): String {
