@@ -496,6 +496,11 @@ class WrappedActivity : AppCompatActivity() {
             genreHint.text = if (showSummaryGenre) "Hide genre" else "Show genre"
             next.visibility = View.INVISIBLE
             next.text = if (pageIndex == pages.lastIndex) "Done" else "Next ›"
+            next.contentDescription = if (pageIndex == pages.lastIndex) {
+                "Finish the Wrapped story"
+            } else {
+                "Continue to the next Wrapped story card"
+            }
             picture.reveal = 0f
             picture.invalidate()
             picture.alpha = 0.18f
@@ -630,6 +635,8 @@ class WrappedActivity : AppCompatActivity() {
                 selectedDesign, selectedParodyTagline, showSummaryGenre
             ))
         }
+        share.contentDescription =
+            "Share the current Wrapped story card as a photo"
         next = CompanionActionButtons.outline(this, "Next ›") {
             if (pageIndex == pages.lastIndex) dialog.dismiss() else navigate(1)
         }.apply { visibility = View.INVISIBLE }
