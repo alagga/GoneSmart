@@ -30,6 +30,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
 import kotlin.random.Random
 import androidx.core.content.FileProvider
 import java.io.File
@@ -58,8 +59,8 @@ class WrappedActivity : AppCompatActivity() {
     private var showSummaryGenre = true
     private val designSwatches = linkedMapOf<WrappedVisualStyle, TextView>()
     private lateinit var designOptions: LinearLayout
-    private lateinit var standardTab: TextView
-    private lateinit var parodyTab: TextView
+    private lateinit var standardTab: MaterialButton
+    private lateinit var parodyTab: MaterialButton
     private var designCategory = WrappedVisualStyle.Category.STANDARD
     private var legacyImageToSave: Bitmap? = null
     private val legacySaveRequest = 7109
