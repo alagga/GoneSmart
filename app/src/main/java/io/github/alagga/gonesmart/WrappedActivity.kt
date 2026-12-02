@@ -257,18 +257,15 @@ class WrappedActivity : AppCompatActivity() {
         gap(content, 22)
 
         storyPreview = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
+            // The setup page shows a compact teaser, not a second full story.
+            scaleType = ImageView.ScaleType.CENTER_CROP
             background = rounded(surface, 24f)
             clipToOutline = true
-            contentDescription = "Top 5 Wrapped summary. Tap to open this card in the story."
+            contentDescription = "Top 5 Wrapped preview. Tap to view the full card."
             setOnClickListener { openStory(startAtSummary = true) }
         }
-        // Display the full 9:16 share card: CENTER_CROP formerly cut off
-        // the lower minutes/genre tile that users want to interact with.
-        val previewWidth = resources.displayMetrics.widthPixels - dp(44)
-        val previewHeight = (previewWidth * 1920f / 1080f).toInt()
         content.addView(storyPreview, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, previewHeight
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(275)
         ))
         gap(content, 8)
         content.addView(text(
@@ -390,48 +387,67 @@ class WrappedActivity : AppCompatActivity() {
         var pageIndex = if (startAtSummary) {
             pages.indexOf(WrappedStoryRenderer.SUMMARY_PAGE).coerceAtLeast(0)
         } else 0
-        var current: Bitmap? = null
         var animator: ValueAnimator? = null
-        var genreHint: Button? = null
         val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-        val canvas = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        val picture = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "Wrapped story card. Swipe horizontally or tap left/right to navigate."
-        }
-        canvas.addView(picture, FrameLayout.LayoutParams(-1, -1))
 
-        // Progress is per visible story page, including genre filtering.
+        // Separate, non-overlapping areas: progress / story / genre hint /
+        // native action buttons. The full 1080x1920 card is never obscured
+        // by Android controls and exports do not contain viewer chrome.
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+        }
         val progress = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(13), dp(12), dp(13), dp(8))
+            setPadding(dp(13), dp(12), dp(13), dp(10))
             gravity = Gravity.CENTER_VERTICAL
         }
+        root.addView(progress, LinearLayout.LayoutParams(-1, dp(30)))
+        val stage = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val picture = object : View(this) {
+            var reveal = 0f
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                if (width <= 0 || height <= 0) return
+                val scale = kotlin.math.min(width / 1080f, height / 1920f)
+                canvas.save()
+                canvas.translate(
+                    (width - 1080f * scale) / 2f,
+                    (height - 1920f * scale) / 2f
+                )
+                canvas.scale(scale, scale)
+                WrappedStoryRenderer.draw(
+                    canvas, period, stats, pages[pageIndex],
+                    selectedDesign, selectedParodyTagline, showSummaryGenre, reveal
+                )
+                canvas.restore()
+            }
+        }
+        stage.addView(picture, FrameLayout.LayoutParams(-1, -1))
+
         val fills = mutableListOf<View>()
         fun rebuildProgress() {
             fills.clear()
             progress.removeAllViews()
-            pages.forEachIndexed { i, _ ->
-            val background = FrameLayout(this).apply {
-                setBackgroundColor(0x77FFFFFF)
-            }
-            val fill = View(this).apply {
-                setBackgroundColor(Color.WHITE)
-                pivotX = 0f
-                scaleX = 0f
-            }
-            background.addView(fill, FrameLayout.LayoutParams(-1, -1))
-            progress.addView(background, LinearLayout.LayoutParams(
-                0, dp(4), 1f
-            ).apply { if (i > 0) marginStart = dp(4) })
-            fills.add(fill)
+            pages.forEachIndexed { index, _ ->
+                val track = FrameLayout(this).apply {
+                    setBackgroundColor(0x66FFFFFF)
+                }
+                val fill = View(this).apply {
+                    setBackgroundColor(Color.WHITE)
+                    pivotX = 0f
+                    scaleX = 0f
+                }
+                track.addView(fill, FrameLayout.LayoutParams(-1, -1))
+                progress.addView(track, LinearLayout.LayoutParams(
+                    0, dp(4), 1f
+                ).apply { if (index > 0) marginStart = dp(4) })
+                fills.add(fill)
             }
         }
         rebuildProgress()
-        canvas.addView(progress, FrameLayout.LayoutParams(
-            -1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP
-        ))
-
         fun updateProgress(fraction: Float) {
             fills.forEachIndexed { index, bar ->
                 bar.scaleX = when {
@@ -441,47 +457,36 @@ class WrappedActivity : AppCompatActivity() {
                 }
             }
         }
+
+        // Viewer-only control outside the shareable image.
+        lateinit var genreHint: MaterialButton
+
         fun renderPage(animate: Boolean) {
             animator?.cancel()
-            val page = pages[pageIndex]
-            val bitmap = WrappedStoryRenderer.render(
-                period, stats, page, selectedDesign, selectedParodyTagline, showSummaryGenre
-            )
-            current = bitmap
             picture.animate().cancel()
-            picture.setImageBitmap(bitmap)
-            genreHint?.apply {
-                visibility = if (page == WrappedStoryRenderer.SUMMARY_PAGE) {
-                    View.VISIBLE
-                } else View.GONE
-                text = if (showSummaryGenre) "Tap to hide genre" else "Tap to show genre"
-            }
+            val page = pages[pageIndex]
+            genreHint.visibility = if (page == WrappedStoryRenderer.SUMMARY_PAGE)
+                View.VISIBLE else View.GONE
+            genreHint.text = if (showSummaryGenre)
+                "Tap genre to hide" else "Tap to show genre"
+            picture.reveal = if (animate) 0f else 1f
+            picture.invalidate()
+            picture.alpha = if (animate) 0.3f else 1f
+            picture.translationY = if (animate) dp(20).toFloat() else 0f
             if (animate) {
-                picture.alpha = 0.08f
-                picture.translationX = dp(25).toFloat()
-                picture.scaleX = 0.97f
-                picture.scaleY = 0.97f
-                picture.animate().alpha(1f).translationX(0f)
-                    .scaleX(1f).scaleY(1f).setDuration(520L)
-                    .withEndAction {
-                        // Slow story-scale Ken Burns motion rather than
-                        // fading between unrelated static screenshots.
-                        if (dialog.isShowing) {
-                            picture.animate().scaleX(1.045f).scaleY(1.045f)
-                                .setDuration(6500L).start()
-                        }
-                    }.start()
-            } else {
-                picture.alpha = 1f
-                picture.translationX = 0f
-                picture.scaleX = 1f
-                picture.scaleY = 1f
+                picture.animate().alpha(1f).translationY(0f)
+                    .setDuration(380L).start()
             }
-            updateProgress(0f)
+            updateProgress(if (animate) 0f else 1f)
             animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = WrappedStoryRenderer.pageDurationMs(page)
                 interpolator = android.view.animation.LinearInterpolator()
-                duration = if (page == WrappedStoryRenderer.SUMMARY_PAGE) 13000L else 9500L
-                addUpdateListener { updateProgress(it.animatedValue as Float) }
+                addUpdateListener {
+                    val fraction = it.animatedValue as Float
+                    picture.reveal = fraction
+                    picture.invalidate() // Draw text/counts directly on GPU, no bitmap churn.
+                    updateProgress(fraction)
+                }
                 addListener(object : android.animation.AnimatorListenerAdapter() {
                     private var cancelled = false
                     override fun onAnimationCancel(animation: android.animation.Animator) {
@@ -504,64 +509,73 @@ class WrappedActivity : AppCompatActivity() {
                 pageIndex = next
                 renderPage(true)
             } else if (offset > 0) {
-                animator?.pause() // Last page stays available for share/save.
+                animator?.pause()
+                picture.reveal = 1f
+                picture.invalidate()
                 updateProgress(1f)
             } else {
                 animator?.resume()
             }
         }
-        fun toggleGenre() {
+
+
+        genreHint = CompanionActionButtons.outline(this, "Tap genre to hide") {
             showSummaryGenre = !showSummaryGenre
             designPrefs.edit().putBoolean("summary_genre", showSummaryGenre).apply()
-            // Keep the summary on screen. Rebuild the genre-dependent story
-            // sequence and progress bars without reopening or losing context.
             pages = WrappedStoryRenderer.visiblePages(showSummaryGenre)
             pageIndex = pages.indexOf(WrappedStoryRenderer.SUMMARY_PAGE)
             rebuildProgress()
-            renderPage(false)
             showSummary(period, stats)
+            renderPage(true)
+        }.apply {
+            visibility = View.GONE
+            contentDescription = "Show or hide Top Genre in your shareable Wrapped card"
         }
+        root.addView(genreHint, LinearLayout.LayoutParams(-1, -2).apply {
+            marginStart = dp(15)
+            marginEnd = dp(15)
+            topMargin = dp(4)
+            bottomMargin = dp(4)
+        })
 
-        // A single transparent gesture layer keeps navigation and interactions
-        // working for both standard and parody styles.
         var downX = 0f
-        var downY = 0f
         var downAt = 0L
         val gesture = View(this).apply {
-            contentDescription = "Swipe to navigate. Tap the genre section of the summary to toggle genres."
             isClickable = true
+            contentDescription =
+                "Story. Swipe between chapters, tap right to advance, left to go back; hold to pause."
             setOnTouchListener { view, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         downX = event.x
-                        downY = event.y
                         downAt = android.os.SystemClock.uptimeMillis()
                         animator?.pause()
                         true
                     }
                     MotionEvent.ACTION_UP -> {
                         val delta = event.x - downX
-                        if (kotlin.math.abs(delta) > dp(54)) {
-                            navigate(if (delta < 0) 1 else -1)
-                        } else if (android.os.SystemClock.uptimeMillis() - downAt > 450L) {
-                            // A long press pauses; release resumes without skipping.
-                            animator?.resume()
-                        } else {
-                            val scale = kotlin.math.min(
-                                view.width / 1080f, view.height / 1920f
-                            )
-                            val fittedHeight = 1920f * scale
-                            val fittedWidth = 1080f * scale
-                            val xImage = (event.x - (view.width - fittedWidth) / 2f) / scale
-                            val yImage = (event.y - (view.height - fittedHeight) / 2f) / scale
-                            if (pages[pageIndex] == WrappedStoryRenderer.SUMMARY_PAGE &&
-                                xImage in 62f..1018f && yImage in 1660f..1830f
-                            ) {
-                                toggleGenre()
-                            } else if (event.x < view.width * 0.32f) {
-                                navigate(-1)
-                            } else {
-                                navigate(1)
+                        val held = android.os.SystemClock.uptimeMillis() - downAt > 450L
+                        when {
+                            kotlin.math.abs(delta) > dp(54) ->
+                                navigate(if (delta < 0f) 1 else -1)
+                            held -> animator?.resume()
+                            else -> {
+                                val scale = kotlin.math.min(
+                                    view.width / 1080f, view.height / 1920f
+                                )
+                                val xImage = (event.x -
+                                    (view.width - 1080f * scale) / 2f) / scale
+                                val yImage = (event.y -
+                                    (view.height - 1920f * scale) / 2f) / scale
+                                if (pages[pageIndex] == WrappedStoryRenderer.SUMMARY_PAGE &&
+                                    showSummaryGenre && xImage in 55f..1020f &&
+                                    yImage in 1600f..1795f
+                                ) {
+                                    genreHint.performClick()
+                                    renderPage(true)
+                                } else {
+                                    navigate(if (event.x < view.width * 0.32f) -1 else 1)
+                                }
                             }
                         }
                         view.performClick()
@@ -575,47 +589,40 @@ class WrappedActivity : AppCompatActivity() {
                 }
             }
         }
-        canvas.addView(gesture, FrameLayout.LayoutParams(-1, -1))
-
-        genreHint = CompanionActionButtons.outline(this, "Tap to hide genre") {
-            toggleGenre()
-        }.apply {
-            visibility = View.GONE
-            contentDescription = "Show or hide genre in this Wrapped summary and image export"
-        }
-        canvas.addView(genreHint, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.CENTER_HORIZONTAL
-        ).apply { topMargin = dp(38) })
+        stage.addView(gesture, FrameLayout.LayoutParams(-1, -1))
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(15), dp(15), dp(15), dp(15))
-            setBackgroundColor(0x77000000.toInt())
+            setPadding(dp(15), dp(8), dp(15), dp(12))
+            setBackgroundColor(bg)
         }
         val close = CompanionActionButtons.outline(this, "Close") { dialog.dismiss() }
         val share = CompanionActionButtons.primary(this, "Share") {
             animator?.pause()
-            shareCard(current)
+            shareCard(WrappedStoryRenderer.render(
+                period, stats, pages[pageIndex],
+                selectedDesign, selectedParodyTagline, showSummaryGenre
+            ))
         }
         val save = CompanionActionButtons.outline(this, "Save") {
             animator?.pause()
-            saveCard(current, period, pages[pageIndex])
+            saveCard(WrappedStoryRenderer.render(
+                period, stats, pages[pageIndex],
+                selectedDesign, selectedParodyTagline, showSummaryGenre
+            ), period, pages[pageIndex])
         }
         controls.addView(
             CompanionActionButtons.row(this, close, share, save),
             LinearLayout.LayoutParams(-1, -2)
         )
-        canvas.addView(controls, FrameLayout.LayoutParams(
-            -1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
-        ))
+        root.addView(controls, LinearLayout.LayoutParams(-1, -2))
+
         dialog.setOnDismissListener {
             animator?.cancel()
             picture.animate().cancel()
         }
-        dialog.setContentView(canvas)
+        dialog.setContentView(root)
         dialog.show()
         dialog.window?.setLayout(-1, -1)
         renderPage(true)

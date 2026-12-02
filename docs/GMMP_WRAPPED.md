@@ -116,6 +116,51 @@ and file paths stay in the companion's private local app storage.
 - No exact day-by-day replay, listening trends, top music across a deleted
   library, or retroactive reconstruction of 2026 without older snapshots.
 
+## 2026-12-02 Storytelling, motion and artwork polish
+
+Maintainer screenshot feedback: the setup preview had become the height of a
+complete 9:16 share image; the Top 5 export had heavy grey statistic boxes and
+crowded footer text; the full-screen viewer only zoomed already-complete cards;
+and Close/Share/Save overlaid the artwork and covered labels.
+
+This revision changes:
+
+- Setup preview to the original **compact 275dp height** (tap opens full Top 5
+  card); the full image and genre remain visible in the actual story/export.
+- Export summary now has **no grey blocks or "hidden" placeholder text**.
+  Top 5 artist/song names, estimated minutes and optional genre use the
+  selected theme's own colors. Approximate date disclosure sits near the
+  top, away from the genre and artwork footer. This works across all four
+  Standard and three Parody designs. Genre toggle hint is an **actual
+  accessible companion control outside the image**, not burned into PNG.
+- Real GPU Canvas rendering for the story replaces the prior animated
+  bitmap ImageView. One progress animator drives **eased count-ups** for plays,
+  estimated minutes and track counts; staggered alpha/slide reveal for
+  top-ranked artists, songs and albums; and word/sentence-level narrative
+  reveals. Saved/shared PNGs render the exact same final composition at
+  progress=100%, without chrome, overlays or animations. No dozens of
+  continuously reallocated 1080x1920 bitmaps during playback.
+- Three **original narrative bridge pages** between existing recaps:
+  "Every play left a mark", "The soundtrack you came back to" and
+  "The big picture". Total story has 12 pages (11 with genre hidden),
+  reorders existing card IDs into a progressive arc, and adjusts dwell time
+  for statistical vs chapter cards. Text uses only verified local summary
+  information; the estimated minutes remain explicitly estimates.
+- Separate Android layout areas for segmented progress, fitted 9:16 artwork,
+  genre toggle and bottom action row. **No action buttons overlap the card**,
+  including its footer. Tap/wipe/hold, timed navigation and direct summary
+  opening remain. Genre preference persists; hiding it removes the dedicated
+  genre story and excludes its value from exported art.
+- Host regression tests cover complete/hidden page sequences, page durations,
+  and exact monotonic count-ups. Exact-head feature AND merged integration CI
+  must pass unit tests, debug, release smoke, and artifact upload. Only the
+  latest **integration** APK may be delivered. Device visual and TalkBack
+  review remain pending until user testing.
+
+No new GMMP hooks, permissions, services, player state changes, logging
+events or translations. No Spotify copyrighted design, official UI assets,
+or online account data.
+
 ## 2026-12-02 Combined integration and build gate
 
 - Merged `feature/gmmp-wrapped-snapshots` into `integration/feature-testing`
