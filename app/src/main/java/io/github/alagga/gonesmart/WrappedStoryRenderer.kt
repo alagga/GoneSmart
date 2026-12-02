@@ -66,7 +66,8 @@ internal object WrappedStoryRenderer {
         intArrayOf(0xFF36580E.toInt(), 0xFFDAEF65.toInt()),
         intArrayOf(0xFF63204B.toInt(), 0xFFFFA34B.toInt()),
         intArrayOf(0xFF174857.toInt(), 0xFF7BAFFF.toInt()),
-        intArrayOf(0xFF35207B.toInt(), 0xFF9C68FB.toInt())
+        intArrayOf(0xFF35207B.toInt(), 0xFF9C68FB.toInt()),
+        intArrayOf(0xFF1E124E.toInt(), 0xFFAA63E7.toInt())
     )
 
     const val SUMMARY_PAGE = 7
