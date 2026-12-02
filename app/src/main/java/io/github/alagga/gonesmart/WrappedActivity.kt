@@ -414,7 +414,9 @@ class WrappedActivity : AppCompatActivity() {
         }
         val close = CompanionActionButtons.outline(this, "Close") { dialog.dismiss() }
         val save = CompanionActionButtons.outline(this, "Save") {
-            animator?.pause()
+            // Complete the visible reveal before opening external UI.
+            // A paused half-revealed card would otherwise hide Next forever.
+            animator?.end()
             saveCard(
                 WrappedStoryRenderer.render(
                     period, stats, pages[pageIndex],
@@ -622,7 +624,7 @@ class WrappedActivity : AppCompatActivity() {
             setPadding(dp(14), dp(8), dp(14), dp(12))
         }
         val share = button("Share this card") {
-            animator?.pause()
+            animator?.end()
             shareCard(WrappedStoryRenderer.render(
                 period, stats, pages[pageIndex],
                 selectedDesign, selectedParodyTagline, showSummaryGenre
