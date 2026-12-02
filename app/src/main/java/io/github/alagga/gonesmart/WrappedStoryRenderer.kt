@@ -357,16 +357,19 @@ internal object WrappedStoryRenderer {
                 val statsPanel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = 0xBB13121B.toInt()
                 }
-                canvas.drawRoundRect(62f, 1420f, 1018f, 1640f, 35f, 35f, statsPanel)
-                canvas.drawRoundRect(62f, 1660f, 1018f, 1830f, 35f, 35f, statsPanel)
-                line("ESTIMATED TRACK MINUTES", 95f, 1487f, 31f, true)
-                line("${summary.estimatedMinutes}", 95f, 1588f, 76f, true)
                 if (showGenre) {
+                    canvas.drawRoundRect(62f, 1420f, 1018f, 1640f, 35f, 35f, statsPanel)
+                    canvas.drawRoundRect(62f, 1660f, 1018f, 1830f, 35f, 35f, statsPanel)
+                    line("ESTIMATED TRACK MINUTES", 95f, 1487f, 31f, true)
+                    line("${summary.estimatedMinutes}", 95f, 1588f, 76f, true)
                     line("TOP GENRE", 95f, 1720f, 34f, true)
                     line(summary.genres.firstOrNull()?.name ?: "Unknown", 95f, 1800f, 58f, true)
                 } else {
-                    line("GENRE HIDDEN", 95f, 1742f, 40f, true)
-                    line("Tap here to show it again", 95f, 1794f, 28f)
+                    // When excluded, the export really excludes genre text.
+                    // Enlarge the minutes instead of advertising "hidden".
+                    canvas.drawRoundRect(62f, 1420f, 1018f, 1830f, 35f, 35f, statsPanel)
+                    line("ESTIMATED TRACK MINUTES", 95f, 1540f, 36f, true)
+                    line("${summary.estimatedMinutes}", 95f, 1750f, 135f, true)
                 }
             }
             OUTRO_PAGE -> {
