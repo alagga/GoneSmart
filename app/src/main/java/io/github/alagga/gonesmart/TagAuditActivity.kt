@@ -594,7 +594,8 @@ class TagAuditActivity : AppCompatActivity() {
                 if (current != null) skin.progress(bar,current.done,current.total)
                 else bar.visibility = View.GONE
                 pause.isEnabled = current?.status == "RUNNING"
-                resume.isEnabled = current?.status in setOf("PAUSED","FAILED")
+                resume.isEnabled = current?.status in setOf("PAUSED","FAILED","RUNNING")
+                resume.text = if (current?.status == "RUNNING") "Restart worker" else "Resume / retry"
                 newCheck.isEnabled = current?.status != "RUNNING"
                 handler.postDelayed(this,2000)
             }

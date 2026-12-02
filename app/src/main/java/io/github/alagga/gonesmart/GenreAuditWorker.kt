@@ -2,6 +2,7 @@ package io.github.alagga.gonesmart
 
 import android.content.Context
 import android.os.SystemClock
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
@@ -19,6 +20,7 @@ class GenreAuditWorker(context: Context, params: WorkerParameters) : Worker(cont
         private fun request(token: String) = OneTimeWorkRequest.Builder(GenreAuditWorker::class.java)
             .setInputData(workDataOf("token" to token))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
         internal fun schedule(context: Context, token: String) {
             WorkManager.getInstance(context).enqueueUniqueWork(NAME,ExistingWorkPolicy.REPLACE,request(token))
@@ -45,13 +47,23 @@ class GenreAuditWorker(context: Context, params: WorkerParameters) : Worker(cont
             try {
                 val result = provider.getTrackGenreAuditResult(query.artist,query.title)
                 if (isStopped || !store.complete(token,query,result)) return Result.success()
+                if (completed == 0) store.retryNotice(token,"")
                 completed++
                 Thread.sleep(1100)
             } catch (_: InterruptedException) {
                 return Result.retry()
             } catch (e: Exception) {
                 if (isStopped) return Result.retry()
-                store.finish(token,"FAILED",provider.genreAuditFailure(e))
+                val reason = provider.genreAuditFailure(e)
+                val temporary = reason == "Last.fm HTTP 429" ||
+                    reason.matches(Regex("Last.fm HTTP 5[0-9][0-9]")) ||
+                    reason in setOf("Last.fm API error 11","Last.fm API error 16","Last.fm API error 29",
+                        "Last.fm request timed out","Last.fm host could not be reached","Last.fm network connection failed")
+                if (temporary && runAttemptCount < 5) {
+                    store.retryNotice(token,reason + " · automatic retry scheduled")
+                    return Result.retry()
+                }
+                store.finish(token,"FAILED",reason)
                 return Result.success()
             }
         }

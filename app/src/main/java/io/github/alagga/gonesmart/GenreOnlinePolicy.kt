@@ -26,13 +26,21 @@ internal object GenreOnlinePolicy {
         val known = positive.filter { TagAuditGenrePolicy.providerGenres(listOf(it)).isNotEmpty() }
         val peak = known.maxOfOrNull { it.count } ?: return null
         val evidence = if (old.isNullOrEmpty()) known else known.filter { it.count >= 30 && it.count * 2L >= peak }
-        val remote = TagAuditGenrePolicy.providerGenres(evidence)
-        if (remote.isEmpty()) return null
         fun key(s: String) = MetadataTextRules.key(s).replace('-', ' ')
         val oldKeys = old.orEmpty().map(::key).toSet()
+        // An umbrella label does not contradict a more specific local style.
+        // Deliberately limited to explicit suffix relationships, not fuzzy matches.
+        val umbrellas = setOf("house","trance","techno","rock","metal","pop","hip hop","drum and bass","dubstep","jazz")
+        fun narrower(specific: String, broad: String) =
+            broad in umbrellas && specific.endsWith(" " + broad)
+        val remote = TagAuditGenrePolicy.providerGenres(evidence).filterNot { tag ->
+            oldKeys.any { narrower(it,key(tag)) }
+        }
+        if (remote.isEmpty()) return null
         val remoteKeys = remote.map(::key).toSet()
         if (oldKeys.containsAll(remoteKeys)) return null // retain more specific local labels
-        val overlap = oldKeys.intersect(remoteKeys).isNotEmpty()
+        val overlap = oldKeys.intersect(remoteKeys).isNotEmpty() ||
+            remoteKeys.any { r -> oldKeys.any { l -> narrower(r,l) } }
         val proposed = if (overlap) (old.orEmpty() + remote).distinctBy(::key) else remote
         val reason = when {
             old.isNullOrEmpty() -> "Last.fm exact-query genre suggestion; verify recording and genre"

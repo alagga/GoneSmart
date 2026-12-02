@@ -26,6 +26,7 @@ class GenreOnlinePolicyTest {
     }
     @Test fun agreementAndWeakTagsDoNotCreateNoiseAndStrongAdditionsPreserveLocal() {
         assertNull(GenreOnlinePolicy.suggestion(t("House; Progressive House"),listOf(tag("House"))))
+        assertNull(GenreOnlinePolicy.suggestion(t("Progressive House"),listOf(tag("House"))))
         assertNull(GenreOnlinePolicy.suggestion(t("House"),listOf(tag("House"),tag("Techno",10))))
         val result = GenreOnlinePolicy.suggestion(t("House"),listOf(tag("House"),tag("Progressive House",80)))!!
         assertEquals("House; progressive house",result.proposed)

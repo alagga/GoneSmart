@@ -78,6 +78,9 @@ internal class GenreAuditStore private constructor(context: Context) :
             if (it.moveToFirst()) Query(it.getString(0),it.getString(1)) else null
         }
     }
+    @Synchronized fun retryNotice(token: String, error: String) {
+        writableDatabase.update("state",cv("error" to error),"id=1 AND token=? AND status='RUNNING'",arrayOf(token))
+    }
     @Synchronized fun finish(token: String, status: String, error: String = "") {
         writableDatabase.update("state",cv("status" to status,"error" to error),"id=1 AND token=? AND status='RUNNING'",arrayOf(token))
     }
