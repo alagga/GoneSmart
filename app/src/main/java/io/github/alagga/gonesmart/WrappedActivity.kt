@@ -478,6 +478,7 @@ class WrappedActivity : AppCompatActivity() {
             }
             updateProgress(0f)
             animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                interpolator = android.view.animation.LinearInterpolator()
                 duration = if (page == WrappedStoryRenderer.SUMMARY_PAGE) 13000L else 9500L
                 addUpdateListener { updateProgress(it.animatedValue as Float) }
                 addListener(object : android.animation.AnimatorListenerAdapter() {
@@ -577,6 +578,7 @@ class WrappedActivity : AppCompatActivity() {
 
         genreHint = text("Tap to hide genre", 13f, true).apply {
             setPadding(dp(15), dp(10), dp(15), dp(10))
+            minHeight = dp(48)
             background = rounded(0xBB151419.toInt(), 16f)
             gravity = Gravity.CENTER
             setOnClickListener { toggleGenre() }
