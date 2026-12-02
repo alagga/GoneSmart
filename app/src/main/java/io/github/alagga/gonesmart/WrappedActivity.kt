@@ -442,12 +442,20 @@ class WrappedActivity : AppCompatActivity() {
             picture.animate().cancel()
             picture.setImageBitmap(bitmap)
             if (animate) {
-                picture.alpha = 0.1f
-                picture.translationX = dp(26).toFloat()
-                picture.scaleX = 1.035f
-                picture.scaleY = 1.035f
+                picture.alpha = 0.08f
+                picture.translationX = dp(25).toFloat()
+                picture.scaleX = 0.97f
+                picture.scaleY = 0.97f
                 picture.animate().alpha(1f).translationX(0f)
-                    .scaleX(1f).scaleY(1f).setDuration(520L).start()
+                    .scaleX(1f).scaleY(1f).setDuration(520L)
+                    .withEndAction {
+                        // Slow story-scale Ken Burns motion rather than
+                        // fading between unrelated static screenshots.
+                        if (dialog.isShowing) {
+                            picture.animate().scaleX(1.045f).scaleY(1.045f)
+                                .setDuration(6500L).start()
+                        }
+                    }.start()
             } else {
                 picture.alpha = 1f
                 picture.translationX = 0f
@@ -502,6 +510,7 @@ class WrappedActivity : AppCompatActivity() {
         // working for both standard and parody styles.
         var downX = 0f
         var downY = 0f
+        var downAt = 0L
         val gesture = View(this).apply {
             contentDescription = "Swipe to navigate. Tap the genre section of the summary to toggle genres."
             isClickable = true
@@ -510,6 +519,7 @@ class WrappedActivity : AppCompatActivity() {
                     MotionEvent.ACTION_DOWN -> {
                         downX = event.x
                         downY = event.y
+                        downAt = android.os.SystemClock.uptimeMillis()
                         animator?.pause()
                         true
                     }
@@ -517,6 +527,9 @@ class WrappedActivity : AppCompatActivity() {
                         val delta = event.x - downX
                         if (kotlin.math.abs(delta) > dp(54)) {
                             navigate(if (delta < 0) 1 else -1)
+                        } else if (android.os.SystemClock.uptimeMillis() - downAt > 450L) {
+                            // A long press pauses; release resumes without skipping.
+                            animator?.resume()
                         } else {
                             val scale = kotlin.math.min(
                                 view.width / 1080f, view.height / 1920f
