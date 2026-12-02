@@ -380,7 +380,7 @@ class WrappedActivity : AppCompatActivity() {
     private fun openStory() {
         val period = chosen ?: return
         val stats = summary ?: return
-        val pages = WrappedStoryRenderer.visiblePages(showSummaryGenre)
+        var pages = WrappedStoryRenderer.visiblePages(showSummaryGenre)
         var pageIndex = 0
         var current: Bitmap? = null
         var animator: ValueAnimator? = null
@@ -398,7 +398,11 @@ class WrappedActivity : AppCompatActivity() {
             setPadding(dp(13), dp(12), dp(13), dp(8))
             gravity = Gravity.CENTER_VERTICAL
         }
-        val fills = pages.mapIndexed { i, _ ->
+        val fills = mutableListOf<View>()
+        fun rebuildProgress() {
+            fills.clear()
+            progress.removeAllViews()
+            pages.forEachIndexed { i, _ ->
             val background = FrameLayout(this).apply {
                 setBackgroundColor(0x77FFFFFF)
             }
@@ -411,8 +415,10 @@ class WrappedActivity : AppCompatActivity() {
             progress.addView(background, LinearLayout.LayoutParams(
                 0, dp(4), 1f
             ).apply { if (i > 0) marginStart = dp(4) })
-            fill
+            fills.add(fill)
+            }
         }
+        rebuildProgress()
         canvas.addView(progress, FrameLayout.LayoutParams(
             -1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP
         ))
@@ -476,24 +482,26 @@ class WrappedActivity : AppCompatActivity() {
             } else if (offset > 0) {
                 animator?.pause() // Last page stays available for share/save.
                 updateProgress(1f)
+            } else {
+                animator?.resume()
             }
         }
         fun toggleGenre() {
             showSummaryGenre = !showSummaryGenre
             designPrefs.edit().putBoolean("summary_genre", showSummaryGenre).apply()
-            // The genre-specific page must disappear when genres are hidden.
-            // Recreate only the viewer's page list, keeping the summary visible.
-            animator?.cancel()
-            dialog.dismiss()
+            // Keep the summary on screen. Rebuild the genre-dependent story
+            // sequence and progress bars without reopening or losing context.
+            pages = WrappedStoryRenderer.visiblePages(showSummaryGenre)
+            pageIndex = pages.indexOf(WrappedStoryRenderer.SUMMARY_PAGE)
+            rebuildProgress()
+            renderPage(false)
             showSummary(period, stats)
-            openStoryAtSummary()
         }
 
         // A single transparent gesture layer keeps navigation and interactions
         // working for both standard and parody styles.
         var downX = 0f
         var downY = 0f
-        var downAt = 0L
         val gesture = View(this).apply {
             contentDescription = "Swipe to navigate. Tap the genre section of the summary to toggle genres."
             isClickable = true
@@ -502,7 +510,6 @@ class WrappedActivity : AppCompatActivity() {
                     MotionEvent.ACTION_DOWN -> {
                         downX = event.x
                         downY = event.y
-                        downAt = android.os.SystemClock.uptimeMillis()
                         animator?.pause()
                         true
                     }
@@ -568,12 +575,6 @@ class WrappedActivity : AppCompatActivity() {
         dialog.show()
         dialog.window?.setLayout(-1, -1)
         renderPage(true)
-    }
-
-    private fun openStoryAtSummary() {
-        // Reserved for a genre toggle: the summary should remain the focus
-        // after changing the visible-page set rather than jumping to the intro.
-        openStory()
     }
 
     private fun shareCard(bitmap: Bitmap?) {
