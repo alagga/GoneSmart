@@ -116,6 +116,21 @@ and file paths stay in the companion's private local app storage.
 - No exact day-by-day replay, listening trends, top music across a deleted
   library, or retroactive reconstruction of 2026 without older snapshots.
 
+## 2026-12-02 Combined integration and build gate
+
+- Merged `feature/gmmp-wrapped-snapshots` into `integration/feature-testing`
+  with a two-parent merge commit `fdf5425c`. Integration kept its ID3,
+  genre audit, Local Affinity and shared companion button system changes.
+  The Wrapped setup tabs and dialog actions therefore use the integrated
+  `CompanionActionButtons` UI factory rather than the old branch-local
+  button styling.
+- The maintainer's standing workflow is recorded in `AGENTS.md`: merge
+  feature changes into integration after each feature commit, then validate
+  an **exact integration head** and deliver only the verified debug APK.
+  Main stays untouched. An integration build is not accepted on the strength
+  of an earlier feature-branch build.
+- Physical-device gesture and full-screen visual acceptance remains pending.
+
 ## 2026-12-02 Animated story viewer and shareable Top 5 card
 
 ### Implementation plan and acceptance requirements
