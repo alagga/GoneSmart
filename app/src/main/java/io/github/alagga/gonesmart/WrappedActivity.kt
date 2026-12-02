@@ -259,7 +259,7 @@ class WrappedActivity : AppCompatActivity() {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = rounded(surface, 24f)
             clipToOutline = true
-            setOnClickListener { openStory() }
+            setOnClickListener { openStory(startAtSummary = true) }
         }
         content.addView(storyPreview, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(275)
@@ -377,11 +377,13 @@ class WrappedActivity : AppCompatActivity() {
         }
     }
 
-    private fun openStory() {
+    private fun openStory(startAtSummary: Boolean = false) {
         val period = chosen ?: return
         val stats = summary ?: return
         var pages = WrappedStoryRenderer.visiblePages(showSummaryGenre)
-        var pageIndex = 0
+        var pageIndex = if (startAtSummary) {
+            pages.indexOf(WrappedStoryRenderer.SUMMARY_PAGE).coerceAtLeast(0)
+        } else 0
         var current: Bitmap? = null
         var animator: ValueAnimator? = null
         val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
