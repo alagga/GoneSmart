@@ -1,0 +1,111 @@
+package io.github.alagga.gonesmart
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+/** Companion-private persistent queue/cache. No GMMP SQL and no raw file writes. */
+internal class GenreAuditStore private constructor(context: Context) :
+    SQLiteOpenHelper(context.applicationContext, "genre_audit.db", null, 1) {
+    companion object {
+        @Volatile private var instance: GenreAuditStore? = null
+        fun get(context: Context): GenreAuditStore = instance ?: synchronized(this) {
+            instance ?: GenreAuditStore(context).also { instance = it }
+        }
+        private const val TTL = 30L * 24 * 60 * 60 * 1000
+    }
+    data class Query(val artist: String, val title: String) {
+        val key get() = GenreOnlinePolicy.queryKey(artist, title)
+    }
+    data class Cached(val tags: List<LastFmGenreTag>, val status: String)
+    data class State(val token: String, val mode: String, val status: String, val error: String,
+                     val total: Int, val done: Int, val blocked: Int) {
+        fun summary() = mode + " · " + done + " / " + total + " checked · " +
+            status.lowercase(java.util.Locale.ROOT) + (if (blocked > 0) " · " + blocked + " identity blocked" else "") +
+            (if (error.isNotBlank()) "\n" + error else "")
+    }
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE state (id INTEGER PRIMARY KEY, token TEXT NOT NULL, mode TEXT NOT NULL, status TEXT NOT NULL, error TEXT NOT NULL, blocked INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE queue (id INTEGER PRIMARY KEY, qkey TEXT NOT NULL, artist TEXT NOT NULL, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE INDEX queue_pending ON queue(done,id)")
+        db.execSQL("CREATE INDEX queue_identity ON queue(qkey)")
+        db.execSQL("CREATE TABLE cache (qkey TEXT PRIMARY KEY, tags TEXT NOT NULL, status TEXT NOT NULL, time INTEGER NOT NULL)")
+    }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = error("Unknown genre audit database version")
+    private fun cv(vararg pairs: Pair<String, String>) = ContentValues().apply { pairs.forEach { put(it.first, it.second) } }
+    @Synchronized fun state(): State? {
+        val db = readableDatabase
+        return db.rawQuery("SELECT token,mode,status,error,blocked,(SELECT COUNT(*) FROM queue),(SELECT COUNT(*) FROM queue WHERE done=1) FROM state WHERE id=1", null).use {
+            if (!it.moveToFirst()) null else State(it.getString(0),it.getString(1),it.getString(2),it.getString(3),it.getInt(5),it.getInt(6),it.getInt(4))
+        }
+    }
+    @Synchronized fun start(mode: GenreOnlinePolicy.Mode, queries: List<Query>, blocked: Int, fresh: Boolean): String {
+        require(queries.size <= 100_000)
+        val token = UUID.randomUUID().toString()
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("queue", null, null)
+            db.delete("cache", if (fresh) null else "time < ?", if (fresh) null else arrayOf((System.currentTimeMillis()-TTL).toString()))
+            for (q in queries) {
+                db.insertOrThrow("queue", null, cv("qkey" to q.key,"artist" to q.artist,"title" to q.title))
+            }
+            db.execSQL("UPDATE queue SET done=1 WHERE qkey IN (SELECT qkey FROM cache)")
+            db.insertWithOnConflict("state", null, cv("id" to "1","token" to token,"mode" to mode.label,
+                "status" to "RUNNING","error" to "","blocked" to blocked.toString()), SQLiteDatabase.CONFLICT_REPLACE)
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        return token
+    }
+    @Synchronized fun pause() {
+        writableDatabase.update("state",cv("status" to "PAUSED","error" to ""), "id=1 AND status='RUNNING'",null)
+    }
+    @Synchronized fun resume(): String? {
+        val token = UUID.randomUUID().toString()
+        val n = writableDatabase.update("state",cv("token" to token,"status" to "RUNNING","error" to ""),
+            "id=1 AND status IN ('PAUSED','FAILED','RUNNING')",null)
+        return token.takeIf { n == 1 }
+    }
+    @Synchronized fun active(token: String): Boolean =
+        readableDatabase.rawQuery("SELECT 1 FROM state WHERE id=1 AND token=? AND status='RUNNING'",arrayOf(token)).use { it.moveToFirst() }
+    @Synchronized fun next(token: String): Query? {
+        if (!active(token)) return null
+        return readableDatabase.rawQuery("SELECT artist,title FROM queue WHERE done=0 ORDER BY id LIMIT 1",null).use {
+            if (it.moveToFirst()) Query(it.getString(0),it.getString(1)) else null
+        }
+    }
+    @Synchronized fun finish(token: String, status: String, error: String = "") {
+        writableDatabase.update("state",cv("status" to status,"error" to error),"id=1 AND token=? AND status='RUNNING'",arrayOf(token))
+    }
+    @Synchronized fun complete(token: String, query: Query, result: LastFmGenreAuditResult): Boolean {
+        if (!active(token)) return false
+        val tags = JSONArray()
+        result.tags.take(100).forEach { tags.put(JSONObject().put("name",it.name).put("count",it.count)) }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.insertWithOnConflict("cache",null,cv("qkey" to query.key,"tags" to tags.toString(),
+                "status" to result.status,"time" to System.currentTimeMillis().toString()),SQLiteDatabase.CONFLICT_REPLACE)
+            db.update("queue",cv("done" to "1"),"qkey=?",arrayOf(query.key))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
+        return true
+    }
+    @Synchronized fun cache(): Map<String,Cached> {
+        val result = mutableMapOf<String,Cached>()
+        readableDatabase.rawQuery("SELECT qkey,tags,status FROM cache WHERE time>=?",arrayOf((System.currentTimeMillis()-TTL).toString())).use { c ->
+            while(c.moveToNext()) {
+                val arr = JSONArray(c.getString(1))
+                val tags = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let {
+                    LastFmGenreTag(it.optString("name"),it.optInt("count"))
+                } }
+                result[c.getString(0)] = Cached(tags,c.getString(2))
+            }
+        }
+        return result
+    }
+}

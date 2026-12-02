@@ -152,14 +152,8 @@ internal object TagAuditPolicy {
         TagAuditGenrePolicy.inspect(track)?.let { add(it) }
     }
 
-    fun genreSuggestion(track: TagAuditTrack, tags: List<LastFmGenreTag>): TagAuditFinding? {
-        val genres = TagAuditGenrePolicy.providerGenres(tags)
-        if (genres.isEmpty()) return null
-        val old = TagAuditGenrePolicy.tokens(track.genre).orEmpty().map(MetadataTextRules::key).toSet()
-        if (old == genres.map(MetadataTextRules::key).toSet()) return null
-        return TagAuditFinding("Genre", track.genre, genres.joinToString("; "),
-            "Last.fm exact-query track community tags; review genre and recording version", TagAuditConfidence.REVIEW)
-    }
+    fun genreSuggestion(track: TagAuditTrack, tags: List<LastFmGenreTag>): TagAuditFinding? =
+        GenreOnlinePolicy.suggestion(track, tags)
 
     fun canLookup(track: TagAuditTrack, evidence: TagAuditArtistEvidence = TagAuditArtistEvidence(),
                   local: List<TagAuditFinding> = TagAuditImportPolicy.inspect(track, evidence)) = TagAuditImportPolicy.canLookup(track, evidence, local) &&

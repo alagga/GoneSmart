@@ -82,16 +82,31 @@ internal object TagAuditGenrePolicy {
     }
 
     private val domain = Regex("""(?i)^(?:www\.)?[a-z0-9][a-z0-9.-]*\.(?:com|net|org|ru|pl|club|info|eu|de|in)$""")
-    private fun isPromo(value: String) = MetadataTextRules.linkMarker.containsMatchIn(value) ||
-        domain.matches(value.trim()) || value.contains(Regex("""(?i)\bspe+edy\s*edm\b|^@"""))
+    private val promoWhole = Regex("""(?i)(?:spe+edy\s*edm(?:\s+(?:19|20)\d{2})?|free\s*(?:download|dl)|official\s+(?:music\s+video|audio|video)|@[a-z0-9_.-]+|(?:https?://|www\.)[^\s]+)""")
+    private fun isPromo(value: String) = promoWhole.matches(value.trim()) || domain.matches(value.trim())
+    fun isMissing(value: String) = MetadataTextRules.missing(value) || key(value) in generic
+    fun isRemovable(value: String): Boolean {
+        val raw = value.trim()
+        if (isPromo(raw)) return true
+        val parts = raw.split(Regex("""\s*[;,]\s*""")).filter(String::isNotBlank)
+        return parts.isNotEmpty() && parts.any(::isPromo) && parts.all { isPromo(it) || isMissing(it) }
+    }
 
     fun inspect(track: TagAuditTrack): TagAuditFinding? {
         val raw = track.genre
-        if (MetadataTextRules.missing(raw) || key(raw) in generic)
+        if (isMissing(raw))
             return TagAuditFinding("Genre", raw, null, "Missing or non-specific genre", TagAuditConfidence.REVIEW)
+        if (isRemovable(raw)) return TagAuditFinding("Genre", raw, "",
+            "Explicit promotional genre; remove or replace after review", TagAuditConfidence.REVIEW, remove = true)
         val parsed = tokens(raw)
         if (parsed == null) {
-            val parts = raw.split(Regex("""\s*[;,/]\s*""")).filter(String::isNotBlank)
+            // Protect standalone URL tokens (including path slashes) before
+            // considering slash-delimited style lists; never drop mixed text.
+            val coarse = raw.split(Regex("""\s*[;,]\s*""")).filter(String::isNotBlank)
+            val parts = coarse.flatMap { part ->
+                if (isPromo(part) || tokens(part) != null) listOf(part)
+                else part.split(Regex("""\s*/\s*""")).filter(String::isNotBlank)
+            }
             // Preserve all recognizable genre information. Drop only explicit
             // promotional domains or non-specific placeholders, not unknown styles.
             val remaining = parts.filterNot { isPromo(it) || key(it) in generic || MetadataTextRules.missing(it) }

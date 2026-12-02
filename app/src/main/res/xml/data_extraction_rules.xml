@@ -3,11 +3,17 @@
     <cloud-backup>
         <!-- Never cloud-backup user-triggered traces or root capture consent. -->
         <exclude domain="file" path="diagnostic-capture/" />
+        <exclude domain="database" path="genre_audit.db" />
+        <exclude domain="database" path="genre_audit.db-wal" />
+        <exclude domain="database" path="genre_audit.db-shm" />
         <exclude domain="sharedpref" path="gonesmart_diagnostics.xml" />
     </cloud-backup>
     <device-transfer>
         <!-- Restore of consent would be unsafe on a different device. -->
         <exclude domain="file" path="diagnostic-capture/" />
+        <exclude domain="database" path="genre_audit.db" />
+        <exclude domain="database" path="genre_audit.db-wal" />
+        <exclude domain="database" path="genre_audit.db-shm" />
         <exclude domain="sharedpref" path="gonesmart_diagnostics.xml" />
     </device-transfer>
 </data-extraction-rules>

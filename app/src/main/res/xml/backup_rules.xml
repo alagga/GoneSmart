@@ -2,5 +2,8 @@
 <full-backup-content>
     <!-- Private diagnostic traces and consent state must never migrate between devices. -->
     <exclude domain="file" path="diagnostic-capture/" />
+        <exclude domain="database" path="genre_audit.db" />
+        <exclude domain="database" path="genre_audit.db-wal" />
+        <exclude domain="database" path="genre_audit.db-shm" />
     <exclude domain="sharedpref" path="gonesmart_diagnostics.xml" />
 </full-backup-content>

@@ -24,7 +24,7 @@ internal object TagReviewPolicy {
         }
         return grouped.mapNotNull { (field, values) ->
             val candidates = values.mapNotNull { finding ->
-                finding.proposed?.takeIf { it.isNotBlank() || (finding.remove && field == "Album" && finding.before.isNotBlank()) }
+                finding.proposed?.takeIf { it.isNotBlank() || (finding.remove && field in setOf("Album", "Genre") && finding.before.isNotBlank()) }
             }.distinct()
             val first = values.first()
             val candidate = candidates.singleOrNull()?.takeUnless { it.isEmpty() && values.size > 1 }
@@ -32,7 +32,7 @@ internal object TagReviewPolicy {
             val proposal = first.copy(proposed = candidate?.takeUnless { it == first.before },
                 reason = values.map { it.reason }.distinct().joinToString("; "),
                 confidence = if (conflict) TagAuditConfidence.REVIEW else first.confidence,
-                remove = !conflict && first.remove && field == "Album" && candidate == "" && first.before.isNotBlank())
+                remove = !conflict && first.remove && field in setOf("Album", "Genre") && candidate == "" && first.before.isNotBlank())
             val category = when {
                 field !in fields -> Category.OPTIONAL
                 proposal.remove -> Category.REMOVABLE
