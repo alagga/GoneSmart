@@ -51,15 +51,32 @@ class TagAuditGenrePolicyTest {
             assertEquals(old, expected, f.proposed)
             assertEquals(TagAuditConfidence.CLEAR_TEXT, f.confidence)
         }
-        assertNull(TagAuditGenrePolicy.inspect(track("Clapcrate.com"))!!.proposed)
+        assertTrue(TagAuditGenrePolicy.inspect(track("Clapcrate.com"))!!.remove)
     }
 
     @Test fun unknownAndPromoGenreNeverSilentlyDiscarded() {
-        for (value in listOf("Speeeedy Edm", "Other", "House; Unverified genre", "Music", "Dabstep.ru")) {
+        for (value in listOf("Other", "House; Unverified genre", "Music", "House Speedy EDM")) {
             val f = TagAuditGenrePolicy.inspect(track(value))!!
             assertNull(value, f.proposed)
             assertEquals(TagAuditConfidence.REVIEW, f.confidence)
         }
+    }
+
+    @Test fun explicitPromotionalOnlyGenreIsRemovableNotSafe() {
+        for (raw in listOf("Speedy EDM","Speeeedy Edm","Dabstep.ru","Free Download","https://example.com/music/track","Speedy EDM; Other")) {
+            val row = track(raw)
+            val finding = TagAuditGenrePolicy.inspect(row)!!
+            assertTrue(raw,finding.remove)
+            assertEquals("",finding.proposed)
+            assertEquals(TagReviewPolicy.Category.REMOVABLE,TagReviewPolicy.items(row,listOf(finding),setOf("Genre")).single { it.key.field == "Genre" }.category)
+        }
+        for (raw in listOf("Progressive House; Speedy EDM","House; https://example.com/music/track","House; Clapcrate.com")) {
+            val finding = TagAuditGenrePolicy.inspect(track(raw))!!
+            assertEquals(raw.substringBefore(';'),finding.proposed)
+            assertFalse(finding.remove)
+            assertEquals(TagAuditConfidence.CLEAR_TEXT,finding.confidence)
+        }
+        assertNull(TagAuditGenrePolicy.inspect(track("House; Speedy EDM; Unknown style"))!!.proposed)
     }
 
     @Test fun providerAllowsKnownStylesWithoutChangingAutoDjPolicy() {
