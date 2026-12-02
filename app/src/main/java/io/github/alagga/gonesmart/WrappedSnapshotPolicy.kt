@@ -2,6 +2,8 @@ package io.github.alagga.gonesmart
 
 import java.time.Instant
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -74,6 +76,35 @@ internal object WrappedSnapshotPolicy {
         val first = Instant.ofEpochMilli(period.start.capturedAt).atZone(zone).toLocalDate()
         val last = Instant.ofEpochMilli(period.end.capturedAt).atZone(zone).toLocalDate()
         return first to last
+    }
+
+    /** Separate late boundaries; a delayed ending is not implied by a late start. */
+    fun incompleteWarningMessage(
+        period: WrappedPeriod,
+        periodName: String,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): String? {
+        val (from, to) = incompleteSnapshotWindow(period, zone) ?: return null
+        val start = period.start ?: return null
+        val lateStart = !nearMonthBoundary(start.capturedAt, zone)
+        val lateEnd = !nearMonthBoundary(period.end.capturedAt, zone)
+        val dateFormat = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+
+        return buildString {
+            append("$periodName is incomplete.")
+            append("\n\n")
+            append("Snapshot dates: ${from.format(dateFormat)} – ${to.format(dateFormat)}.")
+            if (lateStart) {
+                append("\n\n")
+                append("The first snapshot was taken late, so plays from the beginning " +
+                    "of this period are missing.")
+            }
+            if (lateEnd) {
+                append("\n\n")
+                append("The ending snapshot was taken late, so plays after this period " +
+                    "may also be included.")
+            }
+        }
     }
 
     fun monthKey(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =

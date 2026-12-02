@@ -128,6 +128,73 @@ class WrappedSnapshotPolicyTest {
     }
 
     @Test
+    fun incompleteDialogHasRealParagraphsAndStartOnlyExplanation() {
+        val from = WrappedSnapshot(at("2026-11-29T18:00:00Z"),
+            listOf(song("/a.mp3", 3)))
+        val to = WrappedSnapshot(at("2026-12-01T10:00:00Z"),
+            listOf(song("/a.mp3", 5)))
+        val period = WrappedSnapshotPolicy.periods(
+            listOf(from, to), to, zone
+        ).single { it.key == "month:2026-11" }
+        val message = WrappedSnapshotPolicy.incompleteWarningMessage(
+            period, "November 2026", zone
+        )!!
+        assertTrue(message.startsWith("November 2026 is incomplete.\n\n"))
+        assertTrue(message.contains("Snapshot dates: 29 Nov 2026 – 1 Dec 2026."))
+        assertTrue(message.contains("The first snapshot was taken late"))
+        assertFalse(message.contains("The ending snapshot was taken late"))
+        assertFalse(message.contains("\\n")) // No literal backslash-n in the UI.
+    }
+
+    @Test
+    fun lateEndingOnlyWarningDoesNotClaimTheBeginningWasMissing() {
+        val from = WrappedSnapshot(at("2026-11-01T00:15:00Z"),
+            listOf(song("/a.mp3", 3)))
+        val to = WrappedSnapshot(at("2026-12-12T10:00:00Z"),
+            listOf(song("/a.mp3", 5)))
+        val period = WrappedSnapshotPolicy.periods(
+            listOf(from, to), to, zone
+        ).single { it.key == "month:2026-11" }
+        val message = WrappedSnapshotPolicy.incompleteWarningMessage(
+            period, "November 2026", zone
+        )!!
+        assertFalse(message.contains("The first snapshot was taken late"))
+        assertTrue(message.contains("The ending snapshot was taken late"))
+        assertTrue(message.contains("may also be included"))
+    }
+
+    @Test
+    fun bothLateBoundariesAreExplainedSeparately() {
+        val from = WrappedSnapshot(at("2026-11-29T18:00:00Z"),
+            listOf(song("/a.mp3", 3)))
+        val to = WrappedSnapshot(at("2026-12-12T10:00:00Z"),
+            listOf(song("/a.mp3", 5)))
+        val period = WrappedSnapshotPolicy.periods(
+            listOf(from, to), to, zone
+        ).single { it.key == "month:2026-11" }
+        val message = WrappedSnapshotPolicy.incompleteWarningMessage(
+            period, "November 2026", zone
+        )!!
+        assertTrue(message.contains("The first snapshot was taken late"))
+        assertTrue(message.contains("The ending snapshot was taken late"))
+    }
+
+    @Test
+    fun completeAndApproximatePeriodsNeverGetWarningText() {
+        val from = WrappedSnapshot(at("2026-11-03T09:00:00Z"),
+            listOf(song("/a.mp3", 3)))
+        val to = WrappedSnapshot(at("2026-12-05T18:00:00Z"),
+            listOf(song("/a.mp3", 5)))
+        val periods = WrappedSnapshotPolicy.periods(listOf(from, to), to, zone)
+        assertEquals(null, WrappedSnapshotPolicy.incompleteWarningMessage(
+            periods.single { it.key == "month:2026-11" }, "November 2026", zone
+        ))
+        assertEquals(null, WrappedSnapshotPolicy.incompleteWarningMessage(
+            periods.single { it.key == "all" }, "All time", zone
+        ))
+    }
+
+    @Test
     fun incompleteYearAndAllTimeUseDistinctLabels() {
         val first = WrappedSnapshot(at("2026-01-29T10:00:00Z"),
             listOf(song("/a.mp3", 3)))

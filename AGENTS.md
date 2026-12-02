@@ -26,6 +26,24 @@
 - `feature/smart-autodj-local-affinity`: Local Affinity and match-history work.
 - `integration/feature-testing`: combined device-test APK. Merge updated feature heads into it with real merge commits; do not merge it back into individual feature branches or main wholesale without explicit maintainer approval. Feature changes belong on the corresponding feature branch; integration-only conflict resolutions and CI wiring belong here. Use normal exact-head Build gates.
 
+### Continuous integration of feature work (maintainer request, 2026-12-02)
+
+- After **every new feature-branch commit**, merge that feature head into
+  `integration/feature-testing` with a real, non-squashed merge commit.
+  Preserve the integration branch's other changes and the shared companion
+  UI factory; resolve conflicting files by retaining both feature behaviors
+  and integration UI conventions. Never replace the integration tree with a
+  single feature branch, and do not merge integration into individual branches.
+- Run the normal **exact-head Build on the merged integration branch**
+  (unit tests, debug APK, unsigned release smoke and debug APK artifact).
+  Verify that the run SHA equals the current integration head, inspect
+  failures, and deliver **only that successful integration APK as an APK,
+  not a ZIP or old artifact**. If CI has not run, is blocked, or fails,
+  explicitly report that and do not pretend a valid APK exists. Keep the
+  feature branch separate, and never merge to `main` without request.
+- This is a per-edit workflow for future GoneSmart work, not an unattended
+  background monitor. Document relevant status in feature handoff docs.
+
 ### Music-library maintenance continuation
 
 Before working on the ID3 Tag Checker, shared metadata normalization or Date Added Reconstruction, read [the durable implementation contract and open-task checklist](docs/LIBRARY_MAINTENANCE_HANDOFF.md) together with [ID3 Tag Checker](docs/ID3_TAG_CHECKER.md) and [Date Added Reconstruction](docs/DATE_ADDED_RECONSTRUCTION.md). Keep the handoff current when requirements or implementation status change. Preview is not write authority; no Apply without verified native writer and durable undo.
