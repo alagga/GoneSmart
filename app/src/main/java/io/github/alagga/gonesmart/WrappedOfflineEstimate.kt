@@ -2,11 +2,12 @@ package io.github.alagga.gonesmart
 
 import java.util.Locale
 
-/** Counterfactual comparison only, not measured network traffic or emissions. */
+/** Hypothetical data comparison and deliberately fictional parody punchline. */
 internal data class WrappedOfflineEstimate(val megabytes: Double) {
     val gigabytes: Double get() = megabytes / 1000.0
-    val illustrativeKwh: Double get() = gigabytes * 0.1
-    val phoneCharges: Double get() = illustrativeKwh / 0.015
+    // Deliberately silly scale: one imaginary happy tree per 22 MB.
+    // This is not a carbon or environmental conversion.
+    val happyTrees: Long get() = (megabytes / 22.0).toLong().coerceAtLeast(0L)
 
     fun dataLabel(progress: Float = 1f): String {
         val fraction = progress.coerceIn(0f, 1f)
@@ -18,6 +19,16 @@ internal data class WrappedOfflineEstimate(val megabytes: Double) {
     companion object {
         // Decimal MB, 256,000 bits/s × 60 s / 8 / 1,000,000.
         fun fromMinutes(minutes: Long) = WrappedOfflineEstimate(minutes.coerceAtLeast(0L) * 1.92)
+
+        fun treePunchline(style: WrappedVisualStyle, trees: Long): String {
+            val subject = if (trees == 1L) "tree" else "trees"
+            val reaction = when (style) {
+                WrappedVisualStyle.NOT_DEEZER -> "probably dancing about it"
+                WrappedVisualStyle.NOT_APPLE_MUSIC -> "probably smiling about it"
+                else -> "probably happy about it"
+            }
+            return "$subject $reaction"
+        }
 
         fun countdown(minutes: Long, progress: Float): Long {
             val total = minutes.coerceAtLeast(0L)
