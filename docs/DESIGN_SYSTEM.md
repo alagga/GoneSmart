@@ -191,3 +191,8 @@ Creation-dialog input chrome must already have GMMP's current Aesthetic accent b
 Folder-creation fallback dialogs reuse MaterialDialogs' native input/action views. The GMMP/Aesthetic live `!mainColorAccent` is authoritative for focused input underline, cursor, TextInputLayout stroke, and enabled action-button text for the **entire visible lifetime** of the dialog. A bounded first-frame or N-draw correction is insufficient because Aesthetic can rewrite the focused state on a later user tap.
 
 The Cancel action is the existing MaterialDialogs `md_button_negative` view with GMMP's current `cancel` resource text. Do not synthesize a custom button or hard-code a translation/color. Keep the library's existing negative-action listener/auto-dismiss behavior and disabled-state styling.
+
+
+### 2026-12-03 Wrapped immersive viewer exception
+
+The maintainer requests a full-window story stage without a Close/Save header or reserved action row. Progress and the brief neutral swipe cue are viewer overlays; the bottom-centered Share action uses the existing shared primary button and fades in only after the current card completes. A small white right-arrow uses an accessible 48dp icon-only navigation target, not a normal labeled action button. The artwork/export renderer is independent of viewer overlays. The last arrow and Android Back dismiss the story. This exception is limited to the immersive Wrapped viewer; the normal companion button contract is unchanged. Device visual/accessibility acceptance is pending.
