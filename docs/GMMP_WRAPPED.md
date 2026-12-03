@@ -499,3 +499,7 @@ and arbitrary direct GMMP database access. This implementation instead
 presents unavailable calendar periods as unavailable. A future explicit opt-in
 service or history logger should be considered only if users want more exact
 recaps.
+
+## 2026-12-03 Parody visual identities and offline comparison
+
+All seven themes now have 13 story cards. The new offline card follows estimated track minutes; it counts those minutes down to zero streamed through GMMP local playback, then counts up estimated data not streamed at 256 kbps (1.92 decimal MB/min). The illustrative energy scenario assumes 0.1 kWh/GB of mobile-network transfer and 15 Wh per phone charge; animated battery icons are decorative, not a measured count. These assumptions are disclosed on the card/export. They do not measure actual energy saved or emissions avoided, account for downloads, caching, network type, or other apps. No tree or CO2 savings claim. No network request or new permission. The three parody designs now use distinct full-bleed compositions, typography and headers (mixtape cutouts, purple audio tiles, red translucent Replay-inspired panels), without brand logos or copied assets. Standard designs, summary, sharing, and swipe gating remain unchanged. Unit tests cover sequence, countdown and conversion. Device visual acceptance remains pending.

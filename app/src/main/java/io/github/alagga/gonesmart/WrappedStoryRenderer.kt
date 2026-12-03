@@ -25,15 +25,15 @@ internal enum class WrappedVisualStyle(
     SUNSET("Sunset", 0xFF963C54.toInt(), 0xFFFFA45F.toInt()),
     MIDNIGHT("Midnight", 0xFF0C1029.toInt(), 0xFF393F86.toInt()),
     NOT_SPOTIFY(
-        "Not Spotify", 0xFF101610.toInt(), 0xFF167A3C.toInt(),
+        "Not Spotify", 0xFF101510.toInt(), 0xFF173824.toInt(),
         Category.PARODY
     ),
     NOT_DEEZER(
-        "Not Deezer", 0xFF170F34.toInt(), 0xFF512886.toInt(),
+        "Not Deezer", 0xFF100B24.toInt(), 0xFF321464.toInt(),
         Category.PARODY
     ),
     NOT_APPLE_MUSIC(
-        "Not Apple Music", 0xFF35223F.toInt(), 0xFFC24E77.toInt(),
+        "Not Apple Music", 0xFF481324.toInt(), 0xFFA32750.toInt(),
         Category.PARODY
     );
 
@@ -70,7 +70,8 @@ internal object WrappedStoryRenderer {
         intArrayOf(0xFF1E124E.toInt(), 0xFFAA63E7.toInt()),
         intArrayOf(0xFF3A165A.toInt(), 0xFFAC438A.toInt()),
         intArrayOf(0xFF093C53.toInt(), 0xFF35AEB5.toInt()),
-        intArrayOf(0xFF3B266C.toInt(), 0xFFAF4AA3.toInt())
+        intArrayOf(0xFF3B266C.toInt(), 0xFFAF4AA3.toInt()),
+        intArrayOf(0xFF103B45.toInt(), 0xFF227B57.toInt())
     )
 
     const val SUMMARY_PAGE = 7
@@ -78,7 +79,8 @@ internal object WrappedStoryRenderer {
     const val PLAY_CHAPTER_PAGE = 9
     const val FAVORITES_CHAPTER_PAGE = 10
     const val REVIEW_CHAPTER_PAGE = 11
-    const val PAGE_COUNT = 12
+    const val OFFLINE_PAGE = 12
+    const val PAGE_COUNT = 13
 
     init {
         check(palettes.size == PAGE_COUNT) {
@@ -88,7 +90,7 @@ internal object WrappedStoryRenderer {
 
     /** Narrative beats are interleaved without changing the saved image page IDs. */
     fun visiblePages(): List<Int> =
-        listOf(0, PLAY_CHAPTER_PAGE, 1, 6, FAVORITES_CHAPTER_PAGE,
+        listOf(0, PLAY_CHAPTER_PAGE, 1, 6, OFFLINE_PAGE, FAVORITES_CHAPTER_PAGE,
             3, 2, 4, 5, REVIEW_CHAPTER_PAGE, SUMMARY_PAGE, OUTRO_PAGE)
 
     /** A swipe or explicit Next/Back action is required after each reveal. */
@@ -113,6 +115,7 @@ internal object WrappedStoryRenderer {
     fun pageDurationMs(page: Int): Long = when (page) {
         PLAY_CHAPTER_PAGE, FAVORITES_CHAPTER_PAGE, REVIEW_CHAPTER_PAGE -> 5500L
         SUMMARY_PAGE -> 16500L
+        OFFLINE_PAGE -> 15000L
         3, 4, 5 -> 11500L
         else -> 10000L
     }
@@ -211,69 +214,90 @@ internal object WrappedStoryRenderer {
                 }
             }
             WrappedVisualStyle.NOT_SPOTIFY -> {
-                // Bold black/green geometric shapes: original parody art,
-                // not a copied streaming-service layout or logo.
-                val rings = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFF76FF93.toInt()
-                    alpha = 125
-                    this.style = Paint.Style.STROKE
-                    strokeWidth = 30f
+                // Original visual mixtape: high-contrast cut-paper blocks,
+                // offset type panels, halftone and concentric record grooves.
+                val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+                val accent = intArrayOf(0xFFB4FA45.toInt(), 0xFFFF9ECA.toInt(),
+                    0xFFC1A7FF.toInt(), 0xFF35E877.toInt())[index % 4]
+                ink.color = accent
+                val cut = android.graphics.Path().apply {
+                    moveTo(660f, 0f); lineTo(1080f, 0f); lineTo(1080f, 525f)
+                    lineTo(870f, 420f); lineTo(740f, 105f); close()
                 }
-                for (i in 0..4) {
-                    canvas.drawCircle(880f, 610f, 200f + 83f * i, rings)
-                }
-                val slabs = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFFAAFF82.toInt()
-                    alpha = 55
-                }
+                canvas.drawPath(cut, ink)
+                ink.color = accent
+                ink.alpha = 185
                 canvas.save()
-                canvas.rotate(-17f, 510f, 1500f)
-                for (i in 0..4) {
-                    canvas.drawRoundRect(
-                        -100f, 1400f + 95f * i, 1200f, 1440f + 95f * i,
-                        24f, 24f, slabs
-                    )
-                }
+                canvas.rotate(-13f, 540f, 1420f)
+                canvas.drawRect(-170f, 1460f, 1250f, 1570f, ink)
+                canvas.drawRect(-170f, 1600f, 1250f, 1635f, ink)
                 canvas.restore()
+                ink.color = accent
+                ink.alpha = 38
+                for (row in 0..15) for (col in 0..9) {
+                    canvas.drawCircle(730f + col * 37f, 480f + row * 37f, 6f, ink)
+                }
+                ink.style = Paint.Style.STROKE
+                ink.strokeWidth = 12f
+                ink.alpha = 85
+                for (n in 0..6) canvas.drawCircle(1020f, 1140f, 130f + n * 68f, ink)
             }
             WrappedVisualStyle.NOT_DEEZER -> {
-                // Original colorful sound-bar composition.
-                val bars = intArrayOf(
-                    0xFFFFB053.toInt(), 0xFFE968D9.toInt(),
-                    0xFF8E8AFF.toInt(), 0xFF45BFEF.toInt()
-                )
-                for (i in 0 until 24) {
-                    val x = 64f + 41f * i
-                    val height = 130f + ((i * 71 + i * i * 13) % 330).toFloat()
-                    val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = bars[i % bars.size]
-                        alpha = 170
+                // Deep purple editorial layout with asymmetric, vivid
+                // rounded equalizer columns and stacked audio tiles.
+                val colors = intArrayOf(0xFFA66AFF.toInt(), 0xFFFF55B5.toInt(),
+                    0xFFFFA74D.toInt(), 0xFF55DDF7.toInt())
+                for (n in 0..8) {
+                    val h = 100f + ((n * 137 + index * 71) % 310)
+                    val x = 660f + n * 51f
+                    val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = colors[n % colors.size]; alpha = 220
                     }
-                    canvas.drawRoundRect(
-                        x, 1490f - height, x + 24f, 1490f, 12f, 12f, barPaint
-                    )
+                    canvas.drawRoundRect(x, 350f - h / 2f, x + 36f,
+                        350f + h / 2f, 18f, 18f, ink)
                 }
-                decoration.alpha = 27
-                canvas.drawCircle(890f, 430f, 400f, decoration)
+                for (n in 0..3) {
+                    val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = colors[(n + index) % colors.size]; alpha = 36
+                    }
+                    canvas.drawRoundRect(45f + n * 24f, 480f + n * 35f,
+                        1035f - n * 24f, 1420f - n * 35f, 68f, 68f, ink)
+                }
+                for (n in 0..15) {
+                    val h = 60f + ((n * 97 + index * 53) % 210)
+                    val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = colors[n % colors.size]; alpha = 110
+                    }
+                    canvas.drawRoundRect(n * 69f, 1920f - h,
+                        n * 69f + 48f, 1950f, 24f, 24f, ink)
+                }
             }
             WrappedVisualStyle.NOT_APPLE_MUSIC -> {
-                // Airy, soft translucent ribbons with no logos or copied UI.
-                val band = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFFFFD8E8.toInt()
-                    alpha = 65
-                    this.style = Paint.Style.STROKE
-                    strokeWidth = 60f
-                    strokeCap = Paint.Cap.ROUND
+                // Replay-inspired restrained type, glossy luminous red
+                // gradient and large translucent, rounded editorial surfaces.
+                val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = android.graphics.RadialGradient(950f, 150f, 680f,
+                        intArrayOf(0xBFFF788D.toInt(), 0x00FF788D),
+                        null, Shader.TileMode.CLAMP)
                 }
-                for (i in 0..5) {
-                    val left = -280f + 63f * i
-                    canvas.drawArc(
-                        left, 970f + i * 75f, 1260f + i * 38f,
-                        1880f + i * 36f, 205f, 130f, false, band
-                    )
+                canvas.drawRect(0f, 0f, 1080f, 1100f, glow)
+                val glass = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0x18FFFFFF
                 }
-                decoration.alpha = 45
-                canvas.drawCircle(930f, 420f, 330f, decoration)
+                canvas.drawRoundRect(40f, 450f, 1040f, 1390f, 82f, 82f, glass)
+                canvas.drawRoundRect(40f, 1420f, 1040f, 1795f, 82f, 82f, glass)
+                glass.style = Paint.Style.STROKE
+                glass.strokeWidth = 2f
+                glass.color = 0x30FFFFFF
+                canvas.drawRoundRect(40f, 450f, 1040f, 1390f, 82f, 82f, glass)
+                canvas.drawRoundRect(40f, 1420f, 1040f, 1795f, 82f, 82f, glass)
+                val ribbon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0x35FFD1DB
+                    style = Paint.Style.STROKE
+                    strokeWidth = 26f
+                }
+                for (n in 0..3) canvas.drawArc(660f + n * 35f, -250f,
+                    1370f + n * 35f, 520f, 70f, 240f, false, ribbon)
             }
             WrappedVisualStyle.MIDNIGHT -> {
                 decoration.alpha = 35
@@ -305,8 +329,14 @@ internal object WrappedStoryRenderer {
                 color = Color.WHITE
                 alpha = opacity
                 textSize = size
-                typeface = if (bold) Typeface.create("sans-serif-black", Typeface.BOLD)
-                    else Typeface.create("sans-serif", Typeface.NORMAL)
+                val family = when (style) {
+                    WrappedVisualStyle.NOT_SPOTIFY -> if (bold) "sans-serif-black" else "sans-serif-medium"
+                    WrappedVisualStyle.NOT_DEEZER -> if (bold) "sans-serif-condensed" else "sans-serif"
+                    WrappedVisualStyle.NOT_APPLE_MUSIC -> if (bold) "sans-serif-medium" else "sans-serif-light"
+                    else -> if (bold) "sans-serif-black" else "sans-serif"
+                }
+                typeface = Typeface.create(family, if (bold &&
+                    style != WrappedVisualStyle.NOT_APPLE_MUSIC) Typeface.BOLD else Typeface.NORMAL)
             }
         fun line(text: String, x: Float, y: Float, size: Float, bold: Boolean = false,
                  opacity: Int = 255, revealAt: Float = 0f) {
@@ -359,9 +389,27 @@ internal object WrappedStoryRenderer {
             }
         }
 
-        line("GMMP", 80f, 135f, 63f, true)
-        line("WRAPPED", 80f, 205f, 72f, true)
-        line("by GoneSmart", 80f, 255f, 31f, opacity = 220)
+        when (style) {
+            WrappedVisualStyle.NOT_SPOTIFY -> {
+                line("GMMP WRAPPED", 80f, 140f, 64f, true)
+                line("NOT SPOTIFY  /  LOCAL MIXTAPE", 80f, 220f, 29f, true)
+                line("by GoneSmart", 80f, 270f, 31f, opacity = 220)
+            }
+            WrappedVisualStyle.NOT_DEEZER -> {
+                line("GMMP", 80f, 135f, 65f, true)
+                line("MY LOCAL YEAR", 80f, 205f, 65f, true)
+                line("Not Deezer · by GoneSmart", 80f, 265f, 31f, opacity = 220)
+            }
+            WrappedVisualStyle.NOT_APPLE_MUSIC -> {
+                line("GMMP Replay", 80f, 160f, 70f, true)
+                line("Not Apple Music · by GoneSmart", 80f, 245f, 31f, opacity = 220)
+            }
+            else -> {
+                line("GMMP", 80f, 135f, 63f, true)
+                line("WRAPPED", 80f, 205f, 72f, true)
+                line("by GoneSmart", 80f, 255f, 31f, opacity = 220)
+            }
+        }
         line(displayPeriod(period), 80f, 348f, 37f, bold = true)
 
         val parodyTagline = tagline?.takeIf {
@@ -417,6 +465,51 @@ internal object WrappedStoryRenderer {
                     revealAt = 0.27f)
                 line("Based on track lengths and play counts.",
                     80f, 1070f, 38f, revealAt = 0.68f)
+            }
+            OFFLINE_PAGE -> {
+                val minutes = summary.estimatedMinutes.coerceAtLeast(0L)
+                val remaining = WrappedOfflineEstimate.countdown(minutes, motion)
+                val data = WrappedOfflineEstimate.fromMinutes(minutes)
+                line("MINUTES STREAMED", 80f, 525f, 65f, true, revealAt = 0.02f)
+                line(String.format(Locale.US, "%,d", remaining),
+                    80f, 735f, 155f, true, revealAt = 0.02f)
+                line("You didn't stream any of them.", 80f, 840f, 43f,
+                    revealAt = 0.34f)
+                line("Your local library did the work.", 80f, 900f, 35f,
+                    revealAt = 0.38f)
+                line("ESTIMATED DATA NOT STREAMED", 80f, 1015f, 37f, true,
+                    revealAt = 0.42f)
+                val dataProgress = ((motion - 0.43f) / 0.22f).coerceIn(0f, 1f)
+                line(data.dataLabel(dataProgress), 80f, 1140f, 94f, true,
+                    revealAt = 0.44f)
+                line("Compared with 256 kbps streaming", 80f, 1200f, 33f,
+                    revealAt = 0.56f)
+                line("ENERGY COMPARISON", 80f, 1310f, 38f, true, revealAt = 0.62f)
+                val chargeProgress = ((motion - 0.64f) / 0.21f).coerceIn(0f, 1f)
+                line("≈ ${String.format(Locale.US, "%,.0f", data.phoneCharges * chargeProgress)} phone charges",
+                    80f, 1400f, 63f, true, revealAt = 0.64f)
+                // Six illustrative batteries, not one icon per charge.
+                for (n in 0..5) {
+                    val opacity = fade(0.65f + n * 0.032f)
+                    val x = 80f + n * 151f
+                    val cell = paint(30f, opacity = (opacity * 255).toInt())
+                    cell.style = Paint.Style.STROKE
+                    cell.strokeWidth = 4f
+                    canvas.drawRoundRect(x, 1450f, x + 112f, 1507f, 9f, 9f, cell)
+                    cell.style = Paint.Style.FILL
+                    canvas.drawRoundRect(x + 115f, 1465f, x + 123f, 1492f, 3f, 3f, cell)
+                    val fill = ((motion - 0.65f - n * 0.032f) / 0.12f).coerceIn(0f, 1f)
+                    if (minutes > 0L && fill > 0f) {
+                        canvas.drawRoundRect(x + 7f, 1457f, x + 7f + 98f * fill,
+                            1500f, 4f, 4f, cell)
+                    }
+                }
+                line("Illustrative mobile-network scenario", 80f, 1570f, 32f,
+                    revealAt = 0.76f)
+                line("0.1 kWh/GB · 15 Wh per charge", 80f, 1620f, 30f,
+                    revealAt = 0.79f)
+                line("Not measured energy or CO₂ savings.", 80f, 1670f, 30f,
+                    revealAt = 0.82f)
             }
             SUMMARY_PAGE -> {
                 // All seven designs share this clean export. The tappable
