@@ -485,32 +485,52 @@ internal object WrappedStoryRenderer {
                     revealAt = 0.44f)
                 line("Compared with 256 kbps streaming", 80f, 1200f, 33f,
                     revealAt = 0.56f)
-                line("ENERGY COMPARISON", 80f, 1310f, 38f, true, revealAt = 0.62f)
-                val chargeProgress = ((motion - 0.64f) / 0.21f).coerceIn(0f, 1f)
-                line("≈ ${String.format(Locale.US, "%,.0f", data.phoneCharges * chargeProgress)} phone charges",
-                    80f, 1400f, 63f, true, revealAt = 0.64f)
-                // Six illustrative batteries, not one icon per charge.
-                for (n in 0..5) {
-                    val opacity = fade(0.65f + n * 0.032f)
-                    val x = 80f + n * 151f
-                    val cell = paint(30f, opacity = (opacity * 255).toInt())
-                    cell.style = Paint.Style.STROKE
-                    cell.strokeWidth = 4f
-                    canvas.drawRoundRect(x, 1450f, x + 112f, 1507f, 9f, 9f, cell)
-                    cell.style = Paint.Style.FILL
-                    canvas.drawRoundRect(x + 115f, 1465f, x + 123f, 1492f, 3f, 3f, cell)
-                    val fill = ((motion - 0.65f - n * 0.032f) / 0.12f).coerceIn(0f, 1f)
-                    if (minutes > 0L && fill > 0f) {
-                        canvas.drawRoundRect(x + 7f, 1457f, x + 7f + 98f * fill,
-                            1500f, 4f, 4f, cell)
-                    }
+                val treeProgress = ((motion - 0.62f) / 0.20f).coerceIn(0f, 1f)
+                val trees = animatedCount(data.happyTrees, treeProgress, 0f, 1f)
+                line(String.format(Locale.US, "%,d", trees), 80f, 1345f, 100f, true,
+                    revealAt = 0.62f)
+                line(WrappedOfflineEstimate.treePunchline(style, data.happyTrees),
+                    80f, 1410f, 41f, true, revealAt = 0.65f)
+
+                // A tiny original forest, staggered fade/slide entrance.
+                // All shapes live on the shared Canvas, including final PNGs.
+                val foliage = when (style) {
+                    WrappedVisualStyle.NOT_SPOTIFY -> intArrayOf(
+                        0xFFB4FA45.toInt(), 0xFF35E877.toInt(), 0xFF78D945.toInt())
+                    WrappedVisualStyle.NOT_DEEZER -> intArrayOf(
+                        0xFF55DDF7.toInt(), 0xFFA66AFF.toInt(), 0xFF7DF0AC.toInt())
+                    else -> intArrayOf(
+                        0xFFB8F2B1.toInt(), 0xFF79D4A2.toInt(), 0xFFE0F8C0.toInt())
                 }
-                line("Illustrative mobile-network scenario", 80f, 1570f, 32f,
-                    revealAt = 0.76f)
-                line("0.1 kWh/GB · 15 Wh per charge", 80f, 1620f, 30f,
-                    revealAt = 0.79f)
-                line("Not measured energy or CO₂ savings.", 80f, 1670f, 30f,
-                    revealAt = 0.82f)
+                val treePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                val trunkColor = 0xFFB98665.toInt()
+                if (data.happyTrees > 0L) for (n in 0 until 5) {
+                    val opacity = fade(0.69f + n * 0.035f)
+                    if (opacity <= 0f) continue
+                    val x = 170f + n * 185f
+                    val base = 1650f + (1f - opacity) * 55f
+                    val size = if (n % 2 == 0) 1f else 0.78f
+                    canvas.save()
+                    canvas.translate(x, base)
+                    canvas.scale(size, size)
+                    treePaint.color = trunkColor
+                    treePaint.alpha = (opacity * 255).toInt()
+                    canvas.drawRoundRect(-13f, -72f, 13f, 0f, 6f, 6f, treePaint)
+                    treePaint.color = foliage[n % foliage.size]
+                    treePaint.alpha = (opacity * 255).toInt()
+                    val crown = android.graphics.Path().apply {
+                        moveTo(0f, -190f)
+                        lineTo(53f, -113f)
+                        lineTo(28f, -113f)
+                        lineTo(72f, -48f)
+                        lineTo(-72f, -48f)
+                        lineTo(-28f, -113f)
+                        lineTo(-53f, -113f)
+                        close()
+                    }
+                    canvas.drawPath(crown, treePaint)
+                    canvas.restore()
+                }
             }
             SUMMARY_PAGE -> {
                 // All seven designs share this clean export. The tappable
