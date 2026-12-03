@@ -440,17 +440,74 @@ class WrappedActivity : AppCompatActivity() {
             }
         }
 
-        val introHint = text(
-            "‹     Swipe to navigate     ›\nSwipe left for next · right for previous\n\nTap to start",
-            16f, true
-        ).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(18), dp(18), dp(18), dp(18))
-            background = rounded(0xEE44444A.toInt(), 18f)
+        // Viewer-only scrim: the current theme's actual artwork stays visible
+        // beneath a full-screen tap target, with no separate card or panel.
+        val introHint = FrameLayout(this).apply {
+            setBackgroundColor(0x88000000.toInt())
             visibility = View.GONE
+            isClickable = true
             isFocusable = true
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            contentDescription = "Swipe left for next, swipe right for previous. Tap to start."
+            contentDescription = "Swipe right to go back. Swipe left to continue. Tap anywhere to start."
+        }
+        fun introLabel(label: String, size: Float, bold: Boolean = false) =
+            text(label, size, bold, color = Color.WHITE).apply {
+                gravity = Gravity.CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                isClickable = false
+                isFocusable = false
+            }
+        fun swipeHint(arrow: String, label: String) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            addView(introLabel(arrow, 44f), LinearLayout.LayoutParams(-1, -2))
+            addView(introLabel(label, 14f, true), LinearLayout.LayoutParams(-1, -2))
+        }
+        val introContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(16), dp(12), dp(16))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            addView(introLabel("Swipe to navigate", 17f, true),
+                LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
+            val hints = LinearLayout(this@WrappedActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(swipeHint("‹", "Swipe right\nto go back"),
+                    LinearLayout.LayoutParams(0, -2, 1f))
+                addView(introLabel("Tap anywhere\nto start", 19f, true),
+                    LinearLayout.LayoutParams(0, -2, 1.35f))
+                addView(swipeHint("›", "Swipe left\nto continue"),
+                    LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            addView(hints, LinearLayout.LayoutParams(-1, -2))
+        }
+        introHint.addView(introContent, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+        val introTouchSlop = android.view.ViewConfiguration.get(this).scaledTouchSlop.toFloat()
+        var introDownX = 0f
+        var introDownY = 0f
+        var introTap = false
+        introHint.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    introDownX = event.x
+                    introDownY = event.y
+                    introTap = true
+                }
+                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                    introTap = introTap && WrappedStoryPlayback.isIntroTap(
+                        event.x - introDownX, event.y - introDownY, introTouchSlop
+                    )
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        if (introTap) view.performClick()
+                        introTap = false
+                    }
+                }
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> introTap = false
+            }
+            // Even swipes and taps during fade-out must never reach the story.
+            true
         }
         lateinit var genreHint: TextView
         lateinit var gesture: View
@@ -498,6 +555,7 @@ class WrappedActivity : AppCompatActivity() {
             fun startReveal() {
                 if (!dialog.isShowing) return
                 introHint.visibility = View.GONE
+                gesture.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                 val revealAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                     duration = WrappedStoryRenderer.pageDurationMs(page)
                     interpolator = android.view.animation.LinearInterpolator()
@@ -540,6 +598,7 @@ class WrappedActivity : AppCompatActivity() {
                 introHint.alpha = 1f
                 introHint.isEnabled = true
                 introHint.visibility = View.VISIBLE
+                gesture.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 introHint.setOnClickListener {
                     if (playback.awaitingIntro && introHint.isEnabled) {
                         introHint.isEnabled = false
@@ -646,10 +705,6 @@ class WrappedActivity : AppCompatActivity() {
         }
         stage.addView(gesture, FrameLayout.LayoutParams(-1, -1))
         stage.addView(progress, FrameLayout.LayoutParams(-1, dp(30), Gravity.TOP))
-        stage.addView(introHint, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply {
-            marginStart = dp(24)
-            marginEnd = dp(24)
-        })
         stage.addView(genreHint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
             topMargin = dp(32)
             marginEnd = dp(14)
@@ -671,6 +726,8 @@ class WrappedActivity : AppCompatActivity() {
             marginStart = dp(64)
             marginEnd = dp(64)
         })
+        // Last child covers every in-window pixel, including the progress strip.
+        stage.addView(introHint, FrameLayout.LayoutParams(-1, -1))
         dialog.setOnDismissListener {
             animator?.cancel()
             share.animate().cancel()

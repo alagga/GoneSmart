@@ -42,6 +42,10 @@ internal class WrappedStoryPlayback(startAtSummary: Boolean) {
             else -> 0
         }
 
+        /** Onboarding accepts a stationary tap, not a drag in any direction. */
+        fun isIntroTap(dx: Float, dy: Float, touchSlop: Float): Boolean =
+            dx * dx + dy * dy <= touchSlop * touchSlop
+
         /** Taps and mostly vertical gestures never navigate. */
         fun navigationOffset(dx: Float, dy: Float, threshold: Float): Int =
             if (kotlin.math.abs(dx) > threshold &&

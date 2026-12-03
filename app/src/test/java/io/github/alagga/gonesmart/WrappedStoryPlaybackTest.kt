@@ -20,6 +20,15 @@ class WrappedStoryPlaybackTest {
         assertTrue(WrappedStoryPlayback(false).startPage(0))
     }
 
+    @Test fun introAcceptsTapsButNotDragsInAnyDirection() {
+        assertTrue(WrappedStoryPlayback.isIntroTap(0f, 0f, 8f))
+        assertTrue(WrappedStoryPlayback.isIntroTap(3f, 4f, 8f))
+        assertFalse(WrappedStoryPlayback.isIntroTap(-54f, 0f, 8f))
+        assertFalse(WrappedStoryPlayback.isIntroTap(54f, 0f, 8f))
+        assertFalse(WrappedStoryPlayback.isIntroTap(0f, 54f, 8f))
+        assertFalse(WrappedStoryPlayback.isIntroTap(7f, 7f, 8f))
+    }
+
     @Test fun directSummarySkipsHintEvenWhenLaterReturningToIntro() {
         val playback = WrappedStoryPlayback(true)
         assertFalse(playback.startPage(10))
