@@ -43,4 +43,31 @@ class WrappedStoryPlaybackTest {
                 WrappedStoryPlayback.swipeOffset(120f)))
         }
     }
+
+    @Test fun previewIsDesignIntroNotTopFiveStatistics() {
+        assertEquals(0, WrappedStoryPlayback.PREVIEW_PAGE)
+        assertTrue(WrappedStoryPlayback.PREVIEW_PAGE != WrappedStoryRenderer.SUMMARY_PAGE)
+    }
+
+    @Test fun genreCanOnlyToggleOnCompletedSummaryAndHintOnlyWhenHidden() {
+        val playback = WrappedStoryPlayback(false)
+        val summary = WrappedStoryRenderer.SUMMARY_PAGE
+        playback.startPage(10)
+        assertFalse(playback.canToggleGenre(summary))
+        assertFalse(playback.showGenreHint(summary, false))
+        playback.finishReveal()
+        assertTrue(playback.canToggleGenre(summary))
+        assertFalse(playback.showGenreHint(summary, true))
+        assertTrue(playback.showGenreHint(summary, false))
+        assertFalse(playback.showGenreHint(WrappedStoryRenderer.OUTRO_PAGE, false))
+        // Repeated visibility flips keep the current reveal complete.
+        repeat(5) {
+            assertTrue(playback.showGenreHint(summary, false))
+            assertFalse(playback.showGenreHint(summary, true))
+            assertTrue(playback.controlsVisible)
+        }
+        playback.startPage(11)
+        assertFalse(playback.canToggleGenre(summary))
+        assertFalse(playback.showGenreHint(summary, false))
+    }
 }
