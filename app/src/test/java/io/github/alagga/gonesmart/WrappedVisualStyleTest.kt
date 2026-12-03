@@ -38,7 +38,7 @@ class WrappedVisualStyleTest {
 
     @Test
     fun storyIncludesSummaryAndOutroForEveryDesign() {
-        assertEquals(13, WrappedStoryRenderer.PAGE_COUNT)
+        assertEquals(14, WrappedStoryRenderer.PAGE_COUNT)
         assertEquals(7, WrappedVisualStyle.entries.size)
         val standard = listOf(0, 9, 1, 6, 10, 3, 2, 4, 5, 11, 7, 8)
         val parody = listOf(0, 9, 1, 6, 12, 10, 3, 2, 4, 5, 11, 7, 8)
@@ -48,6 +48,10 @@ class WrappedVisualStyleTest {
                 parody else standard, pages)
             assertEquals(WrappedStoryRenderer.SUMMARY_PAGE, pages[pages.lastIndex - 1])
             assertEquals(WrappedStoryRenderer.OUTRO_PAGE, pages.last())
+            val withAge = WrappedStoryRenderer.visiblePages(style, true)
+            assertEquals(pages.size + 1, withAge.size)
+            assertEquals(pages, withAge.filter { it != WrappedStoryRenderer.MUSIC_AGE_PAGE })
+            assertEquals(WrappedStoryRenderer.MUSIC_AGE_PAGE, withAge[withAge.indexOf(5) + 1])
         }
     }
 
