@@ -38,6 +38,17 @@ class WrappedMusicAgeTest {
         assertEquals(2018, result.startYear)
         assertEquals(20, result.years)
     }
+    @Test fun missingAgeExplainsWhyItWasOmitted() {
+        val missing = summary((0..4).map { track(it, 0, 10) })
+        assertNull(missing.musicAge)
+        assertTrue(missing.musicAgeStatus.contains("No valid release years"))
+        val sparse = summary((0..4).map { track(it, 1980 + it * 10, 10) })
+        assertNull(sparse.musicAge)
+        assertTrue(sparse.musicAgeStatus.contains("No five-year era"))
+        val valid = summary((0..4).map { track(it, 2022 + it, 10) })
+        assertNotNull(valid.musicAge)
+        assertTrue(valid.musicAgeStatus.contains("100%"))
+    }
     @Test fun enrichmentPreservesCountersTimestampAndRejectsChangedTrack() {
         val original = snapshot((0..5).map { track(it, 0, 10) }).copy(releaseYearsCaptured = false)
         val updated = snapshot((0..5).map { track(it, 2010 + it % 5, 999) }

@@ -27,7 +27,8 @@ internal data class WrappedTrack(
 internal data class WrappedSnapshot(
     val capturedAt: Long,
     val tracks: List<WrappedTrack>,
-    val releaseYearsCaptured: Boolean = false
+    val releaseYearsCaptured: Boolean = false,
+    val releaseYearCaptureVersion: Int = 0
 )
 
 internal data class WrappedPeriod(
@@ -50,7 +51,8 @@ internal data class WrappedSummary(
     val albums: List<WrappedRank>,
     val genres: List<WrappedRank>,
     val excludedUnmatchedTracks: Int,
-    val musicAge: WrappedMusicAge? = null
+    val musicAge: WrappedMusicAge? = null,
+    val musicAgeStatus: String = "Not enough release-year data."
 )
 
 internal object WrappedSnapshotPolicy {
@@ -228,6 +230,7 @@ internal object WrappedSnapshotPolicy {
             .sortedWith(compareByDescending<WrappedSong> { it.count }.thenBy { it.title })
             .take(10)
 
+        val age = WrappedMusicAge.assess(counted, period, metadata)
         return WrappedSummary(
             plays = counted.sumOf { it.second },
             estimatedMinutes = counted.sumOf { (track, count) ->
@@ -241,7 +244,8 @@ internal object WrappedSnapshotPolicy {
             albums = rankings { listOf(it.album) },
             genres = rankings { it.genre.split(",") },
             excludedUnmatchedTracks = excluded,
-            musicAge = WrappedMusicAge.calculate(counted, period, metadata)
+            musicAge = age.age,
+            musicAgeStatus = age.status
         )
     }
 }

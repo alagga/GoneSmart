@@ -43,28 +43,19 @@ internal object WrappedSnapshotCollector {
         if (previous > 0L &&
             WrappedSnapshotPolicy.monthKey(previous) ==
                 WrappedSnapshotPolicy.monthKey(capturedAt) &&
-            status.getBoolean(WrappedTransfer.KEY_RELEASE_YEARS)
+            status.getInt(WrappedTransfer.KEY_RELEASE_YEAR_VERSION) >= WrappedMusicAge.CAPTURE_VERSION
         ) {
             // One snapshot per month is intentional. Do not repeatedly scan
             // the library just because the Auto-DJ hook is active.
             return true
         }
 
-        // Verified track_year column; missing schemas must not break Wrapped.
-        val hasReleaseYear = runCatching {
-            GmmpReadOnlySql.query(autoDj, "PRAGMA table_info(tracks)") { cursor ->
-                val name = cursor.getColumnIndexOrThrow("name")
-                var found = false
-                while (cursor.moveToNext()) {
-                    if (cursor.getString(name).equals("track_year", ignoreCase = true)) found = true
-                }
-                found
-            }
-        }.getOrDefault(false)
-        val query = QUERY.trimIndent().replace("RELEASE_YEAR_EXPRESSION",
-            if (hasReleaseYear) "t.track_year" else "NULL")
-        val tracks = runCatching {
-            GmmpReadOnlySql.query(autoDj, query) { cursor ->
+        // Query the verified track_year directly, as the library reader does.
+        // PRAGMA may be rejected by some Room wrappers. A schema fallback
+        // preserves all other Wrapped data if the optional column is absent.
+        fun readTracks(expression: String): List<WrappedTrack> =
+            GmmpReadOnlySql.query(autoDj, QUERY.trimIndent().replace(
+                "RELEASE_YEAR_EXPRESSION", expression)) { cursor ->
                 val id = cursor.getColumnIndexOrThrow("song_id")
                 val path = cursor.getColumnIndexOrThrow("track_uri")
                 val title = cursor.getColumnIndexOrThrow("track_name")
@@ -93,9 +84,16 @@ internal object WrappedSnapshotCollector {
                     }
                 }
             }
-        }.onFailure {
-            Log.w(TAG, "Wrapped read-only library snapshot unavailable", it)
-        }.getOrNull() ?: return false
+        val dated = runCatching { readTracks("t.track_year") }
+        val tracks = dated.getOrElse {
+            Log.w(TAG, "Wrapped release-year query failed; retrying base snapshot", it)
+            runCatching { readTracks("NULL") }.onFailure { error ->
+                Log.w(TAG, "Wrapped read-only library snapshot unavailable", error)
+            }.getOrNull() ?: return false
+        }
+        Log.i(TAG, "Wrapped release-year coverage | valid=" +
+            tracks.count { it.releaseYear in 1901..java.time.Year.now().value } +
+            " | total=" + tracks.size + " | yearQuery=" + dated.isSuccess)
 
         if (tracks.isEmpty() || tracks.size > 100_000) return false
         val session = UUID.randomUUID().toString()
@@ -107,7 +105,8 @@ internal object WrappedSnapshotCollector {
             putString(WrappedTransfer.KEY_SESSION, session)
             putLong(WrappedTransfer.KEY_CAPTURED, capturedAt)
             putInt(WrappedTransfer.KEY_EXPECTED, tracks.size)
-            putBoolean(WrappedTransfer.KEY_RELEASE_YEARS, true)
+            putBoolean(WrappedTransfer.KEY_RELEASE_YEARS, dated.isSuccess)
+            putInt(WrappedTransfer.KEY_RELEASE_YEAR_VERSION, WrappedMusicAge.CAPTURE_VERSION)
         }
         if (!send(WrappedTransfer.BEGIN, begin)) return false
         tracks.chunked(40).forEachIndexed { index, chunk ->

@@ -132,12 +132,12 @@ class WrappedActivity : AppCompatActivity() {
         Thread({
             val store = WrappedSnapshotStore(applicationContext)
             var latest = store.latest()
-            if (latest != null && !latest.releaseYearsCaptured) {
+            if (latest != null && latest.releaseYearCaptureVersion < WrappedMusicAge.CAPTURE_VERSION) {
                 WrappedCaptureRequest.send(applicationContext)
                 // Bounded wait for a live host; old recaps remain usable.
                 repeat(5) {
                     if (isFinishing || isDestroyed) return@Thread
-                    if (latest?.releaseYearsCaptured != true) {
+                    if ((latest?.releaseYearCaptureVersion ?: 0) < WrappedMusicAge.CAPTURE_VERSION) {
                         Thread.sleep(1000L)
                         latest = store.latest() ?: latest
                     }
@@ -353,6 +353,23 @@ class WrappedActivity : AppCompatActivity() {
             "Approx. ${stats.estimatedMinutes} minutes of music",
             13f
         ))
+        gap(summaryPanel, 16)
+        summaryPanel.addView(text("MUSIC AGE", 16f, true, accent))
+        val musicAge = stats.musicAge
+        summaryPanel.addView(text(
+            if (musicAge != null) "${musicAge.years} years old · ${musicAge.startYear}–${musicAge.startYear + 4}"
+            else "Not calculable", 18f, true
+        ))
+        gap(summaryPanel, 5)
+        summaryPanel.addView(text(stats.musicAgeStatus, 13f))
+        if (musicAge == null &&
+            (latestMetadata?.releaseYearCaptureVersion ?: 0) < WrappedMusicAge.CAPTURE_VERSION
+        ) {
+            gap(summaryPanel, 5)
+            summaryPanel.addView(text(
+                "Release-year refresh pending. Open GMMP, then reopen Wrapped.", 13f
+            ))
+        }
         if (stats.excludedUnmatchedTracks > 0) {
             gap(summaryPanel, 7)
             summaryPanel.addView(text(
