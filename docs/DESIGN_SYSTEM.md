@@ -202,3 +202,5 @@ The subsequent compact preview uses the intro design artwork at 170dp without a 
 The standalone genre story card is always present; the persisted visibility preference affects only the Top 5 summary field and its PNG.
 
 Device feedback 2026-12-03 supersedes the earlier immersive viewer details: full-window current-page artwork gradient/decorations with proportional inset text, explicit tap-to-start swipe onboarding, horizontal swipe-only navigation (leftward advances), no edge taps or Next button. The finished summary defaults to visible genre per viewer session and shows an unobtrusive top-right hide/show text. The standalone genre card and 9:16 export are unchanged.
+
+The offline comparison card shares the full-bleed renderer and export path. Parody styles use distinct typography, original graphic motifs and headers, without third-party logos; ordinary companion buttons remain unchanged. Energy comparison is explicitly illustrative, with assumptions visible on the artwork.
