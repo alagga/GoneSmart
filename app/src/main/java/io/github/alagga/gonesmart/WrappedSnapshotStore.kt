@@ -42,7 +42,16 @@ internal class WrappedSnapshotStore(private val context: Context) {
         val monthly = File(folder, "month-$month.json")
         // Keep the earliest sample of each month as the baseline, never overwrite.
         if (!monthly.exists()) write(monthly, snapshot)
-        write(File(folder, "latest.json"), snapshot)
+        val latestFile = File(folder, "latest.json")
+        val previous = read(latestFile)
+        val saved = if (previous != null &&
+            WrappedSnapshotPolicy.monthKey(previous.capturedAt) == month &&
+            snapshot.releaseYearsCaptured && !previous.releaseYearsCaptured
+        ) {
+            // Metadata only: keep the original counters and timestamp.
+            WrappedMusicAge.enrichSnapshot(previous, snapshot)
+        } else snapshot
+        write(latestFile, saved)
     }
 
     private fun read(file: File): WrappedSnapshot? {
@@ -55,14 +64,16 @@ internal class WrappedSnapshotStore(private val context: Context) {
                 capturedAt = json.getLong("capturedAt"),
                 tracks = (0 until entries.length()).map { i ->
                     WrappedTransfer.decodeTrack(entries.getJSONObject(i))
-                }
+                },
+                releaseYearsCaptured = json.optBoolean("releaseYearsCaptured", false)
             )
         }.getOrNull()
     }
 
     private fun write(file: File, snapshot: WrappedSnapshot) {
-        val json = JSONObject().put("schema", 1)
+        val json = JSONObject().put("schema", 2)
             .put("capturedAt", snapshot.capturedAt)
+            .put("releaseYearsCaptured", snapshot.releaseYearsCaptured)
         val tracks = JSONArray()
         snapshot.tracks.forEach { tracks.put(WrappedTransfer.encodeTrack(it)) }
         json.put("tracks", tracks)
@@ -91,6 +102,7 @@ internal object WrappedTransfer {
     const val FINISH = "finish"
     const val KEY_OK = "ok"
     const val KEY_CAPTURED = "captured"
+    const val KEY_RELEASE_YEARS = "releaseYearsCaptured"
     const val KEY_SESSION = "session"
     const val KEY_BATCH = "batch"
     const val KEY_ROWS = "rows"
@@ -164,6 +176,7 @@ internal object WrappedTransfer {
         .put("genre", track.genre.take(300))
         .put("duration", track.durationMs)
         .put("plays", track.playCount)
+        .put("releaseYear", track.releaseYear)
 
     fun decodeTrack(json: JSONObject): WrappedTrack = WrappedTrack(
         id = json.getLong("id"),
@@ -173,7 +186,8 @@ internal object WrappedTransfer {
         album = json.optString("album"),
         genre = json.optString("genre"),
         durationMs = json.optLong("duration"),
-        playCount = json.getInt("plays")
+        playCount = json.getInt("plays"),
+        releaseYear = json.optInt("releaseYear", 0)
     )
 
     fun reply(ok: Boolean, capturedAt: Long = 0L): Bundle = Bundle().apply {
@@ -193,6 +207,7 @@ internal object WrappedSnapshotEndpoint {
         val capturedAt: Long,
         val expected: Int,
         val startedAt: Long,
+        val releaseYearsCaptured: Boolean,
         val rows: MutableList<WrappedTrack> = ArrayList(),
         var sequence: Int = 0
     )
@@ -202,7 +217,10 @@ internal object WrappedSnapshotEndpoint {
     fun process(app: Context, method: String, b: Bundle?, caller: Int): Bundle {
         val store = WrappedSnapshotStore(app)
         if (method == WrappedTransfer.STATUS) {
-            return WrappedTransfer.reply(true, store.latest()?.capturedAt ?: 0L)
+            val latest = store.latest()
+            return WrappedTransfer.reply(true, latest?.capturedAt ?: 0L).apply {
+                putBoolean(WrappedTransfer.KEY_RELEASE_YEARS, latest?.releaseYearsCaptured == true)
+            }
         }
         val payload = b ?: return WrappedTransfer.reply(false)
         return try {
@@ -216,7 +234,8 @@ internal object WrappedSnapshotEndpoint {
                         expected !in 1..100_000
                     ) return WrappedTransfer.reply(false)
                     pending = Pending(id, caller, timestamp, expected,
-                        android.os.SystemClock.elapsedRealtime())
+                        android.os.SystemClock.elapsedRealtime(),
+                        payload.getBoolean(WrappedTransfer.KEY_RELEASE_YEARS))
                     WrappedTransfer.reply(true)
                 }
                 WrappedTransfer.APPEND -> {
@@ -236,7 +255,7 @@ internal object WrappedSnapshotEndpoint {
                     val p = validatedPending(payload, caller)
                         ?: return WrappedTransfer.reply(false)
                     if (p.rows.size != p.expected) return WrappedTransfer.reply(false)
-                    store.save(WrappedSnapshot(p.capturedAt, p.rows.toList()))
+                    store.save(WrappedSnapshot(p.capturedAt, p.rows.toList(), p.releaseYearsCaptured))
                     runCatching {
                         WrappedNoticeStore.onSnapshotSaved(app, store)
                     }.onFailure {

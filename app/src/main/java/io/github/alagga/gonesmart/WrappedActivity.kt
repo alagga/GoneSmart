@@ -45,6 +45,7 @@ class WrappedActivity : AppCompatActivity() {
     private var choices: List<Choice> = emptyList()
     private var chosen: WrappedPeriod? = null
     private var summary: WrappedSummary? = null
+    private var latestMetadata: WrappedSnapshot? = null
     private var previewBitmap: Bitmap? = null
     private var reloadAfterGmmp = false
     private val designPrefs by lazy {
@@ -130,7 +131,18 @@ class WrappedActivity : AppCompatActivity() {
         content.addView(loading)
         Thread({
             val store = WrappedSnapshotStore(applicationContext)
-            val latest = store.latest()
+            var latest = store.latest()
+            if (latest != null && !latest.releaseYearsCaptured) {
+                WrappedCaptureRequest.send(applicationContext)
+                // Bounded wait for a live host; old recaps remain usable.
+                repeat(5) {
+                    if (isFinishing || isDestroyed) return@Thread
+                    if (latest?.releaseYearsCaptured != true) {
+                        Thread.sleep(1000L)
+                        latest = store.latest() ?: latest
+                    }
+                }
+            }
             val monthly = store.monthly()
             if (latest == null) {
                 // Do not depend on a future queue refill or Auto-DJ restart.
@@ -191,6 +203,7 @@ class WrappedActivity : AppCompatActivity() {
             return
         }
 
+        latestMetadata = latest
         val available = WrappedSnapshotPolicy.selectablePeriods(
             WrappedSnapshotPolicy.periods(monthly, latest)
         )
@@ -287,7 +300,7 @@ class WrappedActivity : AppCompatActivity() {
         // initial Spinner selection event after explicit initialization.
         if (chosen?.key == period.key && summary != null) return
         chosen = period
-        summary = WrappedSnapshotPolicy.summarize(period)
+        summary = WrappedSnapshotPolicy.summarize(period, latestMetadata)
         showSummary(period, summary!!)
         // Never show a warning for the programmatic All time default or a
         // restoration event. Only an actual incomplete user selection warns.
@@ -372,7 +385,7 @@ class WrappedActivity : AppCompatActivity() {
         val stats = summary ?: return
         // Freeze the page sequence for this viewing session. Changing the summary
         // genre must not change its index or the completed progress segments.
-        val pages = WrappedStoryRenderer.visiblePages(selectedDesign)
+        val pages = WrappedStoryRenderer.visiblePages(selectedDesign, stats.musicAge != null)
         var pageIndex = if (startAtSummary) {
             pages.indexOf(WrappedStoryRenderer.SUMMARY_PAGE).coerceAtLeast(0)
         } else 0

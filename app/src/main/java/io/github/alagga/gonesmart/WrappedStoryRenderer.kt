@@ -71,7 +71,8 @@ internal object WrappedStoryRenderer {
         intArrayOf(0xFF3A165A.toInt(), 0xFFAC438A.toInt()),
         intArrayOf(0xFF093C53.toInt(), 0xFF35AEB5.toInt()),
         intArrayOf(0xFF3B266C.toInt(), 0xFFAF4AA3.toInt()),
-        intArrayOf(0xFF103B45.toInt(), 0xFF227B57.toInt())
+        intArrayOf(0xFF103B45.toInt(), 0xFF227B57.toInt()),
+        intArrayOf(0xFF292060.toInt(), 0xFFBC5275.toInt())
     )
 
     const val SUMMARY_PAGE = 7
@@ -80,7 +81,8 @@ internal object WrappedStoryRenderer {
     const val FAVORITES_CHAPTER_PAGE = 10
     const val REVIEW_CHAPTER_PAGE = 11
     const val OFFLINE_PAGE = 12
-    const val PAGE_COUNT = 13
+    const val MUSIC_AGE_PAGE = 13
+    const val PAGE_COUNT = 14
 
     init {
         check(palettes.size == PAGE_COUNT) {
@@ -89,10 +91,11 @@ internal object WrappedStoryRenderer {
     }
 
     /** Narrative beats are interleaved without changing the saved image page IDs. */
-    fun visiblePages(style: WrappedVisualStyle): List<Int> =
+    fun visiblePages(style: WrappedVisualStyle, hasMusicAge: Boolean = false): List<Int> =
         listOf(0, PLAY_CHAPTER_PAGE, 1, 6, OFFLINE_PAGE, FAVORITES_CHAPTER_PAGE,
-            3, 2, 4, 5, REVIEW_CHAPTER_PAGE, SUMMARY_PAGE, OUTRO_PAGE)
+            3, 2, 4, 5, MUSIC_AGE_PAGE, REVIEW_CHAPTER_PAGE, SUMMARY_PAGE, OUTRO_PAGE)
             .filter { it != OFFLINE_PAGE || style.category == WrappedVisualStyle.Category.PARODY }
+            .filter { it != MUSIC_AGE_PAGE || hasMusicAge }
 
     /** A swipe or explicit Next/Back action is required after each reveal. */
     fun navigateIndex(currentIndex: Int, visiblePages: List<Int>, offset: Int): Int =
@@ -117,6 +120,7 @@ internal object WrappedStoryRenderer {
         PLAY_CHAPTER_PAGE, FAVORITES_CHAPTER_PAGE, REVIEW_CHAPTER_PAGE -> 5500L
         SUMMARY_PAGE -> 16500L
         OFFLINE_PAGE -> 15000L
+        MUSIC_AGE_PAGE -> 12500L
         3, 4, 5 -> 11500L
         else -> 10000L
     }
@@ -530,6 +534,61 @@ internal object WrappedStoryRenderer {
                     }
                     canvas.drawPath(crown, treePaint)
                     canvas.restore()
+                }
+            }
+            MUSIC_AGE_PAGE -> {
+                val age = summary.musicAge
+                if (age != null) {
+                    line("YOUR MUSIC AGE", 80f, 505f, 68f, true, revealAt = 0.02f)
+                    line("Every era has a sound.", 80f, 575f, 40f, revealAt = 0.06f)
+                    val travel = ((motion - 0.18f) / 0.43f).coerceIn(0f, 1f)
+                    val eased = travel * travel * (3f - 2f * travel)
+                    val position = 0.5f + (age.freshness - 0.5f) * eased
+                    val artOpacity = fade(0.10f)
+                    val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+                    fun inkColor(color: Int, alpha: Float = 1f) {
+                        ink.color = color
+                        ink.alpha = (255f * alpha * artOpacity).toInt().coerceIn(0, 255)
+                    }
+                    canvas.save()
+                    canvas.translate(540f, 825f)
+                    inkColor(0xFF121420.toInt(), 1f - position * 0.92f)
+                    canvas.drawCircle(0f, 0f, 176f, ink)
+                    ink.style = Paint.Style.STROKE
+                    ink.strokeWidth = 5f
+                    inkColor(Color.WHITE, (1f - position) * 0.8f)
+                    for (n in 0..5) canvas.drawCircle(0f, 0f, 63f + n * 19f, ink)
+                    ink.style = Paint.Style.FILL
+                    inkColor(0xFFFFCD91.toInt(), 1f - position)
+                    canvas.drawCircle(0f, 0f, 43f, ink)
+                    inkColor(Color.WHITE, 1f - position)
+                    canvas.drawCircle(0f, 0f, 8f, ink)
+                    for (n in 0..10) {
+                        val x = -145f + n * 29f
+                        val height = 30f + (1f - kotlin.math.abs(n - 5) / 5f) * 175f
+                        inkColor(0xFF8BF7E4.toInt(), position)
+                        canvas.drawRoundRect(x - 9f, -height / 2f, x + 9f, height / 2f,
+                            9f, 9f, ink)
+                    }
+                    canvas.restore()
+                    inkColor(Color.WHITE, 0.32f)
+                    canvas.drawRoundRect(110f, 1085f, 970f, 1099f, 7f, 7f, ink)
+                    val marker = 110f + 860f * position
+                    inkColor(0xFF8BF7E4.toInt())
+                    canvas.drawCircle(marker, 1092f, 24f, ink)
+                    inkColor(Color.WHITE)
+                    canvas.drawCircle(marker, 1092f, 10f, ink)
+                    line("Vintage", 80f, 1160f, 35f, true, revealAt = 0.10f)
+                    line("Fresh", 860f, 1160f, 35f, true, revealAt = 0.10f)
+                    line("${animatedCount(age.years.toLong(), motion, 0.53f, 0.79f)}",
+                        80f, 1380f, 155f, true, revealAt = 0.53f)
+                    line("years old", 80f, 1450f, 48f, true, revealAt = 0.64f)
+                    line("Your core era: ${age.startYear}–${age.startYear + 4}",
+                        80f, 1555f, 45f, true, revealAt = 0.72f)
+                    line("Based on ${age.coveragePercent}% of plays with release years.",
+                        80f, 1640f, 32f, revealAt = 0.78f)
+                    line("A playful age, not your actual age.", 80f, 1690f, 30f,
+                        revealAt = 0.82f)
                 }
             }
             SUMMARY_PAGE -> {
