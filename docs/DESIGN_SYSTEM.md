@@ -210,3 +210,5 @@ The first-entry viewer overlay is now a full-window translucent scrim with plain
 Music Age is a conditional artwork-only story card in every theme, with the shared export renderer, neutral vinyl-to-waveform graphic and a vintage-to-fresh animated marker. No person, external assets or new action controls. Existing pages retain their IDs and swipe/share behavior.
 
 The Music Age artwork now uses five independently revealed media icons, a highlighted era and moving marker instead of a morph. Apple Replay summary uses two content-aligned glass panels drawn in the text viewport, not stretched background boxes; its gradient remains full bleed and its summary has no crossing ribbon.
+
+Wrapped's compact preview has its own centered, width-aware artwork composition at the existing 170dp height, sharing the selected theme background instead of cropping a portrait story bitmap. The full-screen and exported story artwork remain unchanged.

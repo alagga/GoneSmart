@@ -138,27 +138,12 @@ internal object WrappedStoryRenderer {
         return bitmap
     }
 
-    /** GPU canvas path for the live story. Image export always uses progress 1. */
-    fun draw(
-        canvas: Canvas,
-        period: WrappedPeriod,
-        summary: WrappedSummary,
-        page: Int,
-        style: WrappedVisualStyle = WrappedVisualStyle.VIBRANT,
-        tagline: String? = null,
-        showGenre: Boolean = true,
-        progress: Float = 1f,
-        viewport: WrappedStoryViewport = WrappedStoryViewport.export()
-    ) {
-        val index = page.coerceIn(0, PAGE_COUNT - 1)
-        val motion = progress.coerceIn(0f, 1f)
-        fun fade(at: Float): Float = ((motion - at) / 0.16f).coerceIn(0f, 1f)
-        fun count(value: Long, at: Float = 0.16f): String =
-            animatedCount(value, motion, at, (at + 0.55f).coerceAtMost(0.95f))
-                .toString()
+    /** Shared full-bleed theme artwork; content is laid out separately. */
+    private fun drawBackground(canvas: Canvas, width: Float, height: Float,
+                               index: Int, style: WrappedVisualStyle) {
         // Fill the complete viewport with this page's actual gradient and art.
         canvas.save()
-        canvas.scale(viewport.width / WIDTH, viewport.height / HEIGHT)
+        canvas.scale(width / WIDTH, height / HEIGHT)
         val bg = Paint(Paint.ANTI_ALIAS_FLAG)
         val palette = if (style == WrappedVisualStyle.VIBRANT) {
             palettes[index]
@@ -330,6 +315,64 @@ internal object WrappedStoryRenderer {
         }
 
         canvas.restore()
+    }
+
+    /** Preview-only four-row composition, centered as one block. */
+    fun previewBaselines(height: Float, scale: Float): List<Float> =
+        listOf(-89f, 4f, 78f, 124f).map { height / 2f + it * scale }
+
+    fun drawPreview(canvas: Canvas, width: Float, height: Float,
+                    style: WrappedVisualStyle, tagline: String?) {
+        if (width <= 0f || height <= 0f) return
+        drawBackground(canvas, width, height, 0, style)
+        val scale = minOf(width / 780f, height / 420f)
+        val baselines = previewBaselines(height, scale)
+        val labels = listOf("YOUR MUSIC.", "YOUR STORY.",
+            "A look back at what you played.",
+            tagline?.takeIf { style.category == WrappedVisualStyle.Category.PARODY &&
+                it in WrappedVisualStyle.parodyTaglines } ?: "Powered by GoneMAD Music Player.")
+        val sizes = listOf(76f, 76f, 35f, 27f)
+        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+        }
+        labels.forEachIndexed { index, label ->
+            val bold = index < 2
+            val family = when (style) {
+                WrappedVisualStyle.NOT_SPOTIFY -> if (bold) "sans-serif-black" else "sans-serif-medium"
+                WrappedVisualStyle.NOT_DEEZER -> if (bold) "sans-serif-condensed" else "sans-serif"
+                WrappedVisualStyle.NOT_APPLE_MUSIC -> if (bold) "sans-serif-medium" else "sans-serif-light"
+                else -> if (bold) "sans-serif-black" else "sans-serif"
+            }
+            ink.typeface = Typeface.create(family, if (bold &&
+                style != WrappedVisualStyle.NOT_APPLE_MUSIC) Typeface.BOLD else Typeface.NORMAL)
+            ink.textSize = sizes[index] * scale
+            val maxWidth = width * 0.88f
+            val measured = ink.measureText(label)
+            if (measured > maxWidth) ink.textSize *= maxWidth / measured
+            canvas.drawText(label, width / 2f, baselines[index], ink)
+        }
+    }
+
+    /** GPU canvas path for the live story. Image export always uses progress 1. */
+    fun draw(
+        canvas: Canvas,
+        period: WrappedPeriod,
+        summary: WrappedSummary,
+        page: Int,
+        style: WrappedVisualStyle = WrappedVisualStyle.VIBRANT,
+        tagline: String? = null,
+        showGenre: Boolean = true,
+        progress: Float = 1f,
+        viewport: WrappedStoryViewport = WrappedStoryViewport.export()
+    ) {
+        val index = page.coerceIn(0, PAGE_COUNT - 1)
+        val motion = progress.coerceIn(0f, 1f)
+        fun fade(at: Float): Float = ((motion - at) / 0.16f).coerceIn(0f, 1f)
+        fun count(value: Long, at: Float = 0.16f): String =
+            animatedCount(value, motion, at, (at + 0.55f).coerceAtMost(0.95f))
+                .toString()
+        drawBackground(canvas, viewport.width, viewport.height, index, style)
         // Independently fit text without stretching its glyphs or clipping
         // the footer. For a PNG these transforms are exactly the identity.
         canvas.save()
