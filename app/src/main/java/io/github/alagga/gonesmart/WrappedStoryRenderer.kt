@@ -87,10 +87,9 @@ internal object WrappedStoryRenderer {
     }
 
     /** Narrative beats are interleaved without changing the saved image page IDs. */
-    fun visiblePages(showGenre: Boolean): List<Int> =
+    fun visiblePages(): List<Int> =
         listOf(0, PLAY_CHAPTER_PAGE, 1, 6, FAVORITES_CHAPTER_PAGE,
             3, 2, 4, 5, REVIEW_CHAPTER_PAGE, SUMMARY_PAGE, OUTRO_PAGE)
-            .filter { showGenre || it != 5 }
 
     /** A swipe or explicit Next/Back action is required after each reveal. */
     fun navigateIndex(currentIndex: Int, visiblePages: List<Int>, offset: Int): Int =

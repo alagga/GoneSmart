@@ -375,7 +375,7 @@ class WrappedActivity : AppCompatActivity() {
         val stats = summary ?: return
         // Freeze the page sequence for this viewing session. Changing the summary
         // genre must not change its index or the completed progress segments.
-        val pages = WrappedStoryRenderer.visiblePages(showSummaryGenre)
+        val pages = WrappedStoryRenderer.visiblePages()
         var pageIndex = if (startAtSummary) {
             pages.indexOf(WrappedStoryRenderer.SUMMARY_PAGE).coerceAtLeast(0)
         } else 0
