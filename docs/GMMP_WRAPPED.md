@@ -48,10 +48,10 @@ Status: **experimental, not released**. Developed from the stable v0.5.0 `main` 
   The selected style is applied to preview, full-screen cards, sharing and
   saving, and persists across app restarts. Existing stored design names stay
   valid.
-- Share exports the currently visible card as PNG via Android's standard share
-  sheet. Save writes that card to Pictures/GoneSmart Wrapped via MediaStore
-  on Android 10+, or asks for a destination via the Storage Access Framework
-  on Android 8–9. Direct Instagram-specific sharing is deliberately omitted.
+- Share exports the currently visible, completed card as PNG via Android's
+  standard share sheet. There is no separate Save button in the story;
+  saving depends on the installed share targets. Direct Instagram-specific
+  sharing is deliberately omitted.
   Video export is intentionally **out of scope**: a single MP4 is not
   needed for this story experience, and the maintainer explicitly confirmed
   that still images for saving/sharing are sufficient.
@@ -116,7 +116,35 @@ and file paths stay in the companion's private local app storage.
 - No exact day-by-day replay, listening trends, top music across a deleted
   library, or retroactive reconstruction of 2026 without older snapshots.
 
-## 2026-12-02 Manual immersive story navigation
+## 2026-12-03 Full-window story overlay (supersedes earlier viewer chrome)
+
+- The immersive portrait window fits the existing 9:16 artwork across its
+  entire available area; progress is a top overlay, with no Close/Save header
+  or reserved bottom control row. Android Back still dismisses the viewer.
+- A small neutral grey "Swipe right to continue" cue appears for 1.8 seconds
+  at the beginning of a normal story, fading out before its first reveal.
+  It is shown once per opening, not on revisits or direct summary preview.
+  A rightward finger swipe advances; a leftward swipe goes back. Side taps
+  and touch-and-hold remain. Boundary gestures resume a paused reveal.
+- After every completed animation the card holds indefinitely. The shared
+  primary Share button fades in at the bottom center alongside a subtle
+  white right-arrow with a 48dp touch target. The last arrow exits. Both
+  controls disappear immediately on navigation, then fade back in only
+  after the new reveal completes. No automatic advancement.
+- The summary retains genre tapping and an accessible viewer-only toggle.
+  The PNG renderer is unchanged: progress, hint, Share, genre toggle and
+  arrow never appear in exported artwork. The obsolete direct-save code
+  and legacy document callback are removed; the native share chooser remains.
+- The existing integration shared button factory is adopted on the feature
+  branch without importing other features. The story arrow is icon-only
+  navigation, not a bespoke ordinary action button.
+- JVM coverage: first-entry cue, direct-summary entry, revisit, control
+  gating/reset and bounded gesture direction. Device acceptance remains
+  pending for full-screen geometry (including narrow/large-font screens),
+  footer/overlay readability, gestures, TalkBack and actual share targets.
+  No GMMP changes, new permissions, services, translations or logging.
+
+## 2026-12-02 Manual immersive story navigation (historical)
 
 Following maintainer device feedback, the Wrapped storytelling UI now uses a
 **manual-advance contract**: each animated chapter finishes and **holds its
@@ -136,6 +164,9 @@ fills for the current card and then remains complete.
 - The **prominent bottom Share this card** action is always available on every
   chapter. It opens Android's native chooser for an unmodified final 1080×1920
   PNG, allowing installed Instagram or other sharing targets as supported.
+  Opening Share or Save before an animation has completed finishes the current
+  reveal instead of pausing it indefinitely; the user can still press Next
+  upon returning from the system chooser.
   **Save** remains a smaller top action so direct gallery export continues to
   work; **Close** remains at the upper left. Both Share and Save generate the
   fully revealed card with current design, period, and optional genre, never
@@ -201,6 +232,21 @@ This revision changes:
 No new GMMP hooks, permissions, services, player state changes, logging
 events or translations. No Spotify copyrighted design, official UI assets,
 or online account data.
+
+## 2026-12-02 Combined integration and build gate
+
+- Merged `feature/gmmp-wrapped-snapshots` into `integration/feature-testing`
+  with a two-parent merge commit `fdf5425c`. Integration kept its ID3,
+  genre audit, Local Affinity and shared companion button system changes.
+  The Wrapped setup tabs and dialog actions therefore use the integrated
+  `CompanionActionButtons` UI factory rather than the old branch-local
+  button styling.
+- The maintainer's standing workflow is recorded in `AGENTS.md`: merge
+  feature changes into integration after each feature commit, then validate
+  an **exact integration head** and deliver only the verified debug APK.
+  Main stays untouched. An integration build is not accepted on the strength
+  of an earlier feature-branch build.
+- Physical-device gesture and full-screen visual acceptance remains pending.
 
 ## 2026-12-02 Animated story viewer and shareable Top 5 card
 

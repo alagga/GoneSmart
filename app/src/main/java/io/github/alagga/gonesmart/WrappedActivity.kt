@@ -2,12 +2,7 @@ package io.github.alagga.gonesmart
 
 import android.animation.ValueAnimator
 import android.app.Dialog
-import android.content.ContentValues
 import android.content.Intent
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
-import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -21,6 +16,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -30,6 +26,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.button.MaterialButton
 import kotlin.random.Random
 import androidx.core.content.FileProvider
 import java.io.File
@@ -58,11 +55,9 @@ class WrappedActivity : AppCompatActivity() {
     private var showSummaryGenre = true
     private val designSwatches = linkedMapOf<WrappedVisualStyle, TextView>()
     private lateinit var designOptions: LinearLayout
-    private lateinit var standardTab: TextView
-    private lateinit var parodyTab: TextView
+    private lateinit var standardTab: MaterialButton
+    private lateinit var parodyTab: MaterialButton
     private var designCategory = WrappedVisualStyle.Category.STANDARD
-    private var legacyImageToSave: Bitmap? = null
-    private val legacySaveRequest = 7109
 
     override fun onResume() {
         super.onResume()
@@ -186,7 +181,7 @@ class WrappedActivity : AppCompatActivity() {
                 recreate()
             })
             gap(content, 10)
-            content.addView(button("Open GoneMAD Music Player") {
+            content.addView(CompanionActionButtons.outline(this, "Open GoneMAD Music Player") {
                 val launch = packageManager.getLaunchIntentForPackage("gonemad.gmmp")
                 if (launch == null) {
                     Toast.makeText(this, "GMMP is not installed", Toast.LENGTH_LONG).show()
@@ -386,51 +381,18 @@ class WrappedActivity : AppCompatActivity() {
         var pageIndex = if (startAtSummary) {
             pages.indexOf(WrappedStoryRenderer.SUMMARY_PAGE).coerceAtLeast(0)
         } else 0
+        val playback = WrappedStoryPlayback(startAtSummary)
         var animator: ValueAnimator? = null
         val dialog = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
 
-        // The entire viewer uses the chosen visual theme. Its action rows are
-        // inside the immersive window but *outside* the fitted 9:16 artwork;
-        // exported PNGs therefore never contain system controls or overlays.
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        // Artwork owns the full window. Viewer-only chrome is layered over it;
+        // the static renderer used by Share never receives any of these views.
+        val stage = FrameLayout(this).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(selectedDesign.first, selectedDesign.second)
             )
         }
-        val progress = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(13), dp(12), dp(13), dp(10))
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        root.addView(progress, LinearLayout.LayoutParams(-1, dp(30)))
-
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), 0, dp(14), 0)
-        }
-        val close = button("Close") { dialog.dismiss() }
-        val save = button("Save") {
-            // Complete the visible reveal before opening external UI.
-            // A paused half-revealed card would otherwise hide Next forever.
-            animator?.end()
-            saveCard(
-                WrappedStoryRenderer.render(
-                    period, stats, pages[pageIndex],
-                    selectedDesign, selectedParodyTagline, showSummaryGenre
-                ), period, pages[pageIndex]
-            )
-        }
-        header.addView(close, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        header.addView(save, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(header, LinearLayout.LayoutParams(-1, -2))
-
-        val stage = FrameLayout(this)
-        root.addView(stage, LinearLayout.LayoutParams(-1, 0, 1f))
-
         val picture = object : View(this) {
             var reveal = 0f
             override fun onDraw(canvas: android.graphics.Canvas) {
@@ -452,23 +414,27 @@ class WrappedActivity : AppCompatActivity() {
         }
         stage.addView(picture, FrameLayout.LayoutParams(-1, -1))
 
+        val progress = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(13), dp(12), dp(13), dp(10))
+            gravity = Gravity.CENTER_VERTICAL
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
         val fills = mutableListOf<View>()
         fun rebuildProgress() {
             fills.clear()
             progress.removeAllViews()
             pages.forEachIndexed { index, _ ->
-                val track = FrameLayout(this).apply {
-                    setBackgroundColor(0x55000000)
-                }
+                val track = FrameLayout(this).apply { setBackgroundColor(0x55000000) }
                 val fill = View(this).apply {
                     setBackgroundColor(Color.WHITE)
                     pivotX = 0f
                     scaleX = 0f
                 }
                 track.addView(fill, FrameLayout.LayoutParams(-1, -1))
-                progress.addView(track, LinearLayout.LayoutParams(
-                    0, dp(4), 1f
-                ).apply { if (index > 0) marginStart = dp(4) })
+                progress.addView(track, LinearLayout.LayoutParams(0, dp(4), 1f).apply {
+                    if (index > 0) marginStart = dp(4)
+                })
                 fills.add(fill)
             }
         }
@@ -483,68 +449,125 @@ class WrappedActivity : AppCompatActivity() {
             }
         }
 
+        val introHint = text("Swipe right to continue  ›", 14f, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = rounded(0xDD44444A.toInt(), 14f)
+            visibility = View.GONE
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
         lateinit var genreHint: Button
-        lateinit var next: Button
+        lateinit var share: Button
+        lateinit var next: ImageButton
+        fun hideControl(control: View) {
+            control.animate().cancel()
+            control.visibility = View.GONE
+            control.alpha = 0f
+        }
+        fun fadeControl(control: View) {
+            control.animate().cancel()
+            control.alpha = 0f
+            control.visibility = View.VISIBLE
+            control.animate().alpha(1f).setDuration(320L).start()
+        }
         fun renderPage(direction: Int = 1) {
             animator?.cancel()
             picture.animate().cancel()
+            hideControl(share)
+            hideControl(next)
+            hideControl(genreHint)
+            introHint.visibility = View.GONE
+            val showIntro = playback.startPage(pageIndex)
             val page = pages[pageIndex]
-            genreHint.visibility = if (page == WrappedStoryRenderer.SUMMARY_PAGE) {
-                View.VISIBLE
-            } else View.GONE
             genreHint.text = if (showSummaryGenre) "Hide genre" else "Show genre"
-            next.visibility = View.INVISIBLE
-            next.text = if (pageIndex == pages.lastIndex) "Done" else "Next ›"
             next.contentDescription = if (pageIndex == pages.lastIndex) {
                 "Finish the Wrapped story"
             } else {
                 "Continue to the next Wrapped story card"
             }
             picture.reveal = 0f
+            picture.alpha = 1f
+            picture.translationX = 0f
             picture.invalidate()
-            picture.alpha = 0.18f
-            picture.translationX = (if (direction < 0) -dp(35) else dp(35)).toFloat()
-            picture.animate().alpha(1f).translationX(0f)
-                .setDuration(390L).start()
             updateProgress(0f)
-            animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = WrappedStoryRenderer.pageDurationMs(page)
-                interpolator = android.view.animation.LinearInterpolator()
-                addUpdateListener {
-                    val fraction = it.animatedValue as Float
-                    picture.reveal = fraction
-                    picture.invalidate()
-                    updateProgress(fraction)
-                }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    private var cancelled = false
-                    override fun onAnimationCancel(animation: android.animation.Animator) {
-                        cancelled = true
-                    }
-                    override fun onAnimationEnd(animation: android.animation.Animator) {
-                        if (cancelled || !dialog.isShowing) return
-                        // No auto-advance. The finished page stays on screen
-                        // until Next, a horizontal swipe, or a side tap.
-                        picture.reveal = 1f
+
+            fun startReveal() {
+                if (!dialog.isShowing) return
+                introHint.visibility = View.GONE
+                picture.alpha = 0.18f
+                picture.translationX = (if (direction < 0) dp(35) else -dp(35)).toFloat()
+                picture.animate().alpha(1f).translationX(0f).setDuration(390L).start()
+                val revealAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = WrappedStoryRenderer.pageDurationMs(page)
+                    interpolator = android.view.animation.LinearInterpolator()
+                    addUpdateListener {
+                        val fraction = it.animatedValue as Float
+                        picture.reveal = fraction
                         picture.invalidate()
-                        updateProgress(1f)
-                        next.visibility = View.VISIBLE
-                        next.animate().cancel()
-                        next.alpha = 0f
-                        next.animate().alpha(1f).setDuration(240L).start()
+                        updateProgress(fraction)
                     }
-                })
-                start()
+                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                        private var cancelled = false
+                        override fun onAnimationCancel(animation: android.animation.Animator) {
+                            cancelled = true
+                        }
+                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                            if (cancelled || !dialog.isShowing) return
+                            playback.finishReveal()
+                            picture.reveal = 1f
+                            picture.invalidate()
+                            updateProgress(1f)
+                            // Manual hold: actions fade in only after the reveal.
+                            if (playback.controlsVisible) {
+                                fadeControl(share)
+                                fadeControl(next)
+                                if (page == WrappedStoryRenderer.SUMMARY_PAGE) fadeControl(genreHint)
+                            }
+                        }
+                    })
+                }
+                animator = revealAnimator
+                revealAnimator.start()
+            }
+
+            if (showIntro) {
+                introHint.alpha = 1f
+                introHint.visibility = View.VISIBLE
+                val hintAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 1800L
+                    interpolator = android.view.animation.LinearInterpolator()
+                    addUpdateListener {
+                        val fraction = it.animatedValue as Float
+                        introHint.alpha = ((1f - fraction) / 0.25f).coerceIn(0f, 1f)
+                    }
+                    addListener(object : android.animation.AnimatorListenerAdapter() {
+                        private var cancelled = false
+                        override fun onAnimationCancel(animation: android.animation.Animator) {
+                            cancelled = true
+                        }
+                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                            if (!cancelled) startReveal()
+                        }
+                    })
+                }
+                animator = hintAnimator
+                hintAnimator.start()
+            } else {
+                startReveal()
             }
         }
         fun navigate(offset: Int) {
             val position = WrappedStoryRenderer.navigateIndex(pageIndex, pages, offset)
-            if (position == pageIndex) return
+            if (position == pageIndex) {
+                // A gesture at either bound must not strand a paused reveal.
+                animator?.resume()
+                return
+            }
             pageIndex = position
             renderPage(if (offset < 0) -1 else 1)
         }
 
-        genreHint = button("Hide genre") {
+        genreHint = CompanionActionButtons.outline(this, "Hide genre") {
             showSummaryGenre = !showSummaryGenre
             designPrefs.edit().putBoolean("summary_genre", showSummaryGenre).apply()
             pages = WrappedStoryRenderer.visiblePages(showSummaryGenre)
@@ -556,20 +579,14 @@ class WrappedActivity : AppCompatActivity() {
             visibility = View.GONE
             contentDescription = "Show or hide Top Genre in your Wrapped summary image"
         }
-        root.addView(genreHint, LinearLayout.LayoutParams(-1, -2).apply {
-            marginStart = dp(14)
-            marginEnd = dp(14)
-            topMargin = dp(3)
-            bottomMargin = dp(3)
-        })
 
         var downX = 0f
         var downY = 0f
         var downAt = 0L
         val gesture = View(this).apply {
             isClickable = true
-            contentDescription = "Wrapped story. Swipe left for next, swipe right " +
-                "for previous, or use the Next button when the animation finishes."
+            contentDescription = "Wrapped story. Swipe right for next, swipe left " +
+                "for previous, or use the arrow when the animation finishes."
             setOnTouchListener { view, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -585,7 +602,7 @@ class WrappedActivity : AppCompatActivity() {
                         val swipe = kotlin.math.abs(dx) > dp(54) &&
                             kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.2f
                         when {
-                            swipe -> navigate(if (dx < 0f) 1 else -1)
+                            swipe -> navigate(WrappedStoryPlayback.swipeOffset(dx))
                             android.os.SystemClock.uptimeMillis() - downAt > 450L ->
                                 animator?.resume()
                             kotlin.math.abs(dy) > dp(45) -> animator?.resume()
@@ -621,41 +638,66 @@ class WrappedActivity : AppCompatActivity() {
             }
         }
         stage.addView(gesture, FrameLayout.LayoutParams(-1, -1))
-
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(8), dp(14), dp(12))
-        }
-        val share = button("Share this card") {
-            animator?.end()
-            shareCard(WrappedStoryRenderer.render(
-                period, stats, pages[pageIndex],
-                selectedDesign, selectedParodyTagline, showSummaryGenre
-            ))
-        }
-        share.contentDescription =
-            "Share the current Wrapped story card as a photo"
-        next = button("Next ›") {
-            if (pageIndex == pages.lastIndex) dialog.dismiss() else navigate(1)
-        }.apply { visibility = View.INVISIBLE }
-        controls.addView(share, LinearLayout.LayoutParams(0, -2, 2f))
-        controls.addView(next, LinearLayout.LayoutParams(0, -2, 1f).apply {
-            marginStart = dp(8)
+        stage.addView(progress, FrameLayout.LayoutParams(-1, dp(30), Gravity.TOP))
+        stage.addView(introHint, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply {
+            marginStart = dp(24)
+            marginEnd = dp(24)
         })
-        root.addView(controls, LinearLayout.LayoutParams(-1, -2))
+        stage.addView(genreHint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(32)
+            marginEnd = dp(14)
+        })
+
+        share = CompanionActionButtons.primary(this, "Share") {
+            if (playback.controlsVisible) {
+                shareCard(WrappedStoryRenderer.render(
+                    period, stats, pages[pageIndex],
+                    selectedDesign, selectedParodyTagline, showSummaryGenre
+                ))
+            }
+        }.apply {
+            visibility = View.GONE
+            contentDescription = "Share the current Wrapped story card as a photo"
+        }
+        stage.addView(share, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = dp(18)
+            marginStart = dp(64)
+            marginEnd = dp(64)
+        })
+        // Story-only navigation glyph, not a second primary action. Keep the
+        // small artwork-facing icon within a full accessible 48dp touch target.
+        next = ImageButton(this).apply {
+            val backgroundAttr = android.util.TypedValue()
+            if (theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, backgroundAttr, true)) {
+                setBackgroundResource(backgroundAttr.resourceId)
+            }
+            setImageResource(R.drawable.ic_arrow_back_24)
+            setColorFilter(Color.WHITE)
+            rotation = 180f
+            scaleType = ImageView.ScaleType.CENTER
+            visibility = View.GONE
+            setOnClickListener {
+                if (playback.controlsVisible) {
+                    if (pageIndex == pages.lastIndex) dialog.dismiss() else navigate(1)
+                }
+            }
+        }
+        stage.addView(next, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.BOTTOM or Gravity.END).apply {
+            marginEnd = dp(8)
+            bottomMargin = dp(18)
+        })
 
         dialog.setOnDismissListener {
             animator?.cancel()
             picture.animate().cancel()
+            share.animate().cancel()
             next.animate().cancel()
+            genreHint.animate().cancel()
         }
-        dialog.setContentView(root)
+        dialog.setContentView(stage)
         dialog.show()
         dialog.window?.apply {
             setLayout(-1, -1)
-            // Treat Wrapped like a real fullscreen story, including on the
-            // Android 13 device used for companion testing.
             decorView.systemUiVisibility = (
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
                 View.SYSTEM_UI_FLAG_FULLSCREEN or
@@ -700,114 +742,22 @@ class WrappedActivity : AppCompatActivity() {
         }, "GoneSmart-Wrapped-Share").start()
     }
 
-    private fun saveCard(bitmap: Bitmap?, period: WrappedPeriod, page: Int) {
-        if (bitmap == null) return
-        val filename = "GMMP_Wrapped_${period.key.replace(Regex("[^a-zA-Z0-9_-]"), "_")}" +
-            "_${page + 1}_${System.currentTimeMillis()}.png"
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            legacyImageToSave = bitmap
-            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "image/png"
-                putExtra(Intent.EXTRA_TITLE, filename)
-            }
-            @Suppress("DEPRECATION")
-            startActivityForResult(intent, legacySaveRequest)
-            return
-        }
-
-        // Android 10+: no storage permission or file-system path required.
-        // The image is visible to Gallery and under Pictures/GoneSmart Wrapped.
-        Thread({
-            var uri: Uri? = null
-            val result = runCatching {
-                val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
-                    put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
-                    put(
-                        MediaStore.MediaColumns.RELATIVE_PATH,
-                        "${Environment.DIRECTORY_PICTURES}/GoneSmart Wrapped"
-                    )
-                    put(MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-                val collection = MediaStore.Images.Media.getContentUri(
-                    MediaStore.VOLUME_EXTERNAL_PRIMARY
-                )
-                uri = contentResolver.insert(collection, values)
-                    ?: error("Cannot create photo in Pictures")
-                contentResolver.openOutputStream(uri!!)?.use {
-                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
-                } ?: error("Cannot open destination photo")
-                contentResolver.update(
-                    uri!!,
-                    ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
-                    null, null
-                )
-                true
-            }.onFailure {
-                uri?.let { failedUri ->
-                    runCatching { contentResolver.delete(failedUri, null, null) }
-                }
-            }.getOrDefault(false)
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed) {
-                    Toast.makeText(this,
-                        if (result) "Saved to Pictures / GoneSmart Wrapped"
-                        else "Couldn't save the image",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }, "GoneSmart-Wrapped-Save").start()
-    }
-
-    @Deprecated("Legacy Android document save callback")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != legacySaveRequest) return
-        val image = legacyImageToSave
-        legacyImageToSave = null
-        val target = data?.data
-        if (resultCode != RESULT_OK || target == null || image == null) return
-        Thread({
-            val saved = runCatching {
-                contentResolver.openOutputStream(target)?.use {
-                    check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
-                } ?: error("Cannot open document")
-                true
-            }.getOrDefault(false)
-            runOnUiThread {
-                Toast.makeText(this,
-                    if (saved) "Image saved" else "Couldn't save the image",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }, "GoneSmart-Wrapped-LegacySave").start()
-    }
-
     private fun addDesignPicker(content: LinearLayout) {
         // Two real design tabs, not a horizontal strip of seven tiny labels.
         // The chosen style remains persistent and is reused for preview,
-        // full-screen cards, sharing and saving.
+        // full-screen cards and sharing.
         val categories = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
         fun categoryTab(
             label: String, category: WrappedVisualStyle.Category
-        ) = text(label, 15f, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(13), dp(8), dp(13))
-            setOnClickListener {
-                designCategory = category
-                showDesignCategory()
-            }
+        ) = CompanionActionButtons.tab(this, label) {
+            designCategory = category
+            showDesignCategory()
         }
         standardTab = categoryTab("Standard", WrappedVisualStyle.Category.STANDARD)
         parodyTab = categoryTab("Parody", WrappedVisualStyle.Category.PARODY)
-        categories.addView(standardTab, LinearLayout.LayoutParams(0, dp(48), 1f))
-        categories.addView(parodyTab, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
-            leftMargin = dp(8)
-        })
+        categories.addView(CompanionActionButtons.row(this, standardTab, parodyTab), LinearLayout.LayoutParams(-1, -2))
         content.addView(categories)
         gap(content, 9)
 
@@ -820,20 +770,8 @@ class WrappedActivity : AppCompatActivity() {
 
     private fun showDesignCategory() {
         if (!::designOptions.isInitialized) return
-        standardTab.background = rounded(
-            if (designCategory == WrappedVisualStyle.Category.STANDARD)
-                accent else surface, 14f
-        )
-        parodyTab.background = rounded(
-            if (designCategory == WrappedVisualStyle.Category.PARODY)
-                accent else surface, 14f
-        )
-        standardTab.setTextColor(
-            if (designCategory == WrappedVisualStyle.Category.STANDARD) bg else Color.WHITE
-        )
-        parodyTab.setTextColor(
-            if (designCategory == WrappedVisualStyle.Category.PARODY) bg else Color.WHITE
-        )
+        CompanionActionButtons.styleTab(standardTab, designCategory == WrappedVisualStyle.Category.STANDARD)
+        CompanionActionButtons.styleTab(parodyTab, designCategory == WrappedVisualStyle.Category.PARODY)
         designSwatches.clear()
         designOptions.removeAllViews()
         val designs = WrappedVisualStyle.inCategory(designCategory)
@@ -904,13 +842,7 @@ class WrappedActivity : AppCompatActivity() {
         }
 
     private fun button(label: String, click: () -> Unit): Button =
-        Button(this).apply {
-            text = label
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = rounded(0xFF514599.toInt(), 15f)
-            setOnClickListener { click() }
-        }
+        CompanionActionButtons.primary(this, label, click)
 
     private fun text(
         value: String, size: Float, bold: Boolean = false,
