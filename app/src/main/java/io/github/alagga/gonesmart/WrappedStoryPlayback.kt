@@ -19,7 +19,15 @@ internal class WrappedStoryPlayback(startAtSummary: Boolean) {
         controlsVisible = true
     }
 
+    fun canToggleGenre(page: Int): Boolean =
+        controlsVisible && page == WrappedStoryRenderer.SUMMARY_PAGE
+
+    fun showGenreHint(page: Int, genreVisible: Boolean): Boolean =
+        canToggleGenre(page) && !genreVisible
+
     companion object {
+        const val PREVIEW_PAGE = 0
+
         /** Finger movement to the right advances, matching the first-card hint. */
         fun swipeOffset(deltaX: Float): Int = when {
             deltaX > 0f -> 1

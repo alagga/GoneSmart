@@ -29,6 +29,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import kotlin.random.Random
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
 import java.io.File
 
 /** Companion-only story UI. Never modifies GMMP's UI, queue, or library. */
@@ -251,20 +252,15 @@ class WrappedActivity : AppCompatActivity() {
         gap(content, 22)
 
         storyPreview = ImageView(this).apply {
-            // The setup page shows a compact teaser, not a second full story.
+            // A compact crop of the selected intro artwork, not a statistics preview.
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = rounded(surface, 24f)
             clipToOutline = true
-            contentDescription = "Top 5 Wrapped preview. Tap to view the full card."
-            setOnClickListener { openStory(startAtSummary = true) }
+            contentDescription = "Selected Wrapped design preview. Tap to view your story."
+            setOnClickListener { openStory() }
         }
         content.addView(storyPreview, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(275)
-        ))
-        gap(content, 8)
-        content.addView(text(
-            "Your Top 5 at a glance. In the story, tap the genre tile to hide or show it.",
-            12f, false, 0xFFCEC9D6.toInt()
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(170)
         ))
         gap(content, 12)
         content.addView(button("View your story") { openStory() })
@@ -316,7 +312,7 @@ class WrappedActivity : AppCompatActivity() {
         summaryPanel.removeAllViews()
         val previous = previewBitmap
         previewBitmap = WrappedStoryRenderer.render(
-            period, stats, WrappedStoryRenderer.SUMMARY_PAGE,
+            period, stats, WrappedStoryPlayback.PREVIEW_PAGE,
             selectedDesign, selectedParodyTagline, showSummaryGenre
         )
         storyPreview.setImageBitmap(previewBitmap)
@@ -377,7 +373,9 @@ class WrappedActivity : AppCompatActivity() {
     private fun openStory(startAtSummary: Boolean = false) {
         val period = chosen ?: return
         val stats = summary ?: return
-        var pages = WrappedStoryRenderer.visiblePages(showSummaryGenre)
+        // Freeze the page sequence for this viewing session. Changing the summary
+        // genre must not change its index or the completed progress segments.
+        val pages = WrappedStoryRenderer.visiblePages(showSummaryGenre)
         var pageIndex = if (startAtSummary) {
             pages.indexOf(WrappedStoryRenderer.SUMMARY_PAGE).coerceAtLeast(0)
         } else 0
@@ -456,7 +454,10 @@ class WrappedActivity : AppCompatActivity() {
             visibility = View.GONE
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        lateinit var genreHint: Button
+        lateinit var genreHint: TextView
+        lateinit var gesture: View
+        lateinit var toggleGenre: () -> Unit
+        var genreAccessibilityAction = View.NO_ID
         lateinit var share: Button
         lateinit var next: ImageButton
         fun hideControl(control: View) {
@@ -470,6 +471,20 @@ class WrappedActivity : AppCompatActivity() {
             control.visibility = View.VISIBLE
             control.animate().alpha(1f).setDuration(320L).start()
         }
+        fun syncGenreAccessibility() {
+            if (genreAccessibilityAction != View.NO_ID) {
+                ViewCompat.removeAccessibilityAction(gesture, genreAccessibilityAction)
+                genreAccessibilityAction = View.NO_ID
+            }
+            if (playback.canToggleGenre(pages[pageIndex]) && showSummaryGenre) {
+                genreAccessibilityAction = ViewCompat.addAccessibilityAction(
+                    gesture, "Hide Top Genre"
+                ) { _, _ ->
+                    toggleGenre()
+                    true
+                }
+            }
+        }
         fun renderPage(direction: Int = 1) {
             animator?.cancel()
             picture.animate().cancel()
@@ -479,7 +494,7 @@ class WrappedActivity : AppCompatActivity() {
             introHint.visibility = View.GONE
             val showIntro = playback.startPage(pageIndex)
             val page = pages[pageIndex]
-            genreHint.text = if (showSummaryGenre) "Hide genre" else "Show genre"
+            syncGenreAccessibility()
             next.contentDescription = if (pageIndex == pages.lastIndex) {
                 "Finish the Wrapped story"
             } else {
@@ -521,7 +536,10 @@ class WrappedActivity : AppCompatActivity() {
                             if (playback.controlsVisible) {
                                 fadeControl(share)
                                 fadeControl(next)
-                                if (page == WrappedStoryRenderer.SUMMARY_PAGE) fadeControl(genreHint)
+                                if (playback.showGenreHint(page, showSummaryGenre)) {
+                                    fadeControl(genreHint)
+                                }
+                                syncGenreAccessibility()
                             }
                         }
                     })
@@ -567,23 +585,34 @@ class WrappedActivity : AppCompatActivity() {
             renderPage(if (offset < 0) -1 else 1)
         }
 
-        genreHint = CompanionActionButtons.outline(this, "Hide genre") {
-            showSummaryGenre = !showSummaryGenre
-            designPrefs.edit().putBoolean("summary_genre", showSummaryGenre).apply()
-            pages = WrappedStoryRenderer.visiblePages(showSummaryGenre)
-            pageIndex = pages.indexOf(WrappedStoryRenderer.SUMMARY_PAGE)
-            rebuildProgress()
-            showSummary(period, stats)
-            renderPage()
-        }.apply {
+        // No animation restart, page rebuild, or progress reset: redraw the
+        // existing final canvas and change only the viewer's text affordance.
+        toggleGenre = {
+            if (playback.canToggleGenre(pages[pageIndex])) {
+                showSummaryGenre = !showSummaryGenre
+                designPrefs.edit().putBoolean("summary_genre", showSummaryGenre).apply()
+                picture.invalidate()
+                if (playback.showGenreHint(pages[pageIndex], showSummaryGenre)) {
+                    fadeControl(genreHint)
+                } else {
+                    hideControl(genreHint)
+                }
+                syncGenreAccessibility()
+            }
+        }
+        genreHint = text("Tap to show genre", 13f, color = 0xDDFFFFFF.toInt()).apply {
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setPadding(dp(12), 0, dp(12), 0)
             visibility = View.GONE
-            contentDescription = "Show or hide Top Genre in your Wrapped summary image"
+            contentDescription = "Tap to show Top Genre in your Wrapped summary"
+            setOnClickListener { toggleGenre() }
         }
 
         var downX = 0f
         var downY = 0f
         var downAt = 0L
-        val gesture = View(this).apply {
+        gesture = View(this).apply {
             isClickable = true
             contentDescription = "Wrapped story. Swipe right for next, swipe left " +
                 "for previous, or use the arrow when the animation finishes."
@@ -616,9 +645,12 @@ class WrappedActivity : AppCompatActivity() {
                                     (view.height - 1920f * scale) / 2f) / scale
                                 if (pages[pageIndex] == WrappedStoryRenderer.SUMMARY_PAGE &&
                                     showSummaryGenre && xImage in 55f..1020f &&
-                                    yImage in 1530f..1795f
+                                    yImage in 1600f..1795f
                                 ) {
-                                    genreHint.performClick()
+                                    // Ignore a genre tap during the reveal, but
+                                    // resume the animator paused by ACTION_DOWN.
+                                    animator?.resume()
+                                    toggleGenre()
                                 } else if (event.x < view.width * 0.30f) {
                                     navigate(-1)
                                 } else {

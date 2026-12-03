@@ -196,3 +196,5 @@ The Cancel action is the existing MaterialDialogs `md_button_negative` view with
 ### 2026-12-03 Wrapped immersive viewer exception
 
 The maintainer requests a full-window story stage without a Close/Save header or reserved action row. Progress and the brief neutral swipe cue are viewer overlays; the bottom-centered Share action uses the existing shared primary button and fades in only after the current card completes. A small white right-arrow uses an accessible 48dp icon-only navigation target, not a normal labeled action button. The artwork/export renderer is independent of viewer overlays. The last arrow and Android Back dismiss the story. This exception is limited to the immersive Wrapped viewer; the normal companion button contract is unchanged. Device visual/accessibility acceptance is pending.
+
+The subsequent compact preview uses the intro design artwork at 170dp without a caption. Summary genre visibility is changed directly on its completed artwork, with a plain top-right text affordance only when hidden; no standard button, no animation reset, and no export chrome.
