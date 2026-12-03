@@ -26,10 +26,18 @@ class WrappedOfflineEstimateTest {
     }
 
     @Test fun offlineCardFollowsMinutesAndPreservesSummaryAndOutro() {
-        val pages = WrappedStoryRenderer.visiblePages()
-        assertEquals(13, pages.size)
-        assertEquals(WrappedStoryRenderer.OFFLINE_PAGE, pages[pages.indexOf(6) + 1])
-        assertEquals(WrappedStoryRenderer.SUMMARY_PAGE, pages[pages.lastIndex - 1])
-        assertEquals(WrappedStoryRenderer.OUTRO_PAGE, pages.last())
+        for (style in WrappedVisualStyle.entries) {
+            val pages = WrappedStoryRenderer.visiblePages(style)
+            val parody = style.category == WrappedVisualStyle.Category.PARODY
+            assertEquals(if (parody) 13 else 12, pages.size)
+            assertEquals(parody, WrappedStoryRenderer.OFFLINE_PAGE in pages)
+            if (parody) {
+                assertEquals(WrappedStoryRenderer.OFFLINE_PAGE, pages[pages.indexOf(6) + 1])
+            } else {
+                assertEquals(WrappedStoryRenderer.FAVORITES_CHAPTER_PAGE, pages[pages.indexOf(6) + 1])
+            }
+            assertEquals(WrappedStoryRenderer.SUMMARY_PAGE, pages[pages.lastIndex - 1])
+            assertEquals(WrappedStoryRenderer.OUTRO_PAGE, pages.last())
+        }
     }
 }
