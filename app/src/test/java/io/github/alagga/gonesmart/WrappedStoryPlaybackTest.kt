@@ -34,7 +34,7 @@ class WrappedStoryPlaybackTest {
         assertEquals(-1, WrappedStoryPlayback.swipeOffset(-120f))
         assertEquals(0, WrappedStoryPlayback.swipeOffset(0f))
         for (genre in listOf(true, false)) {
-            val pages = WrappedStoryRenderer.visiblePages(genre)
+            val pages = WrappedStoryRenderer.visiblePages()
             assertEquals(1, WrappedStoryRenderer.navigateIndex(0, pages,
                 WrappedStoryPlayback.swipeOffset(120f)))
             assertEquals(0, WrappedStoryRenderer.navigateIndex(0, pages,
@@ -60,8 +60,11 @@ class WrappedStoryPlaybackTest {
         assertFalse(playback.showGenreHint(summary, true))
         assertTrue(playback.showGenreHint(summary, false))
         assertFalse(playback.showGenreHint(WrappedStoryRenderer.OUTRO_PAGE, false))
-        // Repeated visibility flips keep the current reveal complete.
+        // Repeated visibility flips keep the current reveal complete and all 12 cards.
+        val pages = WrappedStoryRenderer.visiblePages()
         repeat(5) {
+            assertEquals(pages, WrappedStoryRenderer.visiblePages())
+            assertTrue(5 in pages)
             assertTrue(playback.showGenreHint(summary, false))
             assertFalse(playback.showGenreHint(summary, true))
             assertTrue(playback.controlsVisible)

@@ -118,6 +118,9 @@ and file paths stay in the companion's private local app storage.
 
 ## 2026-12-03 Compact design preview and static genre interaction
 
+Clarification: the standalone genre story card is never removed. Only the
+Top 5 summary genre field can be hidden or restored.
+
 - Setup shows a 170dp crop of the selected theme's introduction artwork,
   not a Top 5 image, with no explanatory caption. Tapping the preview or
   View your story opens the full story at the beginning.
@@ -127,8 +130,9 @@ and file paths stay in the companion's private local app storage.
   the genre. An accessibility action on the story surface also hides it.
 - Toggle redraws only the final summary canvas; the current page, completed
   animation, progress segments, Share and Next remain unchanged. The viewer's
-  page sequence is fixed for its lifetime; the persisted genre preference
-  still controls dedicated genre-page inclusion on the next story opening.
+  page sequence is always all 12 cards, including the dedicated genre card,
+  even on subsequent openings. The persisted preference affects only the
+  genre field on the Top 5 summary and its exported image.
   The exported PNG uses the current visibility, without viewer chrome.
 - Host tests cover preview page identity and the completed-summary-only
   toggle/hint policy. Device hit-testing, overlay legibility and accessibility
