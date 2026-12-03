@@ -15,7 +15,6 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -41,12 +40,11 @@ class WrappedActivity : AppCompatActivity() {
     private val surface = 0xFF292533.toInt()
     private val accent = 0xFFA99BFF.toInt()
     private lateinit var summaryPanel: LinearLayout
-    private lateinit var storyPreview: ImageView
+    private lateinit var storyPreview: View
     private var choices: List<Choice> = emptyList()
     private var chosen: WrappedPeriod? = null
     private var summary: WrappedSummary? = null
     private var latestMetadata: WrappedSnapshot? = null
-    private var previewBitmap: Bitmap? = null
     private var reloadAfterGmmp = false
     private val designPrefs by lazy {
         getSharedPreferences("gonesmart_wrapped_design", MODE_PRIVATE)
@@ -261,9 +259,14 @@ class WrappedActivity : AppCompatActivity() {
         addDesignPicker(content)
         gap(content, 22)
 
-        storyPreview = ImageView(this).apply {
-            // A compact crop of the selected intro artwork, not a statistics preview.
-            scaleType = ImageView.ScaleType.CENTER_CROP
+        storyPreview = object : View(this) {
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                if (width <= 0 || height <= 0) return
+                WrappedStoryRenderer.drawPreview(canvas, width.toFloat(), height.toFloat(),
+                    selectedDesign, selectedParodyTagline)
+            }
+        }.apply {
             background = rounded(surface, 24f)
             clipToOutline = true
             contentDescription = "Selected Wrapped design preview. Tap to view your story."
@@ -320,14 +323,7 @@ class WrappedActivity : AppCompatActivity() {
     }
     private fun showSummary(period: WrappedPeriod, stats: WrappedSummary) {
         summaryPanel.removeAllViews()
-        val previous = previewBitmap
-        previewBitmap = WrappedStoryRenderer.render(
-            period, stats, WrappedStoryPlayback.PREVIEW_PAGE,
-            selectedDesign, selectedParodyTagline
-        )
-        storyPreview.setImageBitmap(previewBitmap)
-        // Do not recycle bitmaps still referenced by the widget.
-        previous?.let { /* eligible for GC after setImageBitmap */ }
+        storyPreview.invalidate()
 
         summaryPanel.addView(text("${stats.plays} plays", 30f, true))
         gap(summaryPanel, 7)

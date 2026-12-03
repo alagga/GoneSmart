@@ -127,6 +127,23 @@ class WrappedVisualStyleTest {
     }
 
     @Test
+    fun compactPreviewHasBalancedVerticalSpaceAtDifferentWidths() {
+        for (height in listOf(170f, 510f, 1000f)) {
+            for (width in listOf(height, height * 1.8f, height * 3f)) {
+                val scale = minOf(width / 780f, height / 420f)
+                val rows = WrappedStoryRenderer.previewBaselines(height, scale)
+                assertEquals(4, rows.size)
+                assertTrue(rows.zipWithNext().all { (a, b) -> a < b })
+                assertTrue(rows.first() - 76f * scale > 0f)
+                assertTrue(rows.last() + 10f * scale < height)
+                val top = rows.first() - 58f * scale
+                val bottom = rows.last() + 6f * scale
+                assertTrue(kotlin.math.abs((top + bottom) / 2f - height / 2f) < 10f * scale)
+            }
+        }
+    }
+
+    @Test
     fun oldPersistedDesignNamesRemainStable() {
         for (name in listOf("VIBRANT", "NEON", "SUNSET", "MIDNIGHT")) {
             assertEquals(name, WrappedVisualStyle.valueOf(name).name)
