@@ -9,7 +9,10 @@ import kotlin.math.roundToInt
 internal data class WrappedMusicAge(val years: Int, val startYear: Int, val coveragePercent: Int) {
     val freshness: Float get() = (1f - (years - 20) / 50f).coerceIn(0f, 1f)
 
+    data class Assessment(val age: WrappedMusicAge?, val status: String)
+
     companion object {
+        const val CAPTURE_VERSION = 2
         private fun valid(year: Int, reference: Int) = year in 1901..reference
         private fun index(snapshot: WrappedSnapshot?): Map<String, WrappedTrack> =
             snapshot?.tracks.orEmpty().filter { it.path.isNotBlank() }
@@ -30,22 +33,23 @@ internal data class WrappedMusicAge(val years: Int, val startYear: Int, val cove
             return previous.copy(tracks = previous.tracks.map { track ->
                 if (counts[track.path] != 1) track else
                     track.copy(releaseYear = yearOf(track, matches, reference))
-            }, releaseYearsCaptured = true)
+            }, releaseYearsCaptured = previous.releaseYearsCaptured || current.releaseYearsCaptured,
+                releaseYearCaptureVersion = current.releaseYearCaptureVersion)
         }
 
-        fun calculate(counted: List<Pair<WrappedTrack, Long>>, period: WrappedPeriod,
-                      metadata: WrappedSnapshot? = null): WrappedMusicAge? {
+        fun assess(counted: List<Pair<WrappedTrack, Long>>, period: WrappedPeriod,
+                   metadata: WrappedSnapshot? = null): Assessment {
             val reference = when {
                 period.key.startsWith("year:") -> period.key.removePrefix("year:").toIntOrNull()
                 period.key.startsWith("month:") -> period.key.removePrefix("month:").take(4).toIntOrNull()
                 else -> null
             } ?: Instant.ofEpochMilli(period.end.capturedAt).atZone(ZoneId.systemDefault()).year
-            if (reference !in 1905..9999) return null
+            if (reference !in 1905..9999) return Assessment(null, "Invalid recap year.")
             val matches = index(metadata)
             val counts = counted.groupingBy { it.first.path }.eachCount()
             val played = counted.filter { it.second > 0L }
             val total = played.sumOf { it.second }
-            if (total <= 0L) return null
+            if (total <= 0L) return Assessment(null, "No counted plays in this period.")
             val yearPlays = LongArray(reference - 1900)
             val yearTracks = IntArray(reference - 1900)
             val distinctSongs = mutableSetOf<Triple<String, String, Int>>()
@@ -57,7 +61,10 @@ internal data class WrappedMusicAge(val years: Int, val startYear: Int, val cove
                         track.title.trim().lowercase(java.util.Locale.ROOT), year))) yearTracks[year - 1901]++
             }
             val known = yearPlays.sum()
-            if (known == 0L || yearTracks.sum() < 5) return null
+            val coverage = (known.toDouble() / total * 100).roundToInt().coerceIn(0, 100)
+            val detail = "${yearTracks.sum()} distinct dated songs · $coverage% of plays dated."
+            if (known == 0L) return Assessment(null, "No valid release years for played songs.")
+            if (yearTracks.sum() < 5) return Assessment(null, "$detail At least 5 songs required.")
             val mean = yearPlays.indices.sumOf { (it + 1901).toDouble() * yearPlays[it] } / known
             var best = -1
             var bestPlays = -1L
@@ -72,10 +79,9 @@ internal data class WrappedMusicAge(val years: Int, val startYear: Int, val cove
                     bestDistance = distance
                 }
             }
-            if (best < 0) return null
+            if (best < 0) return Assessment(null, "$detail No five-year era contains 5 songs.")
             val start = best + 1901
-            return WrappedMusicAge(reference - (start + 2) + 18, start,
-                (known.toDouble() / total * 100).roundToInt().coerceIn(0, 100))
+            return Assessment(WrappedMusicAge(reference - (start + 2) + 18, start, coverage), detail)
         }
     }
 }

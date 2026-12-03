@@ -208,3 +208,5 @@ The parody-exclusive offline gag card shares the full-bleed renderer and export 
 The first-entry viewer overlay is now a full-window translucent scrim with plain white text and edge-side chevrons, no grey panel or separate button. The entire surface acknowledges a tap, while swipes are consumed until onboarding is dismissed. It remains viewer-only and does not change ordinary companion action styling.
 
 Music Age is a conditional artwork-only story card in every theme, with the shared export renderer, neutral vinyl-to-waveform graphic and a vintage-to-fresh animated marker. No person, external assets or new action controls. Existing pages retain their IDs and swipe/share behavior.
+
+The Music Age artwork now uses five independently revealed media icons, a highlighted era and moving marker instead of a morph. Apple Replay summary uses two content-aligned glass panels drawn in the text viewport, not stretched background boxes; its gradient remains full bleed and its summary has no crossing ribbon.

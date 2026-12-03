@@ -494,7 +494,7 @@ class GoneSmartModule : XposedModule() {
         userRequested: Boolean = false
     ) {
         val month = WrappedSnapshotPolicy.monthKey(System.currentTimeMillis())
-        if (wrappedSuccessfulMonth == month) return
+        if (wrappedSuccessfulMonth == month && !userRequested) return
         val now = SystemClock.elapsedRealtime()
         // Manual recap opens must not be blocked by the old 20-minute
         // startup-failure gate; debounce repeated opens for 12 seconds.

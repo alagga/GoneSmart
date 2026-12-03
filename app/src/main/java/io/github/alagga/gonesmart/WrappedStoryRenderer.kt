@@ -286,23 +286,29 @@ internal object WrappedStoryRenderer {
                         null, Shader.TileMode.CLAMP)
                 }
                 canvas.drawRect(0f, 0f, 1080f, 1100f, glow)
-                val glass = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0x18FFFFFF
+                // Summary uses content-aligned panels in the text viewport,
+                // not stretched background geometry.
+                if (index != SUMMARY_PAGE) {
+                    val glass = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = 0x18FFFFFF
+                    }
+                    canvas.drawRoundRect(40f, 450f, 1040f, 1390f, 82f, 82f, glass)
+                    canvas.drawRoundRect(40f, 1420f, 1040f, 1795f, 82f, 82f, glass)
+                    glass.style = Paint.Style.STROKE
+                    glass.strokeWidth = 2f
+                    glass.color = 0x30FFFFFF
+                    canvas.drawRoundRect(40f, 450f, 1040f, 1390f, 82f, 82f, glass)
+                    canvas.drawRoundRect(40f, 1420f, 1040f, 1795f, 82f, 82f, glass)
                 }
-                canvas.drawRoundRect(40f, 450f, 1040f, 1390f, 82f, 82f, glass)
-                canvas.drawRoundRect(40f, 1420f, 1040f, 1795f, 82f, 82f, glass)
-                glass.style = Paint.Style.STROKE
-                glass.strokeWidth = 2f
-                glass.color = 0x30FFFFFF
-                canvas.drawRoundRect(40f, 450f, 1040f, 1390f, 82f, 82f, glass)
-                canvas.drawRoundRect(40f, 1420f, 1040f, 1795f, 82f, 82f, glass)
                 val ribbon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = 0x35FFD1DB
                     this.style = Paint.Style.STROKE
                     strokeWidth = 26f
                 }
-                for (n in 0..3) canvas.drawArc(660f + n * 35f, -250f,
-                    1370f + n * 35f, 520f, 70f, 240f, false, ribbon)
+                if (index != SUMMARY_PAGE) {
+                    for (n in 0..3) canvas.drawArc(660f + n * 35f, -250f,
+                        1370f + n * 35f, 520f, 70f, 240f, false, ribbon)
+                }
             }
             WrappedVisualStyle.MIDNIGHT -> {
                 decoration.alpha = 35
@@ -544,39 +550,80 @@ internal object WrappedStoryRenderer {
                     val travel = ((motion - 0.18f) / 0.43f).coerceIn(0f, 1f)
                     val eased = travel * travel * (3f - 2f * travel)
                     val position = 0.5f + (age.freshness - 0.5f) * eased
-                    val artOpacity = fade(0.10f)
                     val ink = Paint(Paint.ANTI_ALIAS_FLAG)
-                    fun inkColor(color: Int, alpha: Float = 1f) {
-                        ink.color = color
-                        ink.alpha = (255f * alpha * artOpacity).toInt().coerceIn(0, 255)
+                    val icons = listOf("Vinyl", "Tape", "CD", "MP3", "Digital")
+                    val accent = 0xFF8BF7E4.toInt()
+                    fun color(value: Int, alpha: Float) {
+                        ink.color = value
+                        ink.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
                     }
-                    canvas.save()
-                    canvas.translate(540f, 825f)
-                    inkColor(0xFF121420.toInt(), 1f - position * 0.92f)
-                    canvas.drawCircle(0f, 0f, 176f, ink)
-                    ink.style = Paint.Style.STROKE
-                    ink.strokeWidth = 5f
-                    inkColor(Color.WHITE, (1f - position) * 0.8f)
-                    for (n in 0..5) canvas.drawCircle(0f, 0f, 63f + n * 19f, ink)
+                    val nearest = (age.freshness * 4f + 0.5f).toInt().coerceIn(0, 4)
+                    // Original monochrome media illustrations, individually
+                    // revealed, then highlight the nearest era.
+                    for (i in icons.indices) {
+                        val appear = fade(0.10f + i * 0.065f)
+                        val selected = if (i == nearest) fade(0.61f) else 0f
+                        val x = 145f + i * 197.5f
+                        canvas.save()
+                        canvas.translate(x, 825f + (1f - appear) * 35f)
+                        ink.style = Paint.Style.FILL
+                        color(Color.WHITE, appear * 0.10f)
+                        canvas.drawRoundRect(-79f, -105f, 79f, 105f, 28f, 28f, ink)
+                        ink.style = Paint.Style.STROKE
+                        ink.strokeWidth = 5f
+                        color(accent, selected)
+                        canvas.drawRoundRect(-79f, -105f, 79f, 105f, 28f, 28f, ink)
+                        ink.strokeWidth = 5f
+                        ink.strokeCap = Paint.Cap.ROUND
+                        color(if (i == nearest && motion >= 0.61f) accent else Color.WHITE, appear)
+                        when (i) {
+                            0 -> {
+                                canvas.drawCircle(0f, 0f, 60f, ink)
+                                canvas.drawCircle(0f, 0f, 45f, ink)
+                                canvas.drawCircle(0f, 0f, 20f, ink)
+                                canvas.drawCircle(0f, 0f, 4f, ink)
+                            }
+                            1 -> {
+                                canvas.drawRoundRect(-63f, -42f, 63f, 42f, 9f, 9f, ink)
+                                canvas.drawRoundRect(-46f, -27f, 46f, 8f, 6f, 6f, ink)
+                                canvas.drawCircle(-28f, -10f, 10f, ink)
+                                canvas.drawCircle(28f, -10f, 10f, ink)
+                                canvas.drawLine(-30f, 27f, 30f, 27f, ink)
+                            }
+                            2 -> {
+                                canvas.drawCircle(0f, 0f, 60f, ink)
+                                canvas.drawCircle(0f, 0f, 13f, ink)
+                                canvas.drawArc(-45f, -45f, 45f, 45f, 208f, 58f, false, ink)
+                                canvas.drawArc(-45f, -45f, 45f, 45f, 28f, 58f, false, ink)
+                            }
+                            3 -> {
+                                canvas.drawRoundRect(-37f, -65f, 37f, 65f, 12f, 12f, ink)
+                                canvas.drawRoundRect(-25f, -51f, 25f, -9f, 5f, 5f, ink)
+                                canvas.drawCircle(0f, 30f, 22f, ink)
+                                canvas.drawCircle(0f, 30f, 6f, ink)
+                            }
+                            else -> {
+                                canvas.drawRoundRect(-42f, -65f, 42f, 65f, 13f, 13f, ink)
+                                for (j in 0..4) {
+                                    val bar = if (j % 2 == 0) 17f else 33f
+                                    val bx = -24f + j * 12f
+                                    canvas.drawLine(bx, -bar, bx, bar, ink)
+                                }
+                                canvas.drawLine(-13f, 49f, 13f, 49f, ink)
+                            }
+                        }
+                        canvas.restore()
+                        val labelPaint = paint(29f, bold = true, opacity = (appear * 255).toInt())
+                        labelPaint.textAlign = Paint.Align.CENTER
+                        canvas.drawText(icons[i], x, 978f, labelPaint)
+                    }
                     ink.style = Paint.Style.FILL
-                    inkColor(0xFFFFCD91.toInt(), 1f - position)
-                    canvas.drawCircle(0f, 0f, 43f, ink)
-                    inkColor(Color.WHITE, 1f - position)
-                    canvas.drawCircle(0f, 0f, 8f, ink)
-                    for (n in 0..10) {
-                        val x = -145f + n * 29f
-                        val height = 30f + (1f - kotlin.math.abs(n - 5) / 5f) * 175f
-                        inkColor(0xFF8BF7E4.toInt(), position)
-                        canvas.drawRoundRect(x - 9f, -height / 2f, x + 9f, height / 2f,
-                            9f, 9f, ink)
-                    }
-                    canvas.restore()
-                    inkColor(Color.WHITE, 0.32f)
-                    canvas.drawRoundRect(110f, 1085f, 970f, 1099f, 7f, 7f, ink)
-                    val marker = 110f + 860f * position
-                    inkColor(0xFF8BF7E4.toInt())
+                    color(Color.WHITE, fade(0.12f) * 0.32f)
+                    canvas.drawRoundRect(145f, 1085f, 935f, 1099f, 7f, 7f, ink)
+                    val marker = 145f + 790f * position
+                    color(accent, fade(0.12f))
                     canvas.drawCircle(marker, 1092f, 24f, ink)
-                    inkColor(Color.WHITE)
+                    color(Color.WHITE, fade(0.12f))
                     canvas.drawCircle(marker, 1092f, 10f, ink)
                     line("Vintage", 80f, 1160f, 35f, true, revealAt = 0.10f)
                     line("Fresh", 860f, 1160f, 35f, true, revealAt = 0.10f)
@@ -585,13 +632,28 @@ internal object WrappedStoryRenderer {
                     line("years old", 80f, 1450f, 48f, true, revealAt = 0.64f)
                     line("Your core era: ${age.startYear}–${age.startYear + 4}",
                         80f, 1555f, 45f, true, revealAt = 0.72f)
-                    line("Based on ${age.coveragePercent}% of plays with release years.",
+                    line("${age.coveragePercent}% of plays had release years.",
                         80f, 1640f, 32f, revealAt = 0.78f)
                     line("A playful age, not your actual age.", 80f, 1690f, 30f,
                         revealAt = 0.82f)
                 }
             }
             SUMMARY_PAGE -> {
+                if (style == WrappedVisualStyle.NOT_APPLE_MUSIC) {
+                    // Same coordinate space as text, both live and PNG.
+                    val glass = Paint(Paint.ANTI_ALIAS_FLAG)
+                    fun panel(top: Float, bottom: Float) {
+                        glass.style = Paint.Style.FILL
+                        glass.color = 0x14FFFFFF
+                        canvas.drawRoundRect(40f, top, 1040f, bottom, 48f, 48f, glass)
+                        glass.style = Paint.Style.STROKE
+                        glass.strokeWidth = 2f
+                        glass.color = 0x26FFFFFF
+                        canvas.drawRoundRect(40f, top, 1040f, bottom, 48f, 48f, glass)
+                    }
+                    panel(505f, 1115f)
+                    panel(1355f, 1800f)
+                }
                 // All seven designs share this clean export. The tappable
                 // indication lives solely in WrappedActivity, not the PNG.
                 line("YOUR MUSIC IN REVIEW", 80f, 458f, 64f, true,
