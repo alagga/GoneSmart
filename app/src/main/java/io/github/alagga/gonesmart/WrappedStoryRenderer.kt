@@ -139,7 +139,8 @@ internal object WrappedStoryRenderer {
         style: WrappedVisualStyle = WrappedVisualStyle.VIBRANT,
         tagline: String? = null,
         showGenre: Boolean = true,
-        progress: Float = 1f
+        progress: Float = 1f,
+        viewport: WrappedStoryViewport = WrappedStoryViewport.export()
     ) {
         val index = page.coerceIn(0, PAGE_COUNT - 1)
         val motion = progress.coerceIn(0f, 1f)
@@ -147,6 +148,9 @@ internal object WrappedStoryRenderer {
         fun count(value: Long, at: Float = 0.16f): String =
             animatedCount(value, motion, at, (at + 0.55f).coerceAtMost(0.95f))
                 .toString()
+        // Fill the complete viewport with this page's actual gradient and art.
+        canvas.save()
+        canvas.scale(viewport.width / WIDTH, viewport.height / HEIGHT)
         val bg = Paint(Paint.ANTI_ALIAS_FLAG)
         val palette = if (style == WrappedVisualStyle.VIBRANT) {
             palettes[index]
@@ -290,6 +294,12 @@ internal object WrappedStoryRenderer {
             }
         }
 
+        canvas.restore()
+        // Independently fit text without stretching its glyphs or clipping
+        // the footer. For a PNG these transforms are exactly the identity.
+        canvas.save()
+        canvas.translate(viewport.left, viewport.top)
+        canvas.scale(viewport.scale, viewport.scale)
         fun paint(size: Float, bold: Boolean = false, opacity: Int = 255) =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
@@ -507,6 +517,7 @@ internal object WrappedStoryRenderer {
         }
         line("Your music · Your Wrapped", 80f, 1845f,
             30f, opacity = 215)
+        canvas.restore()
     }
 
     fun displayPeriod(period: WrappedPeriod): String {

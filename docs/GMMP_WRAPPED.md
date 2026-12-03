@@ -116,7 +116,34 @@ and file paths stay in the companion's private local app storage.
 - No exact day-by-day replay, listening trends, top music across a deleted
   library, or retroactive reconstruction of 2026 without older snapshots.
 
-## 2026-12-03 Compact design preview and static genre interaction
+## 2026-12-03 Device feedback: full-bleed viewer and explicit swipe onboarding
+
+Supersedes earlier viewer navigation and genre preference details.
+
+- A grey, centered overlay with left/right chevrons explains the natural
+  swipe directions and remains until tapped. Only that explicit tap fades
+  the overlay out and starts the first reveal. No timer or swipe bypass.
+- Swipe left (finger right to left) advances; swipe right returns. Ordinary
+  edge and center taps do not navigate. The separate Next control is removed
+  to honor swipe-only navigation; swiping left after the completed outro
+  exits, as does Android Back. Accessibility actions provide non-touch
+  navigation. Cards still hold until an explicit gesture.
+- Every new viewer starts with Top Genre visible. The completed Top 5 card
+  supports direct genre taps and the plain top-right text "Tap to hide genre"
+  or "Tap to show genre". No animation reset, no persistent hiding between
+  viewer sessions, and no removal of the standalone genre page.
+- Full-bleed canvas: the current page gradient and design decoration cover
+  the actual entire window in all seven styles. A single shared viewport
+  geometry fits text proportionally inside the progress/share safe area and
+  maps the genre hit region back to artwork coordinates. No separate stage
+  gradient or whole-canvas translation/alpha that exposes mismatched colors.
+  Static exports retain exactly 1080x1920 geometry, with no viewer chrome.
+- Host regression tests cover acknowledgement, swipe direction/tap rejection,
+  hint labels, fixed page sequence, export identity and viewport geometry.
+  Physical-device visual, gesture and accessibility acceptance remains pending.
+  No GMMP hooks, permissions, background processing or translations.
+
+## 2026-12-03 Compact design preview and static genre interaction (historical)
 
 Clarification: the standalone genre story card is never removed. Only the
 Top 5 summary genre field can be hidden or restored.

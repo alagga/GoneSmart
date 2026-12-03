@@ -200,3 +200,5 @@ The maintainer requests a full-window story stage without a Close/Save header or
 The subsequent compact preview uses the intro design artwork at 170dp without a caption. Summary genre visibility is changed directly on its completed artwork, with a plain top-right text affordance only when hidden; no standard button, no animation reset, and no export chrome.
 
 The standalone genre story card is always present; the persisted visibility preference affects only the Top 5 summary field and its PNG.
+
+Device feedback 2026-12-03 supersedes the earlier immersive viewer details: full-window current-page artwork gradient/decorations with proportional inset text, explicit tap-to-start swipe onboarding, horizontal swipe-only navigation (leftward advances), no edge taps or Next button. The finished summary defaults to visible genre per viewer session and shows an unobtrusive top-right hide/show text. The standalone genre card and 9:16 export are unchanged.
