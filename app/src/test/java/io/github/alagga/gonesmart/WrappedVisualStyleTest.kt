@@ -38,23 +38,28 @@ class WrappedVisualStyleTest {
 
     @Test
     fun storyIncludesSummaryAndOutroForEveryDesign() {
-        val pages = WrappedStoryRenderer.visiblePages()
         assertEquals(13, WrappedStoryRenderer.PAGE_COUNT)
-        assertEquals(listOf(0, 9, 1, 6, 12, 10, 3, 2, 4, 5, 11, 7, 8), pages)
-        assertEquals(WrappedStoryRenderer.SUMMARY_PAGE, pages[11])
-        assertEquals(WrappedStoryRenderer.OUTRO_PAGE, pages.last())
         assertEquals(7, WrappedVisualStyle.entries.size)
+        val standard = listOf(0, 9, 1, 6, 10, 3, 2, 4, 5, 11, 7, 8)
+        val parody = listOf(0, 9, 1, 6, 12, 10, 3, 2, 4, 5, 11, 7, 8)
+        for (style in WrappedVisualStyle.entries) {
+            val pages = WrappedStoryRenderer.visiblePages(style)
+            assertEquals(if (style.category == WrappedVisualStyle.Category.PARODY)
+                parody else standard, pages)
+            assertEquals(WrappedStoryRenderer.SUMMARY_PAGE, pages[pages.lastIndex - 1])
+            assertEquals(WrappedStoryRenderer.OUTRO_PAGE, pages.last())
+        }
     }
 
     @Test
     fun dedicatedGenreStoryAlwaysRemainsInFullSequence() {
-        val visible = WrappedStoryRenderer.visiblePages()
-        assertEquals(13, visible.size)
-        assertTrue(5 in visible)
-        assertTrue(WrappedStoryRenderer.SUMMARY_PAGE in visible)
-        assertEquals(WrappedStoryRenderer.OUTRO_PAGE, visible.last())
-        assertEquals(12, visible.indexOf(WrappedStoryRenderer.OUTRO_PAGE))
-        assertEquals(11, visible.indexOf(WrappedStoryRenderer.SUMMARY_PAGE))
+        for (style in WrappedVisualStyle.entries) {
+            val visible = WrappedStoryRenderer.visiblePages(style)
+            assertTrue(5 in visible)
+            assertTrue(WrappedStoryRenderer.SUMMARY_PAGE in visible)
+            assertEquals(WrappedStoryRenderer.OUTRO_PAGE, visible.last())
+            assertEquals(visible.lastIndex - 1, visible.indexOf(WrappedStoryRenderer.SUMMARY_PAGE))
+        }
     }
 
     @Test
@@ -73,7 +78,7 @@ class WrappedVisualStyleTest {
 
     @Test
     fun allStoryPagesHavePositiveDurationsAndInterleavedNarrativeBeats() {
-        val pages = WrappedStoryRenderer.visiblePages()
+        val pages = WrappedStoryRenderer.visiblePages(WrappedVisualStyle.NOT_SPOTIFY)
         assertEquals(13, pages.distinct().size)
         assertTrue(pages.all { it in 0 until WrappedStoryRenderer.PAGE_COUNT })
         assertTrue(pages.all { WrappedStoryRenderer.pageDurationMs(it) >= 5000L })
@@ -89,7 +94,7 @@ class WrappedVisualStyleTest {
     @Test
     fun explicitNavigationStaysWithinVisibleStoryAndNeverSkipsAutomatically() {
         for (genre in listOf(true, false)) {
-            val pages = WrappedStoryRenderer.visiblePages()
+            val pages = WrappedStoryRenderer.visiblePages(WrappedVisualStyle.NOT_SPOTIFY)
             assertEquals(0, WrappedStoryRenderer.navigateIndex(0, pages, -1))
             assertEquals(1, WrappedStoryRenderer.navigateIndex(0, pages, 1))
             assertEquals(pages.lastIndex, WrappedStoryRenderer.navigateIndex(

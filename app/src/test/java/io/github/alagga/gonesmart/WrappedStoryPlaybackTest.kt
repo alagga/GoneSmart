@@ -46,7 +46,7 @@ class WrappedStoryPlaybackTest {
         assertEquals(0, WrappedStoryPlayback.navigationOffset(-120f, 150f, 54f))
         assertEquals(1, WrappedStoryPlayback.navigationOffset(-120f, 5f, 54f))
         assertEquals(-1, WrappedStoryPlayback.navigationOffset(120f, 5f, 54f))
-        val pages = WrappedStoryRenderer.visiblePages()
+        val pages = WrappedStoryRenderer.visiblePages(WrappedVisualStyle.VIBRANT)
         assertEquals(1, WrappedStoryRenderer.navigateIndex(0, pages, 1))
         assertEquals(0, WrappedStoryRenderer.navigateIndex(0, pages, -1))
         assertEquals(pages.lastIndex, WrappedStoryRenderer.navigateIndex(pages.lastIndex, pages, 1))
@@ -65,11 +65,11 @@ class WrappedStoryPlaybackTest {
         playback.finishReveal()
         assertTrue(playback.canToggleGenre(summary))
         assertFalse(playback.canToggleGenre(WrappedStoryRenderer.OUTRO_PAGE))
-        val pages = WrappedStoryRenderer.visiblePages()
+        val pages = WrappedStoryRenderer.visiblePages(WrappedVisualStyle.VIBRANT)
         repeat(5) {
             assertEquals("Tap to hide genre", playback.genreHintText(true))
             assertEquals("Tap to show genre", playback.genreHintText(false))
-            assertEquals(pages, WrappedStoryRenderer.visiblePages())
+            assertEquals(pages, WrappedStoryRenderer.visiblePages(WrappedVisualStyle.VIBRANT))
             assertTrue(5 in pages)
             assertTrue(playback.controlsVisible)
         }
