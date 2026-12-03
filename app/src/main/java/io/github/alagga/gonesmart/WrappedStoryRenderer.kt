@@ -294,7 +294,7 @@ internal object WrappedStoryRenderer {
                 canvas.drawRoundRect(40f, 1420f, 1040f, 1795f, 82f, 82f, glass)
                 val ribbon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = 0x35FFD1DB
-                    style = Paint.Style.STROKE
+                    this.style = Paint.Style.STROKE
                     strokeWidth = 26f
                 }
                 for (n in 0..3) canvas.drawArc(660f + n * 35f, -250f,
