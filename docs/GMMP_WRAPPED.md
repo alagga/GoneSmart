@@ -531,3 +531,7 @@ Remove the duplicated story title/subtitle from the sleeve; the outer card retai
 ## Music Age text alignment
 
 Match the existing story text column: title, subtitle, animated age, era and explanatory lines use the same left-aligned text renderer and 80px inset as other story pages in every theme. The cover remains centered independently. The cover animation, timing, metadata, eligibility, Apple panel and final PNG format are unchanged. Physical-device visual acceptance remains pending.
+
+## Music Age compact media illustration (current design)
+
+Supersedes the album-cover morph and earlier timeline. Keep the age as the focal point in the standard left-aligned text column. Show exactly one small, unframed original vector illustration alongside the age: vinyl for core-era midpoint before 1980, cassette for 1980s, CD for 1990s, MP3 player for 2000–2014, digital-audio waveform from 2015. The midpoint is taken from the actual core era, so a historical recap retains a historically meaningful medium. These buckets illustrate eras, not the listener's actual playback equipment. Icon identity and geometry never animate; only a soft opacity reveal occurs. The compact text and Apple glass surface remove the cover-sized empty space. The same renderer handles all seven themes and PNG export; no changes to calculation, snapshots, eligibility or navigation. Remove the obsolete cover renderer, motion model and cover tests. New tests cover boundaries, fade and viewport geometry. Device acceptance remains pending.
