@@ -218,3 +218,5 @@ Music Age now uses one original, animated album sleeve with a fixed sun/mountain
 Music Age cover polish: the sleeve is artwork-only (small vintage print marks are permitted), with story title/subtitle outside it once. Continuous colour and texture curves and cached grain reduce transition discontinuities and rendering overhead. All theme layouts are retained.
 
 Music Age text follows the same left-aligned 80px story inset and shared theme typography/reveal helper as the surrounding cards. Only the square album artwork remains centered. This applies to all seven themes and PNG export.
+
+Current Music Age artwork: a single compact era-specific unframed vector to the right of the large left-aligned age, with opacity-only reveal. Remove album sleeve and morph. The main text uses the shared inset and the Apple panel is sized to the compact content; no icon tile, label or carousel. All seven styles and export share the layout.

@@ -120,7 +120,7 @@ internal object WrappedStoryRenderer {
         PLAY_CHAPTER_PAGE, FAVORITES_CHAPTER_PAGE, REVIEW_CHAPTER_PAGE -> 5500L
         SUMMARY_PAGE -> 16500L
         OFFLINE_PAGE -> 15000L
-        MUSIC_AGE_PAGE -> 12500L
+        MUSIC_AGE_PAGE -> 10000L
         3, 4, 5 -> 11500L
         else -> 10000L
     }
@@ -230,7 +230,7 @@ internal object WrappedStoryRenderer {
                 }
                 ink.style = Paint.Style.STROKE
                 ink.strokeWidth = 12f
-                ink.alpha = 85
+                ink.alpha = if (index == MUSIC_AGE_PAGE) 25 else 85
                 for (n in 0..6) canvas.drawCircle(1020f, 1140f, 130f + n * 68f, ink)
             }
             WrappedVisualStyle.NOT_DEEZER -> {
@@ -594,36 +594,38 @@ internal object WrappedStoryRenderer {
             MUSIC_AGE_PAGE -> {
                 val age = summary.musicAge
                 if (age != null) {
-                    // One content-aligned glass panel, not the two generic
-                    // stretched background boxes. Same live and export geometry.
+                    // Same text column as the surrounding story pages.
+                    // Apple retains its theme-level glass surface, not an icon tile.
                     if (style == WrappedVisualStyle.NOT_APPLE_MUSIC) {
                         val glass = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x18FFFFFF }
-                        canvas.drawRoundRect(40f, 420f, 1040f, 1780f, 58f, 58f, glass)
+                        canvas.drawRoundRect(40f, 520f, 1040f, 1435f, 58f, 58f, glass)
                         glass.style = Paint.Style.STROKE
                         glass.strokeWidth = 2f
                         glass.color = 0x30FFFFFF
-                        canvas.drawRoundRect(40f, 420f, 1040f, 1780f, 58f, 58f, glass)
+                        canvas.drawRoundRect(40f, 520f, 1040f, 1435f, 58f, 58f, glass)
                     }
-                    // Match the standard story text column and theme typography.
-                    // The square album artwork remains centered independently.
-                    line("YOUR MUSIC AGE", 80f, 515f, 68f, true, revealAt = 0.02f)
-                    line("Every era has a sound.", 80f, 580f, 40f, revealAt = 0.06f)
-                    val appear = fade(0.10f)
+                    val layout = WrappedMusicAgeIllustration
+                    line("YOUR MUSIC AGE", layout.TEXT_LEFT, 620f, 68f, true, revealAt = 0.02f)
+                    line("Every era has a sound.", layout.TEXT_LEFT, 690f, 40f, revealAt = 0.08f)
+                    val appear = layout.opacity(motion)
                     if (appear > 0f) {
-                        WrappedAlbumCover.draw(canvas, WrappedCoverMotion.LEFT,
-                            WrappedCoverMotion.TOP + (1f - appear) * 20f,
-                            WrappedCoverMotion.SIZE, WrappedCoverMotion.state(age.freshness, motion),
+                        WrappedMusicAgeIcon.draw(canvas, layout.medium(age.startYear),
+                            layout.ICON_CENTER_X, layout.ICON_CENTER_Y, layout.ICON_SIZE,
                             appear, style)
                     }
-                    line("${animatedCount(age.years.toLong(), motion, 0.64f, 0.85f)}",
-                        80f, 1395f, 164f, true, revealAt = 0.64f)
-                    line("years old", 80f, 1463f, 48f, true, revealAt = 0.70f)
+                    val ageText = animatedCount(age.years.toLong(), motion, 0.18f, 0.58f).toString()
+                    // Use the final count's width throughout to avoid font-size jumps.
+                    val ageSize = 175f
+                    val finalWidth = paint(ageSize, bold = true).measureText(age.years.toString())
+                    val fittedSize = ageSize * minOf(1f, layout.AGE_TEXT_WIDTH / finalWidth.coerceAtLeast(1f))
+                    line(ageText, layout.TEXT_LEFT, 940f, fittedSize, true, revealAt = 0.18f)
+                    line("years old", layout.TEXT_LEFT, 1010f, 48f, true, revealAt = 0.44f)
                     line("Your core era: ${age.startYear}–${age.startYear + 4}",
-                        80f, 1560f, 45f, true, revealAt = 0.72f)
+                        layout.TEXT_LEFT, 1160f, 45f, true, revealAt = 0.55f)
                     line("${age.coveragePercent}% of plays had release years.",
-                        80f, 1635f, 32f, revealAt = 0.78f, opacity = 230)
-                    line("A playful age, not your actual age.", 80f, 1685f, 30f,
-                        revealAt = 0.82f, opacity = 215)
+                        layout.TEXT_LEFT, 1245f, 32f, revealAt = 0.64f, opacity = 230)
+                    line("A playful age, not your actual age.", layout.TEXT_LEFT, 1305f, 30f,
+                        revealAt = 0.70f, opacity = 215)
                 }
             }
             SUMMARY_PAGE -> {
