@@ -27,6 +27,23 @@ class WrappedCoverMotionTest {
             0xFF000000.toInt(), 0xFFFFFFFF.toInt(), .5f))
     }
 
+    @Test fun paletteAndFinishRemainSmoothAcrossTheFormerMidpoint() {
+        val old = 0xFFEEEEEE.toInt()
+        val mid = 0xFFAAAAEE.toInt()
+        val fresh = 0xFF102080.toInt()
+        assertEquals(old, WrappedCoverMotion.palette(old, mid, fresh, 0f))
+        assertEquals(fresh, WrappedCoverMotion.palette(old, mid, fresh, 1f))
+        val values = (0..1000).map { WrappedCoverMotion.palette(old, mid, fresh, it / 1000f) }
+        for (shift in listOf(0, 8, 16, 24)) {
+            assertTrue(values.zipWithNext().all { (x, y) ->
+                kotlin.math.abs(((x ushr shift) and 255) - ((y ushr shift) and 255)) <= 1
+            })
+        }
+        assertTrue(WrappedCoverMotion.vintage(.49f) < .002f)
+        assertTrue(WrappedCoverMotion.glossy(.51f) < .002f)
+        assertTrue(WrappedCoverMotion.END - WrappedCoverMotion.BEGIN > .55f)
+    }
+
     @Test fun coverFitsAllThemesAndStoryViewportSizes() {
         assertEquals(540f, WrappedCoverMotion.LEFT + WrappedCoverMotion.SIZE / 2f, 0f)
         assertTrue(WrappedCoverMotion.TOP > 580f)
