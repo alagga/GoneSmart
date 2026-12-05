@@ -604,18 +604,10 @@ internal object WrappedStoryRenderer {
                         glass.color = 0x30FFFFFF
                         canvas.drawRoundRect(40f, 420f, 1040f, 1780f, 58f, 58f, glass)
                     }
-                    fun centered(label: String, y: Float, size: Float, bold: Boolean = false,
-                                 revealAt: Float = 0f, opacity: Int = 255) {
-                        val visible = fade(revealAt)
-                        if (visible <= 0f) return
-                        val ink = paint(size, bold, (opacity * visible).toInt())
-                        ink.textAlign = Paint.Align.CENTER
-                        val measured = ink.measureText(label)
-                        if (measured > 900f) ink.textSize *= 900f / measured
-                        canvas.drawText(label, 540f, y + (1f - visible) * 22f, ink)
-                    }
-                    centered("YOUR MUSIC AGE", 515f, 68f, true, 0.02f)
-                    centered("Every era has a sound.", 580f, 40f, revealAt = 0.06f)
+                    // Match the standard story text column and theme typography.
+                    // The square album artwork remains centered independently.
+                    line("YOUR MUSIC AGE", 80f, 515f, 68f, true, revealAt = 0.02f)
+                    line("Every era has a sound.", 80f, 580f, 40f, revealAt = 0.06f)
                     val appear = fade(0.10f)
                     if (appear > 0f) {
                         WrappedAlbumCover.draw(canvas, WrappedCoverMotion.LEFT,
@@ -623,14 +615,14 @@ internal object WrappedStoryRenderer {
                             WrappedCoverMotion.SIZE, WrappedCoverMotion.state(age.freshness, motion),
                             appear, style)
                     }
-                    centered("${animatedCount(age.years.toLong(), motion, 0.64f, 0.85f)}",
-                        1395f, 164f, true, 0.64f)
-                    centered("years old", 1463f, 48f, true, 0.70f)
-                    centered("Your core era: ${age.startYear}–${age.startYear + 4}",
-                        1560f, 45f, true, 0.72f)
-                    centered("${age.coveragePercent}% of plays had release years.",
-                        1635f, 32f, revealAt = 0.78f, opacity = 230)
-                    centered("A playful age, not your actual age.", 1685f, 30f,
+                    line("${animatedCount(age.years.toLong(), motion, 0.64f, 0.85f)}",
+                        80f, 1395f, 164f, true, revealAt = 0.64f)
+                    line("years old", 80f, 1463f, 48f, true, revealAt = 0.70f)
+                    line("Your core era: ${age.startYear}–${age.startYear + 4}",
+                        80f, 1560f, 45f, true, revealAt = 0.72f)
+                    line("${age.coveragePercent}% of plays had release years.",
+                        80f, 1635f, 32f, revealAt = 0.78f, opacity = 230)
+                    line("A playful age, not your actual age.", 80f, 1685f, 30f,
                         revealAt = 0.82f, opacity = 215)
                 }
             }
