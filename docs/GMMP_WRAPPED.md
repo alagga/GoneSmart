@@ -527,3 +527,7 @@ The maintainer selected a single transforming fictional album sleeve rather than
 ## Music Age cover polish
 
 Remove the duplicated story title/subtitle from the sleeve; the outer card retains both. Enlarge the sun and raise the landscape to fill the artwork-only cover. Extend the eased transform from 14% to 72% of the card, replace the two linear colour segments with a continuous quadratic colour curve, and ease grain/gloss around the midpoint. Cache stable paper grain once as a transparent bitmap instead of drawing 900 circles each frame; skip the alpha layer when fully visible. Delay the number reveal to better follow the transformation. Keep small vintage LP/STEREO marks, target era, all themes and final export behavior. Tests cover palette endpoints, framewise channel changes and smooth texture crossover. Device animation smoothness remains to be verified.
+
+## Music Age text alignment
+
+Match the existing story text column: title, subtitle, animated age, era and explanatory lines use the same left-aligned text renderer and 80px inset as other story pages in every theme. The cover remains centered independently. The cover animation, timing, metadata, eligibility, Apple panel and final PNG format are unchanged. Physical-device visual acceptance remains pending.
