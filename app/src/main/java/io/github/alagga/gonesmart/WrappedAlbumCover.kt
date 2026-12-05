@@ -1,5 +1,6 @@
 package io.github.alagga.gonesmart
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -13,13 +14,19 @@ import android.graphics.Typeface
 internal object WrappedAlbumCover {
     private const val N = 600f
 
-    // Fixed grain positions keep paper texture stationary during animation.
-    private val grain = FloatArray(900 * 3).also { points ->
-        val rng = java.util.Random(618L)
-        for (i in points.indices step 3) {
-            points[i] = rng.nextFloat() * N
-            points[i + 1] = rng.nextFloat() * N
-            points[i + 2] = 0.6f + rng.nextFloat() * 1.8f
+    // Cache the fixed paper texture once rather than issuing 900 individual
+    // circle draws per animation frame. Alpha is animated on the whole layer.
+    private val paperGrain: Bitmap by lazy {
+        Bitmap.createBitmap(N.toInt(), N.toInt(), Bitmap.Config.ARGB_8888).apply {
+            val surface = Canvas(this)
+            val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+            val rng = java.util.Random(618L)
+            repeat(900) { i ->
+                brush.color = if (i % 2 == 0) Color.BLACK else Color.WHITE
+                brush.alpha = 56
+                surface.drawCircle(rng.nextFloat() * N, rng.nextFloat() * N,
+                    0.6f + rng.nextFloat() * 1.8f, brush)
+            }
         }
     }
 
@@ -28,11 +35,9 @@ internal object WrappedAlbumCover {
         val q = state.coerceIn(0f, 1f)
         val old = WrappedCoverMotion.vintage(q)
         val gloss = WrappedCoverMotion.glossy(q)
-        val mix = WrappedCoverMotion::mix
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         fun shade(vintage: Int, neutral: Int, modern: Int): Int =
-            if (q <= 0.5f) mix(vintage, neutral, q * 2f)
-            else mix(neutral, modern, (q - 0.5f) * 2f)
+            WrappedCoverMotion.palette(vintage, neutral, modern, q)
         fun fill(color: Int, alpha: Float = 1f) {
             p.shader = null
             p.style = Paint.Style.FILL
@@ -50,7 +55,7 @@ internal object WrappedAlbumCover {
         }
         val skyTop = shade(0xFFF4F4F4.toInt(), 0xFFE1E2ED.toInt(), 0xFF101A46.toInt())
         val skyBottom = shade(0xFFAAAAAA.toInt(), 0xFFA8B2D3.toInt(), accent)
-        val light = shade(0xFF292929.toInt(), 0xFF28314D.toInt(), Color.WHITE)
+        val printInk = 0xFF292929.toInt()
         val radius = 4f + 16f * gloss
 
         canvas.save()
@@ -58,8 +63,10 @@ internal object WrappedAlbumCover {
         canvas.scale(size / N, size / N)
         // Layer alpha affects the complete artwork without changing its
         // internal contrast; export uses precisely the same final state.
-        canvas.saveLayerAlpha(-20f, -20f, N + 20f, N + 28f,
-            (opacity.coerceIn(0f, 1f) * 255f).toInt())
+        if (opacity < 0.999f) {
+            canvas.saveLayerAlpha(-20f, -20f, N + 20f, N + 28f,
+                (opacity.coerceIn(0f, 1f) * 255f).toInt())
+        } else canvas.save()
         fill(Color.BLACK, 0.23f)
         canvas.drawRoundRect(-7f, 9f, 607f, 615f, radius + 8f, radius + 8f, p)
         val mask = Path().apply {
@@ -75,11 +82,11 @@ internal object WrappedAlbumCover {
         // The motif is the same at every age: sun, mountains, rising record.
         // Geometry stays fixed while colour, print texture and finish change.
         fill(Color.WHITE)
-        p.shader = LinearGradient(150f, 205f, 480f, 440f,
+        p.shader = LinearGradient(130f, 65f, 480f, 440f,
             shade(0xFFB7B7B7.toInt(), 0xFFBAC2DC.toInt(), 0xFFFD86E9.toInt()),
             shade(0xFFF2F2F2.toInt(), 0xFFF0E3EF.toInt(), 0xFF45DFFF.toInt()),
             Shader.TileMode.CLAMP)
-        canvas.drawCircle(300f, 335f, 141f, p)
+        canvas.drawCircle(300f, 255f, 185f, p)
         p.shader = null
         fun ridge(points: FloatArray, color: Int) {
             fill(color)
@@ -90,9 +97,9 @@ internal object WrappedAlbumCover {
             }
             canvas.drawPath(path, p)
         }
-        ridge(floatArrayOf(390f, 316f, 368f, 306f, 387f, 338f, 410f),
+        ridge(floatArrayOf(365f, 291f, 343f, 281f, 362f, 313f, 385f),
             shade(0xFF8F8F8F.toInt(), 0xFF8D9DBE.toInt(), 0xFF5146AB.toInt()))
-        ridge(floatArrayOf(430f, 367f, 435f, 348f, 424f, 380f, 447f),
+        ridge(floatArrayOf(410f, 347f, 415f, 328f, 404f, 360f, 427f),
             shade(0xFF585858.toInt(), 0xFF59688C.toInt(), 0xFF182A67.toInt()))
         fill(Color.WHITE)
         p.shader = RadialGradient(300f, 710f, 380f,
@@ -113,10 +120,9 @@ internal object WrappedAlbumCover {
 
         // Stable paper grain, sleeve rub and fine diagonal creases.
         if (old > 0f) {
-            for (i in grain.indices step 3) {
-                fill(if (i % 2 == 0) Color.BLACK else Color.WHITE, old * 0.22f)
-                canvas.drawCircle(grain[i], grain[i + 1], grain[i + 2], p)
-            }
+            fill(Color.WHITE, old)
+            p.isFilterBitmap = true
+            canvas.drawBitmap(paperGrain, null, android.graphics.RectF(0f, 0f, N, N), p)
             fill(Color.WHITE, old * 0.23f)
             p.style = Paint.Style.STROKE
             p.strokeWidth = 8f
@@ -147,25 +153,10 @@ internal object WrappedAlbumCover {
             p.shader = null
         }
 
-        // The title remains in the same position; typefaces dissolve
-        // into one another rather than swapping abruptly.
-        fun label(text: String, y: Float, sizePx: Float, font: Typeface, weight: Float) {
-            fill(light, weight)
-            p.textAlign = Paint.Align.CENTER
-            p.typeface = font
-            p.textSize = sizePx
-            canvas.drawText(text, 300f, y, p)
-        }
-        val serif = Typeface.create("serif", Typeface.BOLD)
-        val modern = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        label("YOUR", 108f, 42f, modern, 1f - old)
-        label("MUSIC AGE", 164f, 52f, modern, 1f - old)
-        label("YOUR", 108f, 42f, serif, old)
-        label("MUSIC AGE", 164f, 52f, serif, old)
-        label("EVERY ERA HAS A SOUND.", 207f, 19f,
-            Typeface.create("sans-serif", Typeface.NORMAL), 0.88f)
+        // No duplicate story title or subtitle on the sleeve itself.
+        // Only small period-appropriate print marks remain at the corners.
         if (old > 0f) {
-            fill(light, old * 0.8f)
+            fill(printInk, old * 0.8f)
             p.textAlign = Paint.Align.LEFT
             p.typeface = Typeface.create("serif", Typeface.NORMAL)
             p.textSize = 17f

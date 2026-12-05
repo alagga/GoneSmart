@@ -623,9 +623,9 @@ internal object WrappedStoryRenderer {
                             WrappedCoverMotion.SIZE, WrappedCoverMotion.state(age.freshness, motion),
                             appear, style)
                     }
-                    centered("${animatedCount(age.years.toLong(), motion, 0.56f, 0.79f)}",
-                        1395f, 164f, true, 0.56f)
-                    centered("years old", 1463f, 48f, true, 0.64f)
+                    centered("${animatedCount(age.years.toLong(), motion, 0.64f, 0.85f)}",
+                        1395f, 164f, true, 0.64f)
+                    centered("years old", 1463f, 48f, true, 0.70f)
                     centered("Your core era: ${age.startYear}–${age.startYear + 4}",
                         1560f, 45f, true, 0.72f)
                     centered("${age.coveragePercent}% of plays had release years.",
