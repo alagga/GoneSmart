@@ -210,13 +210,14 @@ internal object WrappedStoryRenderer {
                 val accent = intArrayOf(0xFFB4FA45.toInt(), 0xFFFF9ECA.toInt(),
                     0xFFC1A7FF.toInt(), 0xFF35E877.toInt())[index % 4]
                 ink.color = accent
+                if (index == MUSIC_AGE_PAGE) ink.alpha = 70
                 val cut = android.graphics.Path().apply {
                     moveTo(660f, 0f); lineTo(1080f, 0f); lineTo(1080f, 525f)
                     lineTo(870f, 420f); lineTo(740f, 105f); close()
                 }
                 canvas.drawPath(cut, ink)
                 ink.color = accent
-                ink.alpha = 185
+                ink.alpha = if (index == MUSIC_AGE_PAGE) 35 else 185
                 canvas.save()
                 canvas.rotate(-13f, 540f, 1420f)
                 canvas.drawRect(-170f, 1460f, 1250f, 1570f, ink)
@@ -241,14 +242,14 @@ internal object WrappedStoryRenderer {
                     val h = 100f + ((n * 137 + index * 71) % 310)
                     val x = 660f + n * 51f
                     val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = colors[n % colors.size]; alpha = 220
+                        color = colors[n % colors.size]; alpha = if (index == MUSIC_AGE_PAGE) 80 else 220
                     }
                     canvas.drawRoundRect(x, 350f - h / 2f, x + 36f,
                         350f + h / 2f, 18f, 18f, ink)
                 }
                 for (n in 0..3) {
                     val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = colors[(n + index) % colors.size]; alpha = 36
+                        color = colors[(n + index) % colors.size]; alpha = if (index == MUSIC_AGE_PAGE) 12 else 36
                     }
                     canvas.drawRoundRect(45f + n * 24f, 480f + n * 35f,
                         1035f - n * 24f, 1420f - n * 35f, 68f, 68f, ink)
@@ -273,7 +274,7 @@ internal object WrappedStoryRenderer {
                 canvas.drawRect(0f, 0f, 1080f, 1100f, glow)
                 // Summary uses content-aligned panels in the text viewport,
                 // not stretched background geometry.
-                if (index != SUMMARY_PAGE) {
+                if (index != SUMMARY_PAGE && index != MUSIC_AGE_PAGE) {
                     val glass = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color = 0x18FFFFFF
                     }
@@ -290,7 +291,7 @@ internal object WrappedStoryRenderer {
                     this.style = Paint.Style.STROKE
                     strokeWidth = 26f
                 }
-                if (index != SUMMARY_PAGE) {
+                if (index != SUMMARY_PAGE && index != MUSIC_AGE_PAGE) {
                     for (n in 0..3) canvas.drawArc(660f + n * 35f, -250f,
                         1370f + n * 35f, 520f, 70f, 240f, false, ribbon)
                 }
@@ -314,6 +315,11 @@ internal object WrappedStoryRenderer {
             }
         }
 
+        // Keep the era artwork and result legible over every theme's decoration.
+        if (index == MUSIC_AGE_PAGE) {
+            canvas.drawRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(),
+                Paint().apply { color = 0x30000000 })
+        }
         canvas.restore()
     }
 
@@ -588,97 +594,44 @@ internal object WrappedStoryRenderer {
             MUSIC_AGE_PAGE -> {
                 val age = summary.musicAge
                 if (age != null) {
-                    line("YOUR MUSIC AGE", 80f, 505f, 68f, true, revealAt = 0.02f)
-                    line("Every era has a sound.", 80f, 575f, 40f, revealAt = 0.06f)
-                    val travel = ((motion - 0.18f) / 0.43f).coerceIn(0f, 1f)
-                    val eased = travel * travel * (3f - 2f * travel)
-                    val position = 0.5f + (age.freshness - 0.5f) * eased
-                    val ink = Paint(Paint.ANTI_ALIAS_FLAG)
-                    val icons = listOf("Vinyl", "Tape", "CD", "MP3", "Digital")
-                    val accent = 0xFF8BF7E4.toInt()
-                    fun color(value: Int, alpha: Float) {
-                        ink.color = value
-                        ink.alpha = (alpha * 255f).toInt().coerceIn(0, 255)
+                    // One content-aligned glass panel, not the two generic
+                    // stretched background boxes. Same live and export geometry.
+                    if (style == WrappedVisualStyle.NOT_APPLE_MUSIC) {
+                        val glass = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x18FFFFFF }
+                        canvas.drawRoundRect(40f, 420f, 1040f, 1780f, 58f, 58f, glass)
+                        glass.style = Paint.Style.STROKE
+                        glass.strokeWidth = 2f
+                        glass.color = 0x30FFFFFF
+                        canvas.drawRoundRect(40f, 420f, 1040f, 1780f, 58f, 58f, glass)
                     }
-                    val nearest = (age.freshness * 4f + 0.5f).toInt().coerceIn(0, 4)
-                    // Original monochrome media illustrations, individually
-                    // revealed, then highlight the nearest era.
-                    for (i in icons.indices) {
-                        val appear = fade(0.10f + i * 0.065f)
-                        val selected = if (i == nearest) fade(0.61f) else 0f
-                        val x = 145f + i * 197.5f
-                        canvas.save()
-                        canvas.translate(x, 825f + (1f - appear) * 35f)
-                        ink.style = Paint.Style.FILL
-                        color(Color.WHITE, appear * 0.10f)
-                        canvas.drawRoundRect(-79f, -105f, 79f, 105f, 28f, 28f, ink)
-                        ink.style = Paint.Style.STROKE
-                        ink.strokeWidth = 5f
-                        color(accent, selected)
-                        canvas.drawRoundRect(-79f, -105f, 79f, 105f, 28f, 28f, ink)
-                        ink.strokeWidth = 5f
-                        ink.strokeCap = Paint.Cap.ROUND
-                        color(if (i == nearest && motion >= 0.61f) accent else Color.WHITE, appear)
-                        when (i) {
-                            0 -> {
-                                canvas.drawCircle(0f, 0f, 60f, ink)
-                                canvas.drawCircle(0f, 0f, 45f, ink)
-                                canvas.drawCircle(0f, 0f, 20f, ink)
-                                canvas.drawCircle(0f, 0f, 4f, ink)
-                            }
-                            1 -> {
-                                canvas.drawRoundRect(-63f, -42f, 63f, 42f, 9f, 9f, ink)
-                                canvas.drawRoundRect(-46f, -27f, 46f, 8f, 6f, 6f, ink)
-                                canvas.drawCircle(-28f, -10f, 10f, ink)
-                                canvas.drawCircle(28f, -10f, 10f, ink)
-                                canvas.drawLine(-30f, 27f, 30f, 27f, ink)
-                            }
-                            2 -> {
-                                canvas.drawCircle(0f, 0f, 60f, ink)
-                                canvas.drawCircle(0f, 0f, 13f, ink)
-                                canvas.drawArc(-45f, -45f, 45f, 45f, 208f, 58f, false, ink)
-                                canvas.drawArc(-45f, -45f, 45f, 45f, 28f, 58f, false, ink)
-                            }
-                            3 -> {
-                                canvas.drawRoundRect(-37f, -65f, 37f, 65f, 12f, 12f, ink)
-                                canvas.drawRoundRect(-25f, -51f, 25f, -9f, 5f, 5f, ink)
-                                canvas.drawCircle(0f, 30f, 22f, ink)
-                                canvas.drawCircle(0f, 30f, 6f, ink)
-                            }
-                            else -> {
-                                canvas.drawRoundRect(-42f, -65f, 42f, 65f, 13f, 13f, ink)
-                                for (j in 0..4) {
-                                    val bar = if (j % 2 == 0) 17f else 33f
-                                    val bx = -24f + j * 12f
-                                    canvas.drawLine(bx, -bar, bx, bar, ink)
-                                }
-                                canvas.drawLine(-13f, 49f, 13f, 49f, ink)
-                            }
-                        }
-                        canvas.restore()
-                        val labelPaint = paint(29f, bold = true, opacity = (appear * 255).toInt())
-                        labelPaint.textAlign = Paint.Align.CENTER
-                        canvas.drawText(icons[i], x, 978f, labelPaint)
+                    fun centered(label: String, y: Float, size: Float, bold: Boolean = false,
+                                 revealAt: Float = 0f, opacity: Int = 255) {
+                        val visible = fade(revealAt)
+                        if (visible <= 0f) return
+                        val ink = paint(size, bold, (opacity * visible).toInt())
+                        ink.textAlign = Paint.Align.CENTER
+                        val measured = ink.measureText(label)
+                        if (measured > 900f) ink.textSize *= 900f / measured
+                        canvas.drawText(label, 540f, y + (1f - visible) * 22f, ink)
                     }
-                    ink.style = Paint.Style.FILL
-                    color(Color.WHITE, fade(0.12f) * 0.32f)
-                    canvas.drawRoundRect(145f, 1085f, 935f, 1099f, 7f, 7f, ink)
-                    val marker = 145f + 790f * position
-                    color(accent, fade(0.12f))
-                    canvas.drawCircle(marker, 1092f, 24f, ink)
-                    color(Color.WHITE, fade(0.12f))
-                    canvas.drawCircle(marker, 1092f, 10f, ink)
-                    line("Vintage", 80f, 1160f, 35f, true, revealAt = 0.10f)
-                    line("Fresh", 860f, 1160f, 35f, true, revealAt = 0.10f)
-                    line("${animatedCount(age.years.toLong(), motion, 0.53f, 0.79f)}",
-                        80f, 1380f, 155f, true, revealAt = 0.53f)
-                    line("years old", 80f, 1450f, 48f, true, revealAt = 0.64f)
-                    line("Your core era: ${age.startYear}–${age.startYear + 4}",
-                        80f, 1555f, 45f, true, revealAt = 0.72f)
-                    line("${age.coveragePercent}% of plays had release years.",
-                        80f, 1640f, 32f, revealAt = 0.78f)
-                    line("A playful age, not your actual age.", 80f, 1690f, 30f,
-                        revealAt = 0.82f)
+                    centered("YOUR MUSIC AGE", 515f, 68f, true, 0.02f)
+                    centered("Every era has a sound.", 580f, 40f, revealAt = 0.06f)
+                    val appear = fade(0.10f)
+                    if (appear > 0f) {
+                        WrappedAlbumCover.draw(canvas, WrappedCoverMotion.LEFT,
+                            WrappedCoverMotion.TOP + (1f - appear) * 20f,
+                            WrappedCoverMotion.SIZE, WrappedCoverMotion.state(age.freshness, motion),
+                            appear, style)
+                    }
+                    centered("${animatedCount(age.years.toLong(), motion, 0.56f, 0.79f)}",
+                        1395f, 164f, true, 0.56f)
+                    centered("years old", 1463f, 48f, true, 0.64f)
+                    centered("Your core era: ${age.startYear}–${age.startYear + 4}",
+                        1560f, 45f, true, 0.72f)
+                    centered("${age.coveragePercent}% of plays had release years.",
+                        1635f, 32f, revealAt = 0.78f, opacity = 230)
+                    centered("A playful age, not your actual age.", 1685f, 30f,
+                        revealAt = 0.82f, opacity = 215)
                 }
             }
             SUMMARY_PAGE -> {
@@ -790,7 +743,7 @@ internal object WrappedStoryRenderer {
             val start = Instant.ofEpochMilli(period.start.capturedAt)
                 .atZone(ZoneId.systemDefault())
             line("Approx. ${start.format(dt)} — ${end.format(dt)}",
-                80f, if (index == SUMMARY_PAGE) 397f else 1735f,
+                80f, when (index) { SUMMARY_PAGE -> 397f; MUSIC_AGE_PAGE -> 1750f; else -> 1735f },
                 28f, opacity = 215)
         }
         line("Your music · Your Wrapped", 80f, 1845f,

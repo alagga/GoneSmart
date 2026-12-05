@@ -212,3 +212,5 @@ Music Age is a conditional artwork-only story card in every theme, with the shar
 The Music Age artwork now uses five independently revealed media icons, a highlighted era and moving marker instead of a morph. Apple Replay summary uses two content-aligned glass panels drawn in the text viewport, not stretched background boxes; its gradient remains full bleed and its summary has no crossing ribbon.
 
 Wrapped's compact preview has its own centered, width-aware artwork composition at the existing 170dp height, sharing the selected theme background instead of cropping a portrait story bitmap. The full-screen and exported story artwork remain unchanged.
+
+Music Age now uses one original, animated album sleeve with a fixed sun/mountain/record motif. Era-dependent continuous palette, paper grain, typography and gloss replace the five media icons and scale. The shared content layout centers the cover and result; Apple has a single content-aligned glass panel and no crossing ribbon on this page, and Spotify/Deezer decorations are toned down. The other four themes keep their own backgrounds, with a Music Age-only contrast scrim. No changes to other pages or buttons.
