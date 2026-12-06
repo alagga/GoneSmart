@@ -73,7 +73,7 @@ class GenreAuditWorker(context: Context, params: WorkerParameters) : Worker(cont
             } catch (e: Exception) {
                 if (isStopped) return Result.retry()
                 val reason = if (metadata) musicBrainz.failure(e) else provider.genreAuditFailure(e)
-                val temporary = reason.endsWith("HTTP 429") ||
+                val temporary = reason.endsWith("HTTP 429") || reason.endsWith("HTTP 408") ||
                     reason.matches(Regex("(Last.fm|MusicBrainz) HTTP 5[0-9][0-9]")) ||
                     reason in setOf("Last.fm API error 8","Last.fm API error 11","Last.fm API error 16","Last.fm API error 29") ||
                     reason.endsWith("request timed out") || reason.endsWith("host could not be reached") ||

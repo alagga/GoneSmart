@@ -68,9 +68,19 @@ internal class GenreAuditStore private constructor(context: Context, metadata: B
     }
     @Synchronized fun resume(): String? {
         val token = UUID.randomUUID().toString()
-        val n = writableDatabase.update("state",cv("token" to token,"status" to "RUNNING","error" to ""),
-            "id=1 AND status IN ('PAUSED','FAILED','RUNNING')",null)
-        return token.takeIf { n == 1 }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val n = db.update("state",cv("token" to token,"status" to "RUNNING","error" to ""),
+                "id=1 AND status IN ('PAUSED','FAILED','RUNNING')",null)
+            if (n == 1) {
+                // A long-paused queue must not count expired evidence as done.
+                db.delete("cache","time < ?",arrayOf((System.currentTimeMillis()-TTL).toString()))
+                db.execSQL("UPDATE queue SET done=CASE WHEN qkey IN (SELECT qkey FROM cache) THEN 1 ELSE 0 END")
+            }
+            db.setTransactionSuccessful()
+            return token.takeIf { n == 1 }
+        } finally { db.endTransaction() }
     }
     @Synchronized fun active(token: String): Boolean =
         readableDatabase.rawQuery("SELECT 1 FROM state WHERE id=1 AND token=? AND status='RUNNING'",arrayOf(token)).use { it.moveToFirst() }
