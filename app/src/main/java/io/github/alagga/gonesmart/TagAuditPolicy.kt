@@ -97,13 +97,14 @@ internal object TagAuditPolicy {
         // Combine explicit feature/remix additions with an existing safe
         // delimiter correction. Never replace or merge an uncertain identity.
         val existing = firstOrNull { it.field == "Artist" }
-        val base = if (existing == null) track.artist else
-            existing.proposed?.takeIf { existing.confidence == TagAuditConfidence.CLEAR_TEXT }
-        if (base != null && !absent(base) && !suspicious.containsMatchIn(base) &&
+        // Compose with a prior draft even when it needs review. A clear remixer
+        // does not validate a speculative primary artist; retain that confidence.
+        val base = existing?.proposed?.takeIf { it.isNotBlank() } ?: track.artist
+        if (!absent(base) && MetadataTextRules.key(base) !in setOf("various artists","various","va") && !suspicious.containsMatchIn(base) &&
             !MetadataTextRules.channel.containsMatchIn(base)) {
             val credits = base.split(';').map(String::trim).filter(String::isNotBlank)
             val additions = mutableListOf<String>()
-            var clear = true
+            var clear = existing == null || existing.confidence == TagAuditConfidence.CLEAR_TEXT
             if (remix != null && remixNames != null) {
                 additions.addAll(remixNames)
                 clear = clear && clearRemix
@@ -127,10 +128,11 @@ internal object TagAuditPolicy {
                 !overlapping
             }
             val merged = (credits + nonOverlapping).distinctBy(::artistKey)
-            if (merged.size > credits.size) {
+            if (merged.any { candidate -> credits.none { artistKey(it) == artistKey(candidate) } } ||
+                merged.size < credits.size) {
                 if (existing != null) remove(existing)
                 add(TagAuditFinding("Artist", track.artist, merged.joinToString("; "),
-                    "Explicit feature/remix credits; preserve existing artists and title",
+                    (existing?.reason?.plus("; ") ?: "") + "Explicit feature/remix credits; preserve existing artists and title",
                     if (clear) TagAuditConfidence.CLEAR_TEXT else TagAuditConfidence.REVIEW))
             } else if (existing == null && nonOverlapping.size < distinct.size) {
                 add(TagAuditFinding("Artist", track.artist, null,

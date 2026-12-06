@@ -6,6 +6,19 @@ import org.junit.Test
 class TagAuditGenrePolicyTest {
     private fun track(genre: String) = TagAuditTrack("1", "Song.mp3", "Song", "Artist", "Album", genre)
 
+    @Test fun fifthExportGenreAliasesAndUploaderMarkers() {
+        for ((old,expected) in mapOf("Alternative & Rock & Indie Rock/rock Pop" to "Alternative; Rock; Indie Rock; Pop Rock",
+            "Dancecore - Hands Up" to "Dancecore; Hands Up","Dance & Dj" to "Dance",
+            "Club House/future House" to "Club House; future House",
+            "Hip-hop / R'n'b" to "Hip Hop; R&B", "ドラムンベース" to "Drum and Bass",
+            "Alternative& Electro" to "Alternative; Electro", "Dance - Indie Dance" to "Dance; Indie Dance")) {
+            assertEquals(old,expected,TagAuditGenrePolicy.inspect(track(old))!!.proposed)
+        }
+        assertTrue(TagAuditGenrePolicy.inspect(track("Sharingdb.biz"))!!.remove)
+        assertTrue(TagAuditGenrePolicy.inspect(track("Upload By - Dj Micheal (www.vn88.com)"))!!.remove)
+        assertNull(TagAuditGenrePolicy.inspect(track("House, Progressive, Electronic, Dance"))!!.proposed)
+    }
+
     @Test fun fourthExportSpellingAndRecognizedStyles() {
         for ((old, expected) in mapOf("Progessive House" to "Progressive House",
             "Prgoressive House" to "Progressive House", "Melbourne Boumce" to "Melbourne Bounce",

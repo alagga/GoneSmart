@@ -76,8 +76,11 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
         return try {
             val tags = requestJson(url, audit = true).optJSONObject("toptags") ?: return LastFmGenreAuditResult(emptyList(), "no exact recording result")
             val identity = tags.optJSONObject("@attr") ?: return LastFmGenreAuditResult(emptyList(), "provider identity missing")
-            if (!identity.optString("artist").trim().equals(artist.trim(), ignoreCase = true) ||
-                !identity.optString("track").trim().equals(title.trim(), ignoreCase = true)) return LastFmGenreAuditResult(emptyList(), "provider identity mismatch")
+            // Normalize only Unicode canonical composition and whitespace;
+            // preserve every version word and punctuation in the query.
+            fun exactKey(s: String) = MetadataTextRules.key(Normalizer.normalize(s, Normalizer.Form.NFC))
+            if (exactKey(identity.optString("artist")) != exactKey(artist) ||
+                exactKey(identity.optString("track")) != exactKey(title)) return LastFmGenreAuditResult(emptyList(), "provider identity mismatch")
             val result = parseGenreTags(tags.opt("tag"))
             LastFmGenreAuditResult(result, if (result.isEmpty()) "no track tags" else "matched")
         } catch (error: LastFmApiException) {

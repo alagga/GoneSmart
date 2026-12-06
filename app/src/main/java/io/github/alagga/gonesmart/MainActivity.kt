@@ -540,12 +540,23 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("LIBRARY TOOLS"))
         container.addView(infoCard(
             title = "ID3 Tag Checker",
-            body = "Check the current GMMP library, choose tag fields and review genre suggestions. Read-only preview."
+            body = "Check artist, title, album and other metadata. Review local findings, then compare with MusicBrainz. Read-only preview."
         ).apply {
             isClickable = true
             isFocusable = true
             setOnClickListener {
                 startActivity(Intent(this@MainActivity, TagAuditActivity::class.java))
+            }
+        })
+        container.addView(verticalGap(12))
+        container.addView(infoCard(
+            title = "Genre Checker",
+            body = "Clean local genre tags, then check missing, invalid or all genres on Last.fm. Read-only preview."
+        ).apply {
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, TagAuditActivity::class.java).putExtra("genres_only",true))
             }
         })
         container.addView(verticalGap(12))

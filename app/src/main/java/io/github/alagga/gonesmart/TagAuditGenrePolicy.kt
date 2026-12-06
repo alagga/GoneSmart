@@ -23,7 +23,13 @@ internal object TagAuditGenrePolicy {
         "pop rnb" to "Pop; R&B", "pop rock" to "Pop Rock",
         "progessive house" to "Progressive House", "prgoressive house" to "Progressive House",
         "melbourne boumce" to "Melbourne Bounce", "handup" to "Hands Up",
-        "electrónica" to "Electronic", "rock & roll/rockabilly" to "Rock & Roll; Rockabilly"
+        "electrónica" to "Electronic", "rock & roll/rockabilly" to "Rock & Roll; Rockabilly",
+        "rock pop" to "Pop Rock", "dancecore hands up" to "Dancecore; Hands Up",
+        "club house" to "Club House", "dance house" to "Dance House",
+        "films/games" to "Soundtrack", "dance & dj" to "Dance",
+        "pop, dance..." to "Pop; Dance", "r'n'b" to "R&B", "ドラムンベース" to "Drum and Bass",
+        "elektro" to "Electro", "soundtracks" to "Soundtrack",
+        "dance indie dance" to "Dance; Indie Dance", "alternative& electro" to "Alternative; Electro"
     )
     private val additional = setOf("dance", "rap", "alternative", "electro", "electronic",
         "punk rock", "classic rock", "pop punk", "rock & roll", "grunge", "post grunge",
@@ -40,10 +46,11 @@ internal object TagAuditGenrePolicy {
         "tribal house", "eurodance", "psychedelic trance", "brazilian bass", "melodic dubstep",
         "britpop", "electro soul", "retrowave", "deep progressive house", "dutch house",
         "big room house", "hard dance", "uk hardcore", "rockabilly", "latin", "acoustic",
-        "melbourne bounce", "funky / groove / jackin' house")
+        "melbourne bounce", "funky / groove / jackin' house", "club house", "dance house",
+        "funky house", "humour", "film music", "game soundtrack", "acid house", "progressive electro", "fusion")
     private val generic = setOf("other", "music", "sampler", "mixtape", "verschiedenes", "unknown genre", "no genre", "genre")
     private val separators = Regex("""\s*(?:;|,|/|\s+&\s+)\s*""")
-    private fun key(value: String) = MetadataTextRules.key(value).replace('-', ' ')
+    private fun key(value: String) = MetadataTextRules.key(value.replace('-', ' '))
     private fun atom(value: String): String? {
         val cleaned = value.trim().let { if (it.startsWith("[") && it.endsWith("]")) it.drop(1).dropLast(1).trim() else it }
         val k = key(cleaned)
@@ -81,9 +88,12 @@ internal object TagAuditGenrePolicy {
         return result.takeIf { it.isNotEmpty() }?.distinctBy(::key)
     }
 
-    private val domain = Regex("""(?i)^(?:www\.)?[a-z0-9][a-z0-9.-]*\.(?:com|net|org|ru|pl|club|info|eu|de|in)$""")
+    private val domain = Regex("""(?i)^(?:www\.)?[a-z0-9][a-z0-9.-]*\.(?:com|net|org|ru|pl|club|info|eu|de|in|biz|co|io|fm|me)$""")
     private val promoWhole = Regex("""(?i)(?:spe+edy\s*edm(?:\s+(?:19|20)\d{2})?|free\s*(?:download|dl)|official\s+(?:music\s+video|audio|video)|@[a-z0-9_.-]+|(?:https?://|www\.)[^\s]+)""")
-    private fun isPromo(value: String) = promoWhole.matches(value.trim()) || domain.matches(value.trim())
+    private fun isPromo(value: String) = promoWhole.matches(value.trim()) || domain.matches(value.trim()) ||
+        (value.trim().matches(Regex("""(?i)^(?:upload(?:ed)?\s+by|www\.)[^;,\n]{1,160}$""")) &&
+            MetadataTextRules.linkMarker.containsMatchIn(value)) ||
+        value.trim().matches(Regex("""(?i)^@[a-z0-9_.-]+\s+(?:on\s+)?(?:facebook|telegram|instagram|soundcloud)(?:\s*[-/]++\s*(?:facebook|telegram|instagram|soundcloud))*$"""))
     fun isMissing(value: String) = MetadataTextRules.missing(value) || key(value) in generic
     fun isRemovable(value: String): Boolean {
         val raw = value.trim()
