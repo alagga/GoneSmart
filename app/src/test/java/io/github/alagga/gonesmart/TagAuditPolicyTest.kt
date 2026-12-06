@@ -54,6 +54,28 @@ class TagAuditPolicyTest {
             filename = "Mashup-Germany - Riddle auf zwei Beinen.mp3")).any { it.field == "Remixer" })
     }
 
+    @Test fun combineExistingReviewArtistWithExplicitRemixerWithoutPromotingUncertainty() {
+        val t = track(title = "DJ Snake - Here Comes The Night (Antoine Delvig Remix).mp3",
+            artist = "Various Artists", filename = "DJ Snake - Here Comes The Night (Antoine Delvig Remix).mp3")
+        val result = TagAuditPolicy.inspect(t)
+        assertEquals("Antoine Delvig", result.single { it.field == "Remixer" }.proposed)
+        val artist = result.single { it.field == "Artist" }
+        assertEquals("DJ Snake; Antoine Delvig", artist.proposed)
+        assertEquals(TagAuditConfidence.REVIEW, artist.confidence)
+        val peer = track(artist = "DJ Snake").copy(key = "peer")
+        val corroborated = TagAuditPolicy.inspect(t, TagAuditArtistEvidence(listOf(t,peer)))
+        assertEquals(TagAuditConfidence.CLEAR_TEXT, corroborated.single { it.field == "Title" }.confidence)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT, corroborated.single { it.field == "Artist" }.confidence)
+    }
+
+    @Test fun repeatedArtistCreditsDoNotHideMissingRemixer() {
+        val t = track(title = "Fall In Line (ft. Nino Lucarelli) (Teamworx Remix)",
+            artist = "Maximals; Maximals; Bout; Sovth; Bout; Sovth; Nino Lucarelli")
+        val f = TagAuditPolicy.inspect(t).single { it.field == "Artist" }
+        assertEquals("Maximals; Bout; Sovth; Nino Lucarelli; Teamworx",f.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT,f.confidence)
+    }
+
     @Test fun cleanTrackHasNoFindings() {
         assertTrue(TagAuditPolicy.inspect(track()).isEmpty())
     }
@@ -152,7 +174,7 @@ class TagAuditPolicyTest {
         val t = track(title = "Actual Artist – Song (DubVision Remix) [Official Music Video]",
             artist = "Upload Channel - Topic", filename = "Actual Artist - Song (DubVision Remix).mp3")
         val findings = TagAuditPolicy.inspect(t)
-        assertEquals("Actual Artist", findings.single { it.field == "Artist" }.proposed)
+        assertEquals("Actual Artist; DubVision", findings.single { it.field == "Artist" }.proposed)
         assertEquals("Song (DubVision Remix)", findings.single { it.field == "Title" }.proposed)
         assertTrue(findings.filter { it.field == "Artist" || it.field == "Title" }.all { it.confidence == TagAuditConfidence.REVIEW })
         assertFalse(TagAuditPolicy.canLookup(t))

@@ -51,7 +51,11 @@ internal object TagAuditCreditRules {
     }
 
     fun explicitFeatureCredits(value: String, known: (String) -> Boolean): List<String>? {
-        val pieces = feature.split(value).map(String::trim)
+        // Explicit parenthesized feature credits belong to the same artist
+        // list, not a literal performer named "The Him (feat LissA)".
+        val bracket = Regex("""(?i)^(.+?)\s*[\[(]\s*(?:feat(?:uring)?\.?|ft\.?)\s+([^()\[\]]+)[\])]\s*$""").matchEntire(value.trim())
+        val pieces = (bracket?.let { listOf(it.groupValues[1],it.groupValues[2]) }
+            ?: feature.split(value)).map(String::trim)
         if (pieces.size < 2) return null
         val result = mutableListOf<String>()
         for (piece in pieces) {

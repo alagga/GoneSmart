@@ -67,8 +67,12 @@ internal object TagAuditImportPolicy {
         fun creditsOf(value: String) = TagAuditCreditRules.explicitFeatureCredits(value, ::known)
             ?: TagAuditCreditRules.names(value, ::known)
         val embeddedCredits = fromTitle?.let { creditsOf(it.artist) }
-        val artistMatches = fromTitle != null && (same(track.artist, fromTitle.artist) ||
-            (embeddedCredits != null && embeddedCredits.all { credit -> currentCredits.any { same(it, credit) } }))
+        // A terminal punctuation difference in the same complete, corroborated
+        // filename/title credit is not an additional performer (BUNT / Bunt.).
+        fun sameCredit(a: String, b: String) = same(a,b) ||
+            (corroborated && same(a.trim().removeSuffix("."),b.trim().removeSuffix(".")))
+        val artistMatches = fromTitle != null && (sameCredit(track.artist, fromTitle.artist) ||
+            (embeddedCredits != null && embeddedCredits.all { credit -> currentCredits.any { sameCredit(it, credit) } }))
         // A filename-like title may already contain the right performers.
         // Confirm the embedded performer independently against indexed credits
         // or explicit named remix attribution, never just a matching filename.
@@ -79,6 +83,12 @@ internal object TagAuditImportPolicy {
             }
         } == true
         val embeddedKnown = embeddedCredits != null && embeddedCredits.all(::known)
+        val placeholderCredit = key(track.artist) in setOf("various artists","various","va")
+        val verifiedPlaceholder = placeholderCredit && embeddedKnown && corroborated &&
+            fromTitle != null && !MetadataTextRules.channel.containsMatchIn(fromTitle.artist) &&
+            !MetadataTextRules.linkMarker.containsMatchIn(fromTitle.artist) &&
+            !MetadataTextRules.looseMarker.containsMatchIn(fromTitle.title) &&
+            !MetadataTextRules.linkMarker.containsMatchIn(fromTitle.title)
         val paired = when {
             fromTitle != null && (artistMatches || corroborated || channelLike || indexedMissingArtist) -> fromTitle
             indexedMissingTitle -> fromFile
@@ -87,7 +97,7 @@ internal object TagAuditImportPolicy {
         if (paired != null) {
             finding("Title", track.title, paired.title,
                 "Embedded artist/title or filename fallback; preserve recording version",
-                if ((artistMatches || (remixMatches && embeddedKnown)) && corroborated && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
+                if ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder) && corroborated && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
                     !MetadataTextRules.linkMarker.containsMatchIn(paired.title)) TagAuditConfidence.CLEAR_TEXT
                 else TagAuditConfidence.REVIEW)
             if (indexedMissingArtist || !artistMatches && (corroborated || channelLike || indexedMissingTitle)) {
@@ -101,12 +111,13 @@ internal object TagAuditImportPolicy {
                     val existing = if (generic) emptyList() else currentCredits
                     // A legacy uploader may be the actual remixer. Preserve it
                     // and all current non-placeholder credits in the proposal.
-                    (names + existing + listOfNotNull(remix?.takeIf(::known)))
+                    (names + existing.filterNot { old -> names.any { sameCredit(it,old) } } +
+                        listOfNotNull(remix?.takeIf(::known)))
                         .distinctBy(::key).joinToString("; ")
                 }
                 finding("Artist", track.artist, candidate,
                     "Possible uploader or missing artist; preserve explicit recording credits",
-                    if (candidate != null && corroborated && remixMatches && embeddedKnown &&
+                    if (candidate != null && corroborated && ((remixMatches && embeddedKnown) || verifiedPlaceholder) &&
                         !MetadataTextRules.linkMarker.containsMatchIn(paired.title) &&
                         !MetadataTextRules.looseMarker.containsMatchIn(paired.title)) TagAuditConfidence.CLEAR_TEXT
                     else TagAuditConfidence.REVIEW)
