@@ -14,6 +14,7 @@
   <p>
     <a href="#what-is-gonesmart">What is it</a> •
     <a href="#features">Features</a> •
+    <a href="#screenshots">Screenshots</a> •
     <a href="#how-it-works">How it works</a> •
     <a href="#feature-details">Feature details</a> •
     <a href="#compatibility">Compatibility</a> •
@@ -57,6 +58,7 @@ This section is the short overview. Each major feature links directly to a more 
 | **[Playlist tools](#playlist--smart-playlist-tools)** | Playlist folders, Smart-Playlist folders, multi-selection and Playlist Link |
 | **[Playback tools](#playback-tools)** | Queue Flip / Play flipped and Track Auto-DJ from an individual song |
 | **[Audio Profiles](#audio-profiles)** | Standard plus per-Bluetooth-output GMMP Equalizer/Effects overrides with automatic switching |
+| **[GMMP Wrapped](#gmmp-wrapped)** | Local listening recap, seven story designs, Music Age and shareable cards |
 | **[Companion app](#companion-app)** | Status, settings, logs, compatibility information, update checks and built-in help |
 
 <details open>
@@ -100,6 +102,16 @@ This section is the short overview. Each major feature links directly to a more 
 | Independent controls | UI extensions can be enabled separately from the normal Smart Auto-DJ settings |
 
 </details>
+
+---
+
+## Screenshots
+
+A quick look at GoneSmart and its integration into GMMP. Click a preview for the full-size image.
+
+<a href="assets/screenshots/v0.5.0-rc.1/gonesmart/module-status.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/module-status.jpg" alt="Module Status" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gonesmart/smart-dj-overview.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/smart-dj-overview.jpg" alt="Smart Dj Overview" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gonesmart/audio-profiles.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/audio-profiles.jpg" alt="Audio Profiles" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gmmp/now-playing-auto-dj.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gmmp/now-playing-auto-dj.jpg" alt="Now Playing Auto Dj" height="220" /></a>
+
+[Browse the complete screenshot gallery](docs/SCREENSHOTS.md), including Smart DJ, UI settings, playlists and GMMP integration.
 
 ---
 
@@ -226,15 +238,22 @@ Bluetooth profiles can override the Equalizer, including GMMP presets, PRE and t
 
 See [docs/AUDIO_PROFILES.md](docs/AUDIO_PROFILES.md) for behavior, controls and known route limitations.
 
+### GMMP Wrapped
+
+Open **QoL → GMMP Wrapped** to explore your local listening history. See favorite songs, artists, albums and genres, total plays, estimated minutes and Music Age when release-year coverage supports it. Pick from four Standard and three Parody designs, swipe through the story and share individual cards as images. All-time uses cumulative GMMP counters; monthly and yearly recaps use available snapshots. Incomplete periods are marked, and plays before the first usable baseline cannot be reconstructed.
+
+See [docs/GMMP_WRAPPED.md](docs/GMMP_WRAPPED.md) for the data model and limitations.
+
 ### Companion app
 
-The GoneSmart companion app separates the main areas into **Home**, **Smart DJ**, **UI**, **Logs** and **Help**:
+The GoneSmart companion app separates the main areas into **Home**, **Smart DJ**, **UI**, **QoL**, **Logs** and **Help**:
 
 | Area | Purpose |
 |---|---|
 | Home | Module, GMMP, compatibility and update status plus a quick overview |
 | Smart DJ | Recommendation, matching and fallback settings |
 | UI | Playlist, Smart-Playlist and playback extensions |
+| QoL | GMMP Wrapped and new-recap indicators |
 | Logs | Compact high-level activity and failures, recent Logcat ZIP export and opt-in bounded diagnostic recording |
 | Help | Built-in explanations for common features and settings |
 
@@ -320,13 +339,17 @@ More detail: [docs/FAQ.md](docs/FAQ.md).
 
 ## Roadmap
 
+### 0.5.1
+
+GMMP Wrapped, the new Quality of Life tab and consistent companion controls. See [release notes](RELEASE_NOTES.md).
+
 ### 0.5.0
 
-A major stability and usability update: faster asynchronous Auto-DJ, more reliable queue transitions, refined recommendations, native-style folder navigation and playlist actions, Bluetooth Audio Profiles and built-in diagnostic exports. See [release notes](RELEASE_NOTES.md) for the highlights.
+A major stability and usability update: faster asynchronous Auto-DJ, more reliable queue transitions, refined recommendations, native-style folder navigation and playlist actions, Bluetooth Audio Profiles and built-in diagnostic exports. See [v0.5.0 release notes](https://github.com/alagga/GoneSmart/releases/tag/v0.5.0) for the highlights.
 
 ### Outlook
 
-- **GMMP Wrapped (working title)** — explore a Spotify Wrapped-inspired annual listening recap based on available listening data.
+- **Library metadata tools** — ID3 and genre checks, and Date Added Reconstruction (in development).
 - **Local Folder Affinity** — explore using local music folders as an additional Smart Auto-DJ recommendation signal.
 - **Smart Playlist Affinity** — explore optional Smart Playlist-based recommendations.
 - Evaluate additional recommendation sources and continue improving semantic GMMP compatibility.

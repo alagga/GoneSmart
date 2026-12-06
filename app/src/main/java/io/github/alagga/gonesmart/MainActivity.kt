@@ -66,6 +66,7 @@ class MainActivity : AppCompatActivity() {
         HOME,
         SMART,
         UI,
+        QOL,
         LOGS,
         HELP
     }
@@ -110,6 +111,8 @@ class MainActivity : AppCompatActivity() {
     private val tabButtons = linkedMapOf<Tab, LinearLayout>()
     private val tabIconBackgrounds = linkedMapOf<Tab, FrameLayout>()
     private val tabLabels = linkedMapOf<Tab, TextView>()
+    private var qolWrappedDot: View? = null
+    private var shownQoLNoticeKey: String? = null
 
     private val diagnosticNotificationRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -167,6 +170,14 @@ class MainActivity : AppCompatActivity() {
         settingsRepository.synchronizeWithFramework()
         refreshSettingsSwitches()
         refreshStatus()
+        val wrappedNotice = WrappedNoticeStore.pending(this)
+        qolWrappedDot?.visibility =
+            if (wrappedNotice != null) View.VISIBLE else View.GONE
+        if (activeTab == Tab.QOL &&
+            wrappedNotice?.key != shownQoLNoticeKey
+        ) {
+            showTab(Tab.QOL)
+        }
         handler.removeCallbacks(statusTicker)
         handler.post(statusTicker)
     }
@@ -257,6 +268,7 @@ class MainActivity : AppCompatActivity() {
         addNavItem(bar, Tab.HOME, "Home", R.drawable.ic_gs_home)
         addNavItem(bar, Tab.SMART, "Smart DJ", R.drawable.ic_gs_auto_dj_headphones)
         addNavItem(bar, Tab.UI, "UI", R.drawable.ic_gs_ui)
+        addNavItem(bar, Tab.QOL, "QoL", R.drawable.ic_gs_sparkles)
         addNavItem(bar, Tab.LOGS, "Logs", R.drawable.ic_gs_terminal)
         addNavItem(bar, Tab.HELP, "Help", R.drawable.ic_gs_help)
 
@@ -283,6 +295,22 @@ class MainActivity : AppCompatActivity() {
             layoutParams = FrameLayout.LayoutParams(dp(25), dp(25), Gravity.CENTER)
         }
         iconHolder.addView(icon)
+        if (tab == Tab.QOL) {
+            // A new monthly/yearly recap belongs to Quality of Life.
+            // Keep its dot visible until the user actually opens Wrapped,
+            // not merely when they switch to the QoL tab.
+            val dot = View(this).apply {
+                background = rounded(COLOR_AMBER, 8f)
+                visibility = if (WrappedNoticeStore.pending(this@MainActivity) != null)
+                    View.VISIBLE else View.GONE
+            }
+            iconHolder.addView(dot, FrameLayout.LayoutParams(dp(9), dp(9),
+                Gravity.TOP or Gravity.RIGHT).apply {
+                topMargin = dp(3)
+                rightMargin = dp(11)
+            })
+            qolWrappedDot = dot
+        }
         item.addView(iconHolder)
 
         val labelView = textView(label, 13f, COLOR_TEXT_SECONDARY, bold = false).apply {
@@ -313,6 +341,7 @@ class MainActivity : AppCompatActivity() {
             Tab.HOME -> buildHomePage()
             Tab.SMART -> buildSmartPage()
             Tab.UI -> buildUiPage()
+            Tab.QOL -> buildQoLPage()
             Tab.LOGS -> buildLogsPage()
             Tab.HELP -> buildHelpPage()
         }
@@ -384,7 +413,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(10))
         container.addView(outlineButton("Restart GMMP") { restartGmmp() }, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(54)
+            ViewGroup.LayoutParams.WRAP_CONTENT
         ))
 
         container.addView(verticalGap(24))
@@ -408,12 +437,12 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(10))
         container.addView(outlineButton("Check for updates") { checkForUpdates() }, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(54)
+            ViewGroup.LayoutParams.WRAP_CONTENT
         ))
         container.addView(verticalGap(10))
         container.addView(outlineButton("View GitHub releases") {
             openUrl("https://github.com/alagga/GoneSmart/releases")
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         refreshUpdateStatus()
 
         container.addView(verticalGap(24))
@@ -427,12 +456,86 @@ class MainActivity : AppCompatActivity() {
             title = "UI extensions",
             body = "Optional GMMP extensions independent of Smart DJ: playlist and Smart-Playlist folders, multi-selection, Playlist Link, Flip and Track Auto-DJ. Configure them in the UI tab."
         ))
+        container.addView(verticalGap(12))
+        container.addView(infoCard(
+            title = "Quality of Life",
+            body = "Listening recaps and handy music-library extras live in the QoL tab."
+        ))
         container.addView(verticalGap(24))
         container.addView(sectionTitle("SETTINGS"))
         container.addView(infoCard(
             title = "Settings apply live",
             body = "Changes in Smart DJ and UI take effect while GMMP is running. Restart GMMP only after a GoneSmart update or if something isn't working."
         ))
+
+        return scrollPage(container)
+    }
+
+    private fun buildQoLPage(): View {
+        val container = pageContainer()
+        container.addView(pageTitle("Quality of Life"))
+        container.addView(textView(
+            "Your music highlights and practical library tools, all in one place.",
+            14f, COLOR_TEXT_SECONDARY
+        ))
+        container.addView(verticalGap(24))
+        container.addView(sectionTitle("GMMP WRAPPED"))
+        val wrappedNotice = WrappedNoticeStore.pending(this)
+        shownQoLNoticeKey = wrappedNotice?.key
+        // Match the native GoneSmart setting-group rows instead of drawing a
+        // separate accented card around Wrapped. A single entire-row click
+        // target is also easier to use than the old nested purple button.
+        val wrappedCard = card().apply {
+            setContentPadding(0, dp(4), 0, dp(4))
+        }
+        val wrappedRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(13), dp(14), dp(13))
+            minimumHeight = dp(76)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, WrappedActivity::class.java))
+            }
+        }
+        val glyph = textView("✦", 22f, COLOR_ACCENT, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(withAlpha(COLOR_ACCENT, 0.18f), 14f)
+        }
+        wrappedRow.addView(glyph, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val labels = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), 0, dp(8), 0)
+        }
+        val headline = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        headline.addView(textView("GMMP Wrapped", 16f, COLOR_TEXT, bold = true))
+        if (wrappedNotice != null) {
+            headline.addView(textView("NEW", 11f, COLOR_BG, bold = true).apply {
+                background = rounded(COLOR_AMBER, 12f)
+                setPadding(dp(8), dp(3), dp(8), dp(3))
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(9) })
+        }
+        labels.addView(headline)
+        labels.addView(textView(
+            wrappedNotice?.label ?: "Your music. Your highlights. Your story.",
+            13f, COLOR_TEXT_SECONDARY
+        ).apply { setPadding(0, dp(3), 0, 0) })
+        wrappedRow.addView(labels, LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        ))
+        wrappedRow.addView(textView("›", 26f, COLOR_TEXT_SECONDARY).apply {
+            gravity = Gravity.CENTER
+        })
+        wrappedCard.addView(wrappedRow)
+        container.addView(wrappedCard)
 
         return scrollPage(container)
     }
@@ -828,13 +931,13 @@ class MainActivity : AppCompatActivity() {
         actions.addView(outlineButton("Clear") {
             GoneSmartEventStore.clear(this)
             refreshLogs()
-        }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(8) })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(CompanionActionButtons.GAP_DP) })
         actions.addView(actionButton("Copy") {
             val text = localizedFeatureLogs(GoneSmartEventStore.logText(this))
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("GoneSmart logs", text))
             Toast.makeText(this, "Logs copied", Toast.LENGTH_SHORT).show()
-        }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(8) })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         container.addView(actions)
 
         // Keep the copyable companion event history above the optional
@@ -883,7 +986,7 @@ class MainActivity : AppCompatActivity() {
 
         container.addView(verticalGap(14))
         container.addView(textView(
-            "The activity history above is a concise summary. For sporadic playback bugs, start a bounded diagnostic recording before listening. Snapshots are best effort: Android may have already overwritten older Logcat. Exported ZIPs can be attached to a bug report.",
+            "The activity history above is a concise summary. For sporadic playback bugs, start a bounded diagnostic recording before listening. Wrapped snapshot failures use the GoneSmartWrapped Logcat tag. Snapshots are best effort: Android may have already overwritten older Logcat. Exported ZIPs can be attached to a bug report.",
             13f,
             COLOR_MUTED
         ))
@@ -1003,11 +1106,11 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(12))
         container.addView(outlineButton("Open ListenBrainz") {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://listenbrainz.org/")))
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         container.addView(verticalGap(10))
         container.addView(outlineButton("Open Last.fm") {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.last.fm/")))
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         container.addView(verticalGap(22))
         container.addView(sectionTitle("AUDIO PROFILES"))
@@ -1096,7 +1199,7 @@ class MainActivity : AppCompatActivity() {
             body = "A new GMMP version can change internal components and temporarily break GoneSmart features. We recommend disabling automatic Play Store updates for GMMP and checking GoneSmart compatibility before updating. The startup reminder is remembered per GMMP version and appears again after the installed GMMP version changes."
         ))
         container.addView(verticalGap(10))
-        container.addView(outlineButton("Open GMMP in Play Store") { openGmmpPlayStore() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
+        container.addView(outlineButton("Open GMMP in Play Store") { openGmmpPlayStore() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         container.addView(verticalGap(12))
         container.addView(infoCard(
             title = "Xposed / LSPatch",
@@ -1110,7 +1213,7 @@ class MainActivity : AppCompatActivity() {
             body = "Make sure GoneSmart is enabled for gonemad.gmmp in your Xposed framework. If hooks do not refresh after a module update, use Restart GMMP below. The Logs tab is the first support view: it keeps concise verified actions, state changes, fallbacks and failures without per-track debug noise. Copy it when reporting an issue. If deeper diagnosis is needed, use Logs → Debug Capture to export the UID-filtered GMMP and GoneSmart Logcat ZIP. Review the ZIP before sharing."
         ))
         container.addView(verticalGap(14))
-        container.addView(outlineButton("Restart GMMP") { restartGmmp() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
+        container.addView(outlineButton("Restart GMMP") { restartGmmp() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         container.addView(verticalGap(10))
         container.addView(actionButton("Open GoneSmart on GitHub") {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/alagga/GoneSmart")))
@@ -2214,35 +2317,11 @@ class MainActivity : AppCompatActivity() {
         setPadding(dp(6), dp(10), 0, dp(12))
     }
 
-    private fun actionButton(text: String, onClick: () -> Unit): MaterialButton {
-        return MaterialButton(this).apply {
-            this.text = text
-            textSize = 16f
-            setTextColor(0xFF17151E.toInt())
-            setTypeface(typeface, Typeface.BOLD)
-            cornerRadius = dp(24)
-            backgroundTintList = ColorStateList.valueOf(COLOR_ACCENT)
-            insetTop = 0
-            insetBottom = 0
-            setOnClickListener { onClick() }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58))
-        }
-    }
+    private fun actionButton(text: String, onClick: () -> Unit): MaterialButton =
+        CompanionActionButtons.primary(this, text, onClick)
 
-    private fun outlineButton(text: String, onClick: () -> Unit): MaterialButton {
-        return MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            this.text = text
-            textSize = 16f
-            setTextColor(COLOR_ACCENT)
-            strokeColor = ColorStateList.valueOf(0xFF5A5662.toInt())
-            strokeWidth = dp(1)
-            cornerRadius = dp(24)
-            backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
-            insetTop = 0
-            insetBottom = 0
-            setOnClickListener { onClick() }
-        }
-    }
+    private fun outlineButton(text: String, onClick: () -> Unit): MaterialButton =
+        CompanionActionButtons.outline(this, text, onClick)
 
     private fun textView(text: String, sizeSp: Float, color: Int, bold: Boolean = false): TextView {
         return TextView(this).apply {

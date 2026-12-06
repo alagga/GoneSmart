@@ -26,6 +26,10 @@
         android:theme="@style/Theme.GoneSmart">
 
         <activity
+            android:name=".WrappedActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".AudioProfilesActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
@@ -60,6 +64,12 @@
         </provider>
 
         <provider
+            android:name=".WrappedBridgeProvider"
+            android:authorities="${applicationId}.wrapped"
+            android:exported="true"
+            android:grantUriPermissions="false" />
+
+        <provider
             android:name=".AudioProfileBridgeProvider"
             android:authorities="${applicationId}.audio-profile-bridge"
             android:exported="true"
@@ -73,6 +83,16 @@
                 <action android:name="io.github.alagga.gonesmart.action.AUDIO_ROUTE_OBSERVED" />
                 <action android:name="io.github.alagga.gonesmart.action.AUDIO_NATIVE_VALUE_OBSERVED" />
                 <action android:name="io.github.alagga.gonesmart.action.AUDIO_NATIVE_PRESET_OBSERVED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- GMMP 4.2.1 may not resolve companion providers; explicit
+             one-way fallback with bounded ordered-broadcast acknowledgments. -->
+        <receiver
+            android:name=".WrappedSnapshotReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="io.github.alagga.gonesmart.action.WRAPPED_TRANSFER" />
             </intent-filter>
         </receiver>
 

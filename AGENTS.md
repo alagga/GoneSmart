@@ -2,7 +2,7 @@
 
 **Purpose:** Canonical entry point for assistants and contributors. Read this file before changing code, then inspect the relevant source, current branch head, compatibility docs and exact-head CI.
 
-**Last consolidated:** 2026-11-29. **Release line:** 0.5.0 (stable release preparation). **Accepted GMMP target:** 4.2.1. **Integration status:** the maintainer accepts the combined async Auto-DJ, Bluetooth Audio Profiles and native folder UI behavior for stable release preparation. Exact-head feature CI, reviewed integration to main, exact merged-main CI and signed publication remain separate gates. See `docs/RELEASE_050_STABLE_AUDIT.md` for current evidence and limitations.
+**Last consolidated:** 2026-11-29. **Release line:** 0.5.1 (Wrapped-only release preparation). **Accepted GMMP target:** 4.2.1. **Integration status:** the maintainer accepts the combined async Auto-DJ, Bluetooth Audio Profiles and native folder UI behavior for stable release preparation. Exact-head feature CI, reviewed integration to main, exact merged-main CI and signed publication remain separate gates. See `docs/RELEASE_050_STABLE_AUDIT.md` for current evidence and limitations.
 
 **2026-10-18 Bluetooth Audio Profiles RC follow-up:** The maintainer device-accepted address-backed identification of two same-name Esinkin receivers and explicit deletion of saved/legacy duplicate Bluetooth profiles on `fix/audio-profiles-device-identity`. The implementation head `6aa7a92` passed Build #1426. Treat these fixes as working and preserve their semantics; the fix branch has not yet been merged or released. See `docs/AUDIO_PROFILES_COMPLETION.md` for evidence and acceptance details.
 
@@ -16,6 +16,15 @@
 - Minimize device-test rounds. Mine existing logs fully, add host tests and bundle related fixes instead of shipping one probe APK per hypothesis.
 - After code changes, the branch is not green until the normal Build workflow succeeds on the **exact head**: unit tests, Debug APK, unsigned Release smoke test and Debug APK upload.
 - Do not merge to `main`, tag or publish a release unless explicitly requested.
+
+### Mandatory companion UI consistency
+
+Before implementing or changing any companion screen, read [DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and inspect the current shared `CompanionActionButtons.kt` implementation and existing Home, Audio Profiles, Wrapped and QoL layouts. Reuse shared components, not visual approximations or copied per-screen styles. On older parallel branches without the factory, consult `integration/feature-testing` and integrate the shared component deliberately before adding UI; do not merge unrelated integration features wholesale.
+
+- All normal action buttons, secondary actions, selectors, destructive actions and segmented tabs must use the corresponding shared factory role. No independent platform Button/MaterialButton backgrounds, arbitrary colors, text sizes, radii, heights, insets or duplicated styling helpers. Change the shared factory centrally when an explicitly approved design change is needed, and review every consumer.
+- Current compact contract: minimum height 48 dp, 14 sp bold mixed-case labels, 18 dp corners, 8 dp gap between equal-width paired actions, wrap-content height (allow accessible font scaling), 24 dp standard page side padding. Align button rows and content edges, keep consistent vertical spacing, and avoid arbitrary fixed-height overrides or clipped/wrapped labels on narrow screens.
+- Preserve semantic roles: lilac primary, outlined secondary, neutral selector, dark-lilac selected tab, red destructive action. Preserve native Material touch feedback, accessible labels, disabled state and existing behavior. Artwork-specific Wrapped gradient swatches and genuine native GMMP controls are separate; GMMP's live theme rules remain mandatory.
+- UI consistency is a required feature acceptance gate, not optional polish after a user reports a mismatch. Review new and changed screens against the existing companion screens, inspect actual source/layout parameters for duplicate styles, and verify small/large font scale, alignment, selection, progress, disabled states and navigation. Record actual device or screenshot evidence separately from CI; if unavailable, mark visual acceptance pending. See [FEATURE_AUDIT_CHECKLIST.md](docs/FEATURE_AUDIT_CHECKLIST.md).
 
 ## 2. Native-first is mandatory
 
@@ -372,3 +381,7 @@ After 0.4.0, new features should start on a normal named feature branch from the
 - Provider artist fallbacks are a rescue stage, not a default per-provider tax: first evaluate Playlist Affinity plus direct track/recording recommendations locally, then run artist-level provider expansion only when unique local coverage is below a reserve scaled from GMMP Initial Size / Upcoming Tracks and a bounded fraction of the internal pool target. Prefer one sufficiently rich first pass over repeated closely spaced provider rounds.
 - A partially populated GoneSmart pool is valid. If GMMP requests more tracks than GoneSmart currently has suitable candidates, return only the suitable GoneSmart rows and never pad the remainder with untouched/native random rows. Treat a partial successful fill as scarcity: suppress low-water background provider top-up while useful partial-pool tracks remain, then allow a fresh refill after they are consumed. Native fallback for recommendation scarcity is reserved for the zero-suitable-track case according to the fallback policy.
 - `Prevent Version Duplicates` groups the classic base-version family (Original/Radio/Extended/Club) while leaving remixes independent. `Prevent Remix Duplicates` is a separate opt-in setting, default off, that blocks remix-vs-other-version conflicts for the same normalized artist + base title in either direction.
+
+## 0.5.1 release isolation (2026-12-06)
+
+The maintainer accepted Wrapped and its current visual design and authorized a focused release with QoL navigation and shared companion button design. Do not merge integration/feature-testing wholesale: ID3/genre/date-added and Local Library Affinity remain in development. Preserve main history and the current download badge. Exact feature and main Build, then signed Release APK are separate gates.

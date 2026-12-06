@@ -40,9 +40,31 @@ Reference implementation: `MainActivity.kt`. Retain the agreed visual language a
 - **Fixed five-tab bottom navigation (current implementation):** **Home, Smart DJ, UI, Logs, Help**. Icon above caption; active icon/text use primary text color and the lilac-dark selected pill. Existing bar height 82 dp, icon 25 dp, caption 13 sp. Do not revert to an older four-tab mockup: **UI** was added and is established.
 - **Content:** scrollable pages between header and bottom navigation. Existing page has 24 dp horizontal padding. Page titles are 31 sp white bold; uppercase section headings are 15 sp lilac bold with letter spacing.
 - **Cards:** broad dark `COLOR_SURFACE` cards with **24 dp corner radius**, no exaggerated shadow/stroke. Clear hierarchy, not a dense developer preference screen. Text labels remain off-white; explanatory descriptions are subdued but readable. Existing info-card heading 17 sp bold and body 14 sp.
-- **Primary buttons:** 58 dp high, rounded 24 dp, lilac fill with dark label. Secondary action buttons use a rounded outlined style, lilac text and subtle outline; existing shorter secondary actions are commonly 54 dp high. Reuse shared card/button helpers or centralize them further instead of hand-styling each new feature.
+- **Buttons (shared compact standard, 2026-11-30):** use `CompanionActionButtons.kt` for all companion action/selector/tab controls. The former 58 dp primary / 54 dp secondary heights and 24 dp button radius are superseded; card radii are unchanged.
 - **Status:** show honest Xposed/GMMP compatibility, GoneSmart readiness, updates and the actionable **Open GMMP**, **Restart GMMP**, **Add to Obtainium**, **Check for updates** and **GitHub releases** links. No manual "Apply" requirement for ordinary live settings.
 - **Home stays general.** The maintainer explicitly asked not to overload Home with Smart-DJ tuning. Home is for module/player status, updates, feature overview and global live-settings guidance. Smart-DJ-specific controls and explanations belong on **Smart DJ**; GMMP UI tweaks belong on **UI**; event history belongs on **Logs**; user-facing feature details/FAQs belong on **Help**.
+
+### 3.0. Shared companion button contract (mandatory)
+
+Current source of truth: `app/src/main/java/io/github/alagga/gonesmart/CompanionActionButtons.kt`, introduced on the library-maintenance feature branch and integrated in Build #1656 (commit `ffa32dc`, CI green; visual device acceptance pending). Home/MainActivity, Audio Profiles, Wrapped and both library-tool screens use the same factory. Older parallel branches must consult the integration branch's implementation before creating or restyling controls.
+
+| Property | Shared standard |
+| --- | --- |
+| Minimum height | 48 dp; wrap content, grow for accessibility |
+| Label | 14 sp, bold, mixed case, centered (selectors start-aligned) |
+| Corners | 18 dp |
+| Button padding | 12 dp horizontal, 8 dp vertical; zero vertical Material insets |
+| Paired rows | shared `row()`, equal weights, 8 dp gap, vertically centered |
+| Normal page side padding | 24 dp |
+| Primary | lilac #A39AFF fill, dark #17151E label, no stroke |
+| Secondary | transparent, lilac label, 1 dp #5A5662 outline |
+| Selector | #1E1D23 surface, off-white label, subtle outline |
+| Selected / unselected tab | #34305F / #1E1D23, off-white / secondary label, outline only when unselected |
+| Destructive | transparent with #FF5C68 label and translucent red outline |
+
+Use the appropriate shared role (`primary`, `outline`, `selector`, `destructive`, `tab` / `styleTab`, `row`). Do not restyle individual instances or reintroduce a local button factory; ordinary screen-specific layout only, with matching content edges and vertical spacing. Preserve Material ripple, touch targets, accessibility, disabled state and behavior. For larger text/narrow screens prefer growing or stacking controls over clipping or shrinking text. The creative Wrapped story gradient swatches are artwork choices, not ordinary action buttons. Native injected GMMP controls keep their own live native styling.
+
+Before every UI change, compare the actual source and relevant existing screens; after change, audit all affected consumers for geometry, text, alignment, spacing, roles, disabled/selected states, progress and navigation. Do not equate passing CI with visual acceptance. Document untested device layouts explicitly. If a design improvement is requested, update the shared factory and these docs rather than introducing another independent style.
 
 ### 3.1. How options are displayed
 
@@ -111,6 +133,8 @@ The maintainer explicitly wants **both**, not one substituted for the other:
 
 ## 7. Change review checklist for visual/UI features
 
+- Mandatory shared companion button audit: verify the role, geometry, alignment, spacing, accessibility and existing consumers against section 3.0. Record device acceptance separately.
+
 - Companion: does it still match the existing dark/lilac Material visual language, rounded cards, fixed 5-tab navigation and English-only copy? Are grouped options, short explanatory subtitles and dependencies accurately represented?
 - GMMP: can users distinguish newly added GoneSmart features by a subtle shared sparkle without changing native functionality? Are translations sourced from GMMP's real currently installed resources?
 - Do actual font family/size, native row height, background, text state, Aesthetic selection highlight, ripple, colors and all FAB modes follow the active GMMP theme? Does a dynamic album cover/color update work **without** a forced restart?
@@ -167,3 +191,32 @@ Creation-dialog input chrome must already have GMMP's current Aesthetic accent b
 Folder-creation fallback dialogs reuse MaterialDialogs' native input/action views. The GMMP/Aesthetic live `!mainColorAccent` is authoritative for focused input underline, cursor, TextInputLayout stroke, and enabled action-button text for the **entire visible lifetime** of the dialog. A bounded first-frame or N-draw correction is insufficient because Aesthetic can rewrite the focused state on a later user tap.
 
 The Cancel action is the existing MaterialDialogs `md_button_negative` view with GMMP's current `cancel` resource text. Do not synthesize a custom button or hard-code a translation/color. Keep the library's existing negative-action listener/auto-dismiss behavior and disabled-state styling.
+
+
+### 2026-12-03 Wrapped immersive viewer exception
+
+The maintainer requests a full-window story stage without a Close/Save header or reserved action row. Progress and the brief neutral swipe cue are viewer overlays; the bottom-centered Share action uses the existing shared primary button and fades in only after the current card completes. A small white right-arrow uses an accessible 48dp icon-only navigation target, not a normal labeled action button. The artwork/export renderer is independent of viewer overlays. The last arrow and Android Back dismiss the story. This exception is limited to the immersive Wrapped viewer; the normal companion button contract is unchanged. Device visual/accessibility acceptance is pending.
+
+The subsequent compact preview uses the intro design artwork at 170dp without a caption. Summary genre visibility is changed directly on its completed artwork, with a plain top-right text affordance only when hidden; no standard button, no animation reset, and no export chrome.
+
+The standalone genre story card is always present; the persisted visibility preference affects only the Top 5 summary field and its PNG.
+
+Device feedback 2026-12-03 supersedes the earlier immersive viewer details: full-window current-page artwork gradient/decorations with proportional inset text, explicit tap-to-start swipe onboarding, horizontal swipe-only navigation (leftward advances), no edge taps or Next button. The finished summary defaults to visible genre per viewer session and shows an unobtrusive top-right hide/show text. The standalone genre card and 9:16 export are unchanged.
+
+The parody-exclusive offline gag card shares the full-bleed renderer and export path. Standard styles retain the original 12 cards; parody styles have 13. Parody styles use distinct typography, original graphic motifs and headers, without third-party logos; ordinary companion buttons remain unchanged. The parody-only tree punchline replaces the energy comparison; five original, style-colored tree silhouettes reveal in sequence and appear on the final export. The fictional conversion is documented in GMMP_WRAPPED.md, not as an on-card footnote.
+
+The first-entry viewer overlay is now a full-window translucent scrim with plain white text and edge-side chevrons, no grey panel or separate button. The entire surface acknowledges a tap, while swipes are consumed until onboarding is dismissed. It remains viewer-only and does not change ordinary companion action styling.
+
+Music Age is a conditional artwork-only story card in every theme, with the shared export renderer, neutral vinyl-to-waveform graphic and a vintage-to-fresh animated marker. No person, external assets or new action controls. Existing pages retain their IDs and swipe/share behavior.
+
+The Music Age artwork now uses five independently revealed media icons, a highlighted era and moving marker instead of a morph. Apple Replay summary uses two content-aligned glass panels drawn in the text viewport, not stretched background boxes; its gradient remains full bleed and its summary has no crossing ribbon.
+
+Wrapped's compact preview has its own centered, width-aware artwork composition at the existing 170dp height, sharing the selected theme background instead of cropping a portrait story bitmap. The full-screen and exported story artwork remain unchanged.
+
+Music Age now uses one original, animated album sleeve with a fixed sun/mountain/record motif. Era-dependent continuous palette, paper grain, typography and gloss replace the five media icons and scale. The shared content layout centers the cover and result; Apple has a single content-aligned glass panel and no crossing ribbon on this page, and Spotify/Deezer decorations are toned down. The other four themes keep their own backgrounds, with a Music Age-only contrast scrim. No changes to other pages or buttons.
+
+Music Age cover polish: the sleeve is artwork-only (small vintage print marks are permitted), with story title/subtitle outside it once. Continuous colour and texture curves and cached grain reduce transition discontinuities and rendering overhead. All theme layouts are retained.
+
+Music Age text follows the same left-aligned 80px story inset and shared theme typography/reveal helper as the surrounding cards. Only the square album artwork remains centered. This applies to all seven themes and PNG export.
+
+Current Music Age artwork: a single compact era-specific unframed vector to the right of the large left-aligned age, with opacity-only reveal. Remove album sleeve and morph. The main text uses the shared inset and the Apple panel is sized to the compact content; no icon tile, label or carousel. All seven styles and export share the layout.
