@@ -5,5 +5,8 @@
         <exclude domain="database" path="genre_audit.db" />
         <exclude domain="database" path="genre_audit.db-wal" />
         <exclude domain="database" path="genre_audit.db-shm" />
+        <exclude domain="database" path="metadata_audit.db" />
+        <exclude domain="database" path="metadata_audit.db-wal" />
+        <exclude domain="database" path="metadata_audit.db-shm" />
     <exclude domain="sharedpref" path="gonesmart_diagnostics.xml" />
 </full-backup-content>
