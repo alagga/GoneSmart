@@ -6,17 +6,9 @@ Plans are subject to feasibility and GMMP compatibility.
 
 Includes the accepted Bluetooth Audio Profiles and recommendation-provider work from v0.5.0-rc.1, the asynchronous Smart Auto-DJ / Track Auto-DJ improvements, native Playlist and Smart-Playlist folder refinements, reliability fixes and opt-in diagnostic capture. Tested target: GMMP 4.2.1. See [release notes](../RELEASE_NOTES.md) and [release audit](RELEASE_050_STABLE_AUDIT.md).
 
-## In development: GMMP Wrapped · by GoneSmart
+## 0.5.1: GMMP Wrapped
 
-The **QoL (Quality of Life)** tab brings a shareable listening recap to the
-companion app. The experimental feature branch uses lightweight monthly
-snapshots rather than continuous scrobbling, provides an immediate All-time
-view and enables monthly/yearly periods when comparable data is available.
-Share or save the story-sized image cards, with four selectable visual
-designs. Unread month/year recaps are highlighted on the QoL tab. No
-fan rankings, MP4 export or retroactive reconstruction of earlier years
-without data. See [feature design and limitations](GMMP_WRAPPED.md).
-**Not yet shipped**; CI and device acceptance are required.
+The QoL tab offers a local listening recap with available monthly/yearly periods and All-time, incomplete-period warnings, seven designs, Music Age and shareable still images. Maintainer accepted the device appearance on 2026-12-06. See [feature design and limitations](GMMP_WRAPPED.md). The release is gated on exact-head CI and signed publication.
 
 ## Further ideas
 

@@ -1,33 +1,33 @@
-[b]GoneSmart v0.5.0 released[/b]
+[b]GoneSmart v0.5.1 released[/b]
 
 The new release is now available. I've updated the first post with the current compatibility information as well.
 
 [b]GitHub release / APK:[/b]
-[url=https://github.com/alagga/GoneSmart/releases/tag/v0.5.0]https://github.com/alagga/GoneSmart/releases/tag/v0.5.0[/url]
+[url=https://github.com/alagga/GoneSmart/releases/tag/v0.5.1]https://github.com/alagga/GoneSmart/releases/tag/v0.5.1[/url]
 
-A major stability, performance and usability update for GoneMAD Music Player, including all improvements from v0.5.0-rc.1.
+A focused follow-up to [url=https://github.com/alagga/GoneSmart/releases/tag/v0.5.0]v0.5.0[/url], which introduced major Smart Auto-DJ, playlist, Audio Profiles and stability improvements.
 
 
-[b]Highlights[/b]
+[b]What's new[/b]
 
-• [b]Faster Smart Auto-DJ and Track Auto-DJ:[/b] Start the selected song promptly while recommendations are prepared in the background. Smarter queue refills, fewer unnecessary waits and fixes for playback stalls, duplicate tracks and end-of-queue transitions.
-• [b]Better recommendations:[/b] Combine Local Playlist Affinity, ListenBrainz and Last.fm with Smart/Custom provider modes, improved remix and genre matching, and more efficient caching.
-• [b]More native GMMP UI:[/b] Smoother Playlist and Smart-Playlist folder navigation, matching theme colors and native loading/scrolling behavior. More reliable creation, moving, selection and adding tracks to multiple playlists with one confirmation.
-• [b]Bluetooth Audio Profiles:[/b] Automatically apply per-output EQ and Effects settings, restore Standard, and distinguish compatible same-name devices.
-• [b]Easier troubleshooting:[/b] Export recent logs or explicitly start a bounded diagnostic recording directly from the GoneSmart app.
-• [b]Many bug fixes and compatibility improvements[/b] across playback, playlist management and GMMP integration.
+• [b]GMMP Wrapped:[/b] Your local listening recap with total plays, estimated listening time, favorite tracks, artists, albums and genres, plus Music Age when sufficient release-year data is available.
+• [b]All-time, monthly and yearly recaps:[/b] Available periods are based on local GMMP counters and snapshots; incomplete periods are clearly marked. Historical plays cannot be reconstructed before a suitable baseline exists.
+• [b]Seven story designs:[/b] Four Standard and three playful Parody styles, swipe-controlled animated stories and individual shareable image cards.
+• [b]New QoL tab:[/b] Find Wrapped in the new Quality of Life section; indicators highlight new completed recaps when available.
+• [b]Companion design polish:[/b] More consistent buttons, selectors, spacing and navigation.
+
+Wrapped uses local listening data; no streaming account or continuous scrobbling is required.
 
 
 [b]Compatibility[/b]
 
 • Tested with [b]GMMP 4.2.1[/b] on the maintainer's rooted setup; Android 8.0+, libxposed API 102 (Vector 2.2+ recommended).
-• LSPatch 1.2 remains experimental and untested by the maintainer. Future GMMP versions may require compatibility updates.
+• LSPatch remains experimental and maintainer-untested.
 
 
 [b]What's next[/b]
 
-• [b]GMMP Wrapped (working title):[/b] a Spotify Wrapped-inspired annual listening recap.
-• [b]Local Folder Affinity:[/b] use the local music folder structure as an additional Smart Auto-DJ recommendation signal.
-• [b]Smart Playlist Affinity:[/b] optionally include Smart Playlists in Smart Auto-DJ recommendations.
+• [b]Local Library Affinity[/b] (including local music folders and related albums).
+• [b]Library metadata tools[/b] (ID3 and genre checks, and Date Added Reconstruction).
 
-These are planned explorations, not included in this release.
+These are still in development and are not included in v0.5.1.

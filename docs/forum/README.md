@@ -22,3 +22,5 @@ Paste the generated `.bbcode` contents into the forum editor's **BBCode/source v
 The generator validates this conservative format, and the normal Build workflow checks that the generated files are current. The Release APK workflow regenerates them, uploads versioned BBCode copies as release assets, and on a manual release from `main` refreshes the generated files in the repository if necessary.
 
 Forum: https://gonemadmusicplayer.proboards.com/board/5/general-discussion
+
+Release-specific screenshot galleries are optional: `RELEASE_SCREENSHOTS.json` lists the version and JPEG names under `assets/screenshots/v<version>/gonesmart/` with corresponding `previews/gonesmart/` images. The generator validates both files, uses compact clickable 99 × 220 previews and appends the gallery only to the release reply. A manifest for an older version is ignored.

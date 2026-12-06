@@ -413,7 +413,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(10))
         container.addView(outlineButton("Restart GMMP") { restartGmmp() }, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(54)
+            ViewGroup.LayoutParams.WRAP_CONTENT
         ))
 
         container.addView(verticalGap(24))
@@ -437,12 +437,12 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(10))
         container.addView(outlineButton("Check for updates") { checkForUpdates() }, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            dp(54)
+            ViewGroup.LayoutParams.WRAP_CONTENT
         ))
         container.addView(verticalGap(10))
         container.addView(outlineButton("View GitHub releases") {
             openUrl("https://github.com/alagga/GoneSmart/releases")
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         refreshUpdateStatus()
 
         container.addView(verticalGap(24))
@@ -536,12 +536,6 @@ class MainActivity : AppCompatActivity() {
         })
         wrappedCard.addView(wrappedRow)
         container.addView(wrappedCard)
-        container.addView(verticalGap(28))
-        container.addView(sectionTitle("PLANNED"))
-        container.addView(infoCard(
-            title = "ID3 tag checker & tagger",
-            body = "Coming later: check missing or inconsistent music tags and help tidy up your library."
-        ))
 
         return scrollPage(container)
     }
@@ -937,13 +931,13 @@ class MainActivity : AppCompatActivity() {
         actions.addView(outlineButton("Clear") {
             GoneSmartEventStore.clear(this)
             refreshLogs()
-        }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginEnd = dp(8) })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(CompanionActionButtons.GAP_DP) })
         actions.addView(actionButton("Copy") {
             val text = localizedFeatureLogs(GoneSmartEventStore.logText(this))
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("GoneSmart logs", text))
             Toast.makeText(this, "Logs copied", Toast.LENGTH_SHORT).show()
-        }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(8) })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         container.addView(actions)
 
         // Keep the copyable companion event history above the optional
@@ -1112,11 +1106,11 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(12))
         container.addView(outlineButton("Open ListenBrainz") {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://listenbrainz.org/")))
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         container.addView(verticalGap(10))
         container.addView(outlineButton("Open Last.fm") {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.last.fm/")))
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         container.addView(verticalGap(22))
         container.addView(sectionTitle("AUDIO PROFILES"))
@@ -1205,7 +1199,7 @@ class MainActivity : AppCompatActivity() {
             body = "A new GMMP version can change internal components and temporarily break GoneSmart features. We recommend disabling automatic Play Store updates for GMMP and checking GoneSmart compatibility before updating. The startup reminder is remembered per GMMP version and appears again after the installed GMMP version changes."
         ))
         container.addView(verticalGap(10))
-        container.addView(outlineButton("Open GMMP in Play Store") { openGmmpPlayStore() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
+        container.addView(outlineButton("Open GMMP in Play Store") { openGmmpPlayStore() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         container.addView(verticalGap(12))
         container.addView(infoCard(
             title = "Xposed / LSPatch",
@@ -1219,7 +1213,7 @@ class MainActivity : AppCompatActivity() {
             body = "Make sure GoneSmart is enabled for gonemad.gmmp in your Xposed framework. If hooks do not refresh after a module update, use Restart GMMP below. The Logs tab is the first support view: it keeps concise verified actions, state changes, fallbacks and failures without per-track debug noise. Copy it when reporting an issue. If deeper diagnosis is needed, use Logs → Debug Capture to export the UID-filtered GMMP and GoneSmart Logcat ZIP. Review the ZIP before sharing."
         ))
         container.addView(verticalGap(14))
-        container.addView(outlineButton("Restart GMMP") { restartGmmp() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)))
+        container.addView(outlineButton("Restart GMMP") { restartGmmp() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         container.addView(verticalGap(10))
         container.addView(actionButton("Open GoneSmart on GitHub") {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/alagga/GoneSmart")))
@@ -2323,35 +2317,11 @@ class MainActivity : AppCompatActivity() {
         setPadding(dp(6), dp(10), 0, dp(12))
     }
 
-    private fun actionButton(text: String, onClick: () -> Unit): MaterialButton {
-        return MaterialButton(this).apply {
-            this.text = text
-            textSize = 16f
-            setTextColor(0xFF17151E.toInt())
-            setTypeface(typeface, Typeface.BOLD)
-            cornerRadius = dp(24)
-            backgroundTintList = ColorStateList.valueOf(COLOR_ACCENT)
-            insetTop = 0
-            insetBottom = 0
-            setOnClickListener { onClick() }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58))
-        }
-    }
+    private fun actionButton(text: String, onClick: () -> Unit): MaterialButton =
+        CompanionActionButtons.primary(this, text, onClick)
 
-    private fun outlineButton(text: String, onClick: () -> Unit): MaterialButton {
-        return MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            this.text = text
-            textSize = 16f
-            setTextColor(COLOR_ACCENT)
-            strokeColor = ColorStateList.valueOf(0xFF5A5662.toInt())
-            strokeWidth = dp(1)
-            cornerRadius = dp(24)
-            backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
-            insetTop = 0
-            insetBottom = 0
-            setOnClickListener { onClick() }
-        }
-    }
+    private fun outlineButton(text: String, onClick: () -> Unit): MaterialButton =
+        CompanionActionButtons.outline(this, text, onClick)
 
     private fun textView(text: String, sizeSp: Float, color: Int, bold: Boolean = false): TextView {
         return TextView(this).apply {

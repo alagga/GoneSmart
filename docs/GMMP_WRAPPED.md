@@ -1,15 +1,13 @@
-# GMMP Wrapped · by GoneSmart (feature branch)
+# GMMP Wrapped · by GoneSmart
 
-Status: **experimental, not released**. Developed from the stable v0.5.0 `main` line on
-`feature/gmmp-wrapped-snapshots`. No merge, release or GMMP device acceptance yet.
+Status: v0.5.1 release candidate, maintainer device-accepted 2026-12-06. Historical follow-up sections below describe iterations; the final compact media illustration and swipe-only viewer supersede earlier variants. Exact-head CI and signed publication remain separate gates.
 
 ## Purpose and interface
 
 - The companion now has a sixth bottom tab **QoL** (Quality of Life) with a
   sparkles icon. The dedicated Wrapped page opens from its prominent card,
   not from a Home-screen Wrapped shortcut. Home has only a general QoL feature
-  overview. The QoL page also lists the planned ID3 tag checker and tagger,
-  clearly marked **Coming later**; no tag-editing implementation exists yet.
+  overview. Other library-maintenance tools are not included in v0.5.1.
 - A NEW badge on the Wrapped card and a dot above the **QoL** navigation icon
   appear when a completed month/year recap is newly available. The indicator
   remains until Wrapped itself is opened, not merely until QoL is selected.
