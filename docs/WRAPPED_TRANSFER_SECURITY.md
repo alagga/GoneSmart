@@ -14,3 +14,7 @@ The same synchronized endpoint, row/sequence/session limits, storage format, mon
 - No new GMMP-facing text or translations. Existing successful [Wrapped] event and detailed GoneSmartWrapped Logcat remain the support surfaces. No change to rendering or recommendation features.
 
 Android API references: https://developer.android.com/reference/android/os/Binder, https://developer.android.com/reference/android/os/Bundle, https://developer.android.com/reference/android/os/IBinder.
+
+## Android 13 device evidence — 2026-12-07
+
+The maintainer's exported Logcat from integration Build #1786 (`f760195d5c64`, version 0.5.0) records two successful authenticated fallback status transactions after GMMP restarts, at 23:31:17 and 23:31:28: provider unavailable, Binder handle received, Binder status accepted. Existing Wrapped stories work as before. No new BEGIN/APPEND/FINISH commit was recorded: the same-month snapshot was already available. Full new snapshot storage remains to be verified at the next genuine capture; existing baselines must not be deleted to force it. The isolated 0.5.1 candidate is based on current main plus these authenticated transfer files, not on the integration app containing other experimental features.

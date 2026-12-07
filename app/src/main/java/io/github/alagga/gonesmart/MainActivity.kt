@@ -1115,9 +1115,20 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(22))
         container.addView(sectionTitle("GMMP WRAPPED"))
         container.addView(infoCard(
-            title = "Where is my yearly Wrapped?",
-            body = "All time uses saved cumulative GMMP play counters. A new installation cannot show an annual recap yet: it needs snapshots in January of the selected year and the following year. Monthly recaps need snapshots in consecutive months. GoneSmart collects these automatically when GMMP is running. Keep using GMMP normally and retain GoneSmart app data. Earlier years cannot be reconstructed; late boundaries are marked incomplete."
+            title = "Where is my Wrapped?",
+            body = "Open QoL → GMMP Wrapped, choose an available period and design, then view your story. If there is no data yet, open GMMP and reopen Wrapped after collection. Swipe left or right to navigate; Share appears when a card finishes."
         ))
+        container.addView(verticalGap(12))
+        container.addView(infoCard(
+            title = "Why are periods or Music Age missing?",
+            body = "All time uses saved cumulative play counters, not a live count. Monthly recaps need snapshots in consecutive months. Yearly Wrapped is not available yet for new installations: it needs January snapshots in the selected year and the following year. Keep using GMMP normally so GoneSmart can save snapshots. Retain the app data. Earlier years cannot be reconstructed; late boundaries are marked incomplete. Listening minutes are estimates from track durations and play counts. Music Age is a playful estimate and requires at least five distinct dated songs in one five-year era."
+        ))
+        container.addView(verticalGap(12))
+        container.addView(infoCard(
+            title = "Where is Wrapped data stored?",
+            body = "Wrapped snapshots stay in private app storage and are not sent to recommendation providers or a GoneSmart cloud service. Android-managed backup and device transfer may include them. Sharing sends only the selected image to the destination you choose."
+        ))
+
         container.addView(verticalGap(22))
         container.addView(sectionTitle("AUDIO PROFILES"))
         container.addView(infoCard(
@@ -1642,6 +1653,7 @@ class MainActivity : AppCompatActivity() {
         val summary = GoneSmartEventStore.summary(this)
         logCountText.text =
             "${summary.total} events • Smart DJ ${summary.smartDj} • Playlists ${summary.playlists} • Flip ${summary.flip} • ${companionTrackAutoDjLabel()} ${summary.trackMix} • UI ${summary.ui} • System ${summary.system}" +
+                (if (summary.wrapped > 0) " • Wrapped ${summary.wrapped}" else "") +
                 if (summary.other > 0) " • Other ${summary.other}" else ""
         logTextView.text = if (lines.isEmpty()) {
             "No events yet. Activity will appear here as you use GoneSmart."

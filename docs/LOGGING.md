@@ -14,6 +14,7 @@ without confusing UI activity with Smart DJ health.
 | `[Playlists]` | Native multi-add batch completed with confirmed success count, partial completion, no confirmed success or no accepted destinations | Native result callback / terminal dispatch |
 | `[Flip]` | Existing queue fully reversed and verified; Playlist/Smart Playlist fully reversed and verified; native failure or rollback result | After verified outcome, never on speculative invocation |
 | `[Track Mix]` | Selected song started, new Auto-DJ queue verified, initial fill incomplete or native action failed | Only after playback/queue verification or an explicit failure |
+| `[Wrapped]` | Successfully stored local listening snapshot | After acknowledged snapshot commit only; no per-track events |
 | `[System]` | Module/feature readiness such as Playlist Link availability | Successful hook/binding readiness, not repeated UI inflation |
 
 **Companion-language rule:** Internal event category `[Track Mix]` remains stable for stored records, but the English-only GoneSmart companion app displays **Track Auto-DJ** in its Logs labels and Help. GMMP context menus continue using native localized resources.
@@ -39,10 +40,10 @@ Don't add repeated menu inflation, individual track IDs, full playlist
 paths or internal reflective class names to the user-facing log.
 Use `GoneSmart`, `GoneSmartCompat`, `GoneSmartPlaylist`, `GoneSmartSmartFolders`,
 `GoneSmartPlaylistBridge`, `GoneSmartFlip`, `GoneSmartTrackMix`,
-`GoneSmartAudioProfiles`, `GoneSmartAudioApply` or `GoneSmartDiagnostics` in Android Logcat for those details.
+`GoneSmartAudioProfiles`, `GoneSmartAudioApply`  `GoneSmartWrapped` or `GoneSmartDiagnostics` in Android Logcat for those details.
 `GoneSmartAudioProbe` is development-only and is not a normal support filter.
 
-**Summary counters:** the Logs header counts **Smart DJ**, **Playlists**, **Flip**, **Track Auto-DJ**, **UI**, and **System** separately. Only legacy/unknown categories remain under **Other**. Stored category name `[Track Mix]` remains stable for backwards compatibility; the companion renders it as **Track Auto-DJ**.
+**Summary counters:** the Logs header counts **Smart DJ**, **Playlists**, **Flip**, **Track Auto-DJ**, **UI**, **System**, and **Wrapped** separately. Only legacy/unknown categories remain under **Other**. Stored category name `[Track Mix]` remains stable for backwards compatibility; the companion renders it as **Track Auto-DJ**.
 
 **Playlist Link:** the user-facing log records high-level System readiness while enabled and one `[UI]` event when its companion switch changes. Detailed Bridge evaluation belongs in Logcat under `GoneSmartPlaylistBridge`; no playlist name, source path or track content is needed in Companion Logs. Internal path diagnostics use privacy-safe hash/extension/length output.
 
@@ -52,8 +53,9 @@ Use `GoneSmart`, `GoneSmartCompat`, `GoneSmartPlaylist`, `GoneSmartSmartFolders`
 timestamped lines in the companion application's existing
 `gonesmart_runtime` preferences. Existing legacy lines are retained
 as-is until they age out or the user clears the log. Copy exports all
-current lines. The Logs tab shows category totals and puts uncategorized
-older or UI/System lines in **Other**.
+current lines. The Logs tab shows category totals and puts uncategorized or unknown lines in **Other**.
+
+**Wrapped:** successful snapshot storage creates one event-only [Wrapped] entry per committed snapshot (normally monthly; a metadata repair can also commit). Detailed collection, transport, availability and year-coverage diagnostics use GoneSmartWrapped. Failures are in Logcat, not per-track history. The existing UID-filtered Debug Capture includes these messages; the Home Smart DJ status remains independent.
 
 ## On-device detailed diagnostics (opt-in)
 
