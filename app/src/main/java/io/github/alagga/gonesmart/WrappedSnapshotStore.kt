@@ -12,12 +12,12 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
 import android.os.Process
+import android.os.IBinder
+import android.os.Parcel
 import android.os.Handler
 import android.os.Looper
-import android.os.Build
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.Executors
 import android.util.AtomicFile
 import android.util.Log
 import org.json.JSONArray
@@ -92,8 +92,8 @@ internal class WrappedSnapshotStore(private val context: Context) {
 }
 
 /**
- * In-process GMMP module -> GoneSmart companion via bounded ContentProvider
- * calls. The caller UID is verified on every transaction.
+ * GMMP -> companion via authenticated provider or Binder transactions.
+ * The ordered broadcast is only a rendezvous; no snapshot data travels in it.
  */
 internal object WrappedTransfer {
     const val AUTHORITY = "io.github.alagga.gonesmart.wrapped"
@@ -115,38 +115,81 @@ internal object WrappedTransfer {
     const val EXTRA_METHOD = "wrapped_method"
     const val EXTRA_BUNDLE = "wrapped_bundle"
 
+    const val CONNECT = "connect-binder-v1"
+    const val KEY_BINDER = "wrapped_binder"
+    const val DESCRIPTOR = "io.github.alagga.gonesmart.WrappedSnapshot.v1"
+    const val TRANSACTION_CALL = IBinder.FIRST_CALL_TRANSACTION
+
     @Volatile private var providerReachable: Boolean? = null
+    @Volatile private var fallbackBinder: IBinder? = null
 
     /**
-     * The GMMP 4.2.1 host cannot resolve companion ContentProviders on some
-     * Android 13 installations (the existing audio-profile bridge has the
-     * same limitation). A targeted ordered broadcast is the proven fallback.
-     * Each small transaction waits for a real storage acknowledgment.
+     * ContentProvider remains first choice. The existing explicit ordered
+     * broadcast resolves a companion Binder when provider discovery fails.
+     * Binder authenticates the actual calling UID on every data transaction.
+     * Never fall back to unauthenticated statistic broadcasts.
      */
     fun call(context: Context, method: String, values: Bundle? = null): Bundle? {
-        if (providerReachable != false) {
-            val direct = runCatching {
-                context.contentResolver.call(URI, method, null, values)
-            }.getOrNull()
-            if (direct != null && direct.getBoolean(KEY_OK, false)) {
-                providerReachable = true
-                return direct
-            }
-            providerReachable = false
-            Log.i("GoneSmartWrapped", "Companion provider unavailable; using ordered broadcast transport")
-        }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             Log.w("GoneSmartWrapped", "Refusing synchronous transfer on main thread")
             return null
         }
+        if (providerReachable != false) {
+            val wasReachable = providerReachable == true
+            val direct = runCatching {
+                context.contentResolver.call(URI, method, null, values)
+            }.getOrNull()
+            if (direct != null) {
+                providerReachable = true
+                return direct
+            }
+            providerReachable = false
+            Log.i("GoneSmartWrapped", "Companion provider unavailable; resolving authenticated Binder")
+            // If an acknowledged provider session was interrupted, do not
+            // replay a possibly committed mutation. The collector restarts.
+            if (wasReachable && method != STATUS) return null
+        }
+        val binder = fallbackBinder?.takeIf { it.isBinderAlive }
+            ?: connect(context)?.also { fallbackBinder = it }
+            ?: return null
+        val data = Parcel.obtain()
+        val response = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(DESCRIPTOR)
+            data.writeString(method)
+            data.writeBundle(values)
+            if (!binder.transact(TRANSACTION_CALL, data, response, 0)) {
+                fallbackBinder = null
+                null
+            } else {
+                response.readException()
+                response.readBundle(WrappedTransfer::class.java.classLoader)
+            }
+        } catch (error: Exception) {
+            // A dead companion or lost acknowledgment restarts the collector
+            // at STATUS; never resend APPEND/FINISH blindly.
+            fallbackBinder = null
+            Log.w("GoneSmartWrapped", "Authenticated Binder transfer unavailable: $method",
+                error)
+            null
+        } finally {
+            response.recycle()
+            data.recycle()
+        }
+    }
+
+    private fun connect(context: Context): IBinder? {
         val done = CountDownLatch(1)
-        var reply: Bundle? = null
+        var handle: IBinder? = null
         val endReceiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context?, intent: Intent?) {
-                if (resultCode == Activity.RESULT_OK) {
-                    reply = getResultExtras(false)
+                try {
+                    if (resultCode == Activity.RESULT_OK) {
+                        handle = getResultExtras(false)?.getBinder(KEY_BINDER)
+                    }
+                } finally {
+                    done.countDown()
                 }
-                done.countDown()
             }
         }
         return runCatching {
@@ -155,18 +198,19 @@ internal object WrappedTransfer {
                     "io.github.alagga.gonesmart",
                     "io.github.alagga.gonesmart.WrappedSnapshotReceiver"
                 ))
-                .putExtra(EXTRA_METHOD, method)
-                .putExtra(EXTRA_BUNDLE, values)
+                .putExtra(EXTRA_METHOD, CONNECT)
             context.sendOrderedBroadcast(
                 intent, null, endReceiver, Handler(Looper.getMainLooper()),
                 Activity.RESULT_CANCELED, null, null
             )
             if (!done.await(8, TimeUnit.SECONDS)) {
-                Log.w("GoneSmartWrapped", "Wrapped companion acknowledgment timed out: $method")
+                Log.w("GoneSmartWrapped", "Authenticated Binder rendezvous timed out")
                 null
-            } else reply
+            } else handle?.also {
+                Log.i("GoneSmartWrapped", "Authenticated Binder handle received")
+            }
         }.onFailure {
-            Log.w("GoneSmartWrapped", "Wrapped companion broadcast failed: $method", it)
+            Log.w("GoneSmartWrapped", "Authenticated Binder rendezvous failed", it)
         }.getOrNull()
     }
 
@@ -219,6 +263,7 @@ internal object WrappedSnapshotEndpoint {
 
     @Synchronized
     fun process(app: Context, method: String, b: Bundle?, caller: Int): Bundle {
+        if (!WrappedTransportAuthorization.isDataMethod(method)) return WrappedTransfer.reply(false)
         val store = WrappedSnapshotStore(app)
         if (method == WrappedTransfer.STATUS) {
             val latest = store.latest()
@@ -302,10 +347,13 @@ class WrappedBridgeProvider : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         val app = context?.applicationContext ?: return WrappedTransfer.reply(false)
         val uid = Binder.getCallingUid()
-        if (uid != Process.myUid() &&
-            !app.packageManager.getPackagesForUid(uid).orEmpty().contains("gonemad.gmmp")
-        ) return WrappedTransfer.reply(false)
-        return WrappedSnapshotEndpoint.process(app, method, extras, uid)
+        if (!WrappedCaller.isAllowed(app, uid)) return WrappedTransfer.reply(false)
+        val identity = Binder.clearCallingIdentity()
+        return try {
+            WrappedSnapshotEndpoint.process(app, method, extras, uid)
+        } finally {
+            Binder.restoreCallingIdentity(identity)
+        }
     }
     override fun query(
         uri: Uri, projection: Array<out String>?, selection: String?,
@@ -320,44 +368,71 @@ class WrappedBridgeProvider : ContentProvider() {
     ): Int = 0
 }
 
+/** Same operating-system identity check for provider and fallback Binder. */
+private object WrappedCaller {
+    fun isAllowed(context: Context, uid: Int): Boolean =
+        WrappedTransportAuthorization.isAllowed(uid, Process.myUid(),
+            if (uid >= 0 && uid != Process.myUid())
+                context.packageManager.getPackagesForUid(uid).orEmpty().asList()
+            else emptyList())
+}
+
 /**
- * Explicit fallback receiver. Android 14+ verifies the sending UID. Older
- * Android broadcasts cannot prove it; use only bounded, locally stored
- * statistic payloads and never execute GMMP commands or resolve input paths.
+ * This Binder lives in the companion process. Its handle is not secret:
+ * every incoming data transaction checks the kernel-supplied caller UID,
+ * before parsing a payload or touching snapshot storage. API 26+ compatible.
+ */
+private class WrappedFallbackBinder(private val app: Context) : Binder() {
+    override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+        if (code != WrappedTransfer.TRANSACTION_CALL) {
+            return super.onTransact(code, data, reply, flags)
+        }
+        if (reply == null) return false
+        val uid = Binder.getCallingUid()
+        if (!WrappedCaller.isAllowed(app, uid)) {
+            reply.writeNoException()
+            reply.writeBundle(WrappedTransfer.reply(false))
+            return true
+        }
+        data.enforceInterface(WrappedTransfer.DESCRIPTOR)
+        val method = data.readString().orEmpty()
+        if (!WrappedTransportAuthorization.isDataMethod(method)) {
+            reply.writeNoException()
+            reply.writeBundle(WrappedTransfer.reply(false))
+            return true
+        }
+        val identity = Binder.clearCallingIdentity()
+        val result = try {
+            val values = data.readBundle(WrappedTransfer::class.java.classLoader)
+            WrappedSnapshotEndpoint.process(app, method, values, uid)
+        } catch (error: Exception) {
+            Log.w("GoneSmartWrapped", "Authenticated Binder request rejected: $method", error)
+            WrappedTransfer.reply(false)
+        } finally {
+            Binder.restoreCallingIdentity(identity)
+        }
+        if (method == WrappedTransfer.STATUS && result.getBoolean(WrappedTransfer.KEY_OK)) {
+            Log.i("GoneSmartWrapped", "Authenticated Binder status accepted")
+        }
+        reply.writeNoException()
+        reply.writeBundle(result)
+        return true
+    }
+}
+
+/**
+ * Exported rendezvous only. No BEGIN, APPEND, FINISH or STATUS broadcast is
+ * accepted, including on Android 13 and older. Android authenticates the
+ * caller on the subsequent direct Binder transaction, not in onReceive().
  */
 class WrappedSnapshotReceiver : BroadcastReceiver() {
-    companion object {
-        private val executor = Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "GoneSmart-Wrapped-Receiver").apply { isDaemon = true }
-        }
-    }
-
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != WrappedTransfer.ACTION) return
-        if (Build.VERSION.SDK_INT >= 34) {
-            val uid = sentFromUid
-            if (!context.packageManager.getPackagesForUid(uid)
-                    .orEmpty().contains("gonemad.gmmp")
-            ) return
-        }
-        val async = goAsync()
-        val method = intent.getStringExtra(WrappedTransfer.EXTRA_METHOD).orEmpty()
-        val values = intent.getBundleExtra(WrappedTransfer.EXTRA_BUNDLE)
-        executor.execute {
-            try {
-                val response = WrappedSnapshotEndpoint.process(
-                    context.applicationContext, method, values, 0
-                )
-                async.resultCode = if (response.getBoolean(WrappedTransfer.KEY_OK)) {
-                    Activity.RESULT_OK
-                } else Activity.RESULT_CANCELED
-                async.setResultExtras(response)
-            } catch (error: Throwable) {
-                Log.w("GoneSmartWrapped", "Wrapped fallback receiver failed", error)
-                async.resultCode = Activity.RESULT_CANCELED
-            } finally {
-                async.finish()
-            }
-        }
+        if (intent.action != WrappedTransfer.ACTION || !isOrderedBroadcast ||
+            intent.getStringExtra(WrappedTransfer.EXTRA_METHOD) != WrappedTransfer.CONNECT
+        ) return
+        setResult(Activity.RESULT_OK, null, Bundle().apply {
+            putBinder(WrappedTransfer.KEY_BINDER,
+                WrappedFallbackBinder(context.applicationContext))
+        })
     }
 }
