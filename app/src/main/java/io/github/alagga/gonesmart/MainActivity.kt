@@ -1121,7 +1121,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(12))
         container.addView(infoCard(
             title = "Why are periods or Music Age missing?",
-            body = "All time uses saved cumulative play counters, not a live count. Calendar recaps need snapshots at both boundaries. Incomplete periods show a warning. Listening minutes are estimates from track durations and play counts. Music Age is a playful estimate and requires at least five distinct dated songs in one five-year era."
+            body = "All time uses saved cumulative play counters, not a live count. Monthly recaps need snapshots in consecutive months. Yearly Wrapped is not available yet for new installations: it needs January snapshots in the selected year and the following year. Keep using GMMP normally so GoneSmart can save snapshots. Retain the app data. Earlier years cannot be reconstructed; late boundaries are marked incomplete. Listening minutes are estimates from track durations and play counts. Music Age is a playful estimate and requires at least five distinct dated songs in one five-year era."
         ))
         container.addView(verticalGap(12))
         container.addView(infoCard(

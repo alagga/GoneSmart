@@ -47,6 +47,10 @@ Snapshots are stored in the companion's private files/wrapped directory. No Wrap
 
 ## Period accuracy and limitations
 
+**A note on yearly Wrapped:** A full annual recap is not available yet for new installations. GoneSmart needs locally saved snapshots of GMMP's play counters at the beginning of a year and the following year. Keep using GMMP normally; snapshots are collected automatically when GMMP is running. For a first installation in December 2026, the earliest 2027 recap becomes available after the January 2028 snapshot, provided both January snapshots were captured. In the meantime, All time is available after the first snapshot, and monthly recaps appear as their required snapshots become available. Past years cannot be reconstructed retroactively.
+
+Late boundaries are marked incomplete. Keep the saved snapshot files; clearing GoneSmart's app data removes your recap history.
+
 - **All time:** cumulative counters from the currently indexed GMMP library at the latest saved capture, not plays since GoneSmart installation and not necessarily every song ever played.
 - **Month:** requires captures in that month and its immediate successor. **Year:** requires January captures for that year and the next year. Arbitrary snapshot intervals are not exposed in the period picker.
 - First-week boundaries are approximate; later boundaries produce an **(incomplete)** label and selection warning showing actual observation dates. Missing periods are not selectable. No invented earlier plays or fabricated snapshot dates.
