@@ -533,3 +533,7 @@ Match the existing story text column: title, subtitle, animated age, era and exp
 ## Music Age compact media illustration (current design)
 
 Supersedes the album-cover morph and earlier timeline. Keep the age as the focal point in the standard left-aligned text column. Show exactly one small, unframed original vector illustration alongside the age: vinyl for core-era midpoint before 1980, cassette for 1980s, CD for 1990s, MP3 player for 2000–2014, digital-audio waveform from 2015. The midpoint is taken from the actual core era, so a historical recap retains a historically meaningful medium. These buckets illustrate eras, not the listener's actual playback equipment. Icon identity and geometry never animate; only a soft opacity reveal occurs. The compact text and Apple glass surface remove the cover-sized empty space. The same renderer handles all seven themes and PNG export; no changes to calculation, snapshots, eligibility or navigation. Remove the obsolete cover renderer, motion model and cover tests. New tests cover boundaries, fade and viewport geometry. Device acceptance remains pending.
+
+## Authenticated fallback follow-up (2026-12-07)
+
+The previous Android 13 fallback worked on the maintainer's device. Its unauthenticated data broadcasts are superseded by a broadcast-only Binder rendezvous and per-transaction operating-system UID checks. See [WRAPPED_TRANSFER_SECURITY.md](WRAPPED_TRANSFER_SECURITY.md). Device verification of the new path remains pending; earlier snapshot and visual acceptance remain valid for the unchanged parts.
