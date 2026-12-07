@@ -24,3 +24,7 @@ Reviewed exact main baseline f959b644c80d9bed110858275f8e63cac416afa7, including
 | Publication | Prior baseline Build #1781 was green; this audit changes source/help/docs and therefore requires a new exact-head Build before signed publication. No tag or release is created by the audit. |
 
 Remaining device checks: real month/year boundaries and very large libraries, all device sizes/font scales, accessibility and sharing destinations, and Android-version-specific transport. No guarantee of exact historical listening minutes or reconstruction before the first baseline. Consider authenticated legacy transport and explicit snapshot backup policy in a separate reviewed change.
+
+## Authenticated transfer and isolated release candidate — 2026-12-07
+
+The previous Data/IPC limitation on legacy statistic broadcasts is superseded by the UID-checked Binder fallback. The capture-request and OS backup limitations remain. The isolated candidate retains current main (v0.5.1, versionCode 50, current docs, Help, logging, screenshots and forum copy) plus the authenticated transport files and tests, without importing integration-only features. The maintainer's Android 13 log proves rendezvous and authenticated STATUS twice; full new snapshot commit remains unverified. See [WRAPPED_TRANSFER_SECURITY.md](WRAPPED_TRANSFER_SECURITY.md). Exact-head CI is required again before merge and publication.

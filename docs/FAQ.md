@@ -227,5 +227,5 @@ It is a playful estimate based on your most-played eligible five-year release er
 
 ## Does Wrapped upload my listening history?
 
-No Wrapped data is sent to recommendation providers or a GoneSmart cloud service. Snapshots are kept in private app storage, though Android-managed backups/device transfers may include them. Sharing a card sends the selected image to the destination you choose. Older Android broadcast fallback has limited sender identity assurance; see [the feature documentation](GMMP_WRAPPED.md).
+No Wrapped data is sent to recommendation providers or a GoneSmart cloud service. Snapshots are kept in private app storage, though Android-managed backups/device transfers may include them. Sharing a card sends the selected image to the destination you choose. The Binder fallback authenticates caller UID independently of Android's broadcast sender APIs; see [the feature documentation](GMMP_WRAPPED.md).
 

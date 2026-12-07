@@ -14,3 +14,7 @@ The maintainer explicitly accepted the current Wrapped feature and design on 202
 - Require the normal Build on the exact feature head and merged main head before signed publication.
 
 See [GMMP_WRAPPED.md](GMMP_WRAPPED.md) and [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+
+## Android 13 device evidence — 2026-12-07
+
+The maintainer's exported Logcat from integration Build #1786 (`f760195d5c64`, version 0.5.0) records two successful authenticated fallback status transactions after GMMP restarts, at 23:31:17 and 23:31:28: provider unavailable, Binder handle received, Binder status accepted. Existing Wrapped stories work as before. No new BEGIN/APPEND/FINISH commit was recorded: the same-month snapshot was already available. Full new snapshot storage remains to be verified at the next genuine capture; existing baselines must not be deleted to force it. The isolated 0.5.1 candidate is based on current main plus these authenticated transfer files, not on the integration app containing other experimental features.
