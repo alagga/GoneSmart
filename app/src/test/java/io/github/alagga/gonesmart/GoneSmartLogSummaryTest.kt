@@ -13,19 +13,21 @@ class GoneSmartLogSummaryTest {
             22:00:05  [Flip] Playing Smart Playlist in reverse.
             22:00:06  [Track Mix] Track Mix started: 4 songs.
             22:00:07  [UI] Flip enabled.
-            22:00:08  Legacy entry before categories existed.
+            22:00:08  [Wrapped] Wrapped snapshot saved (18000 library tracks).
+            22:00:09  Legacy entry before categories existed.
         """.trimIndent()
 
         assertEquals(
             GoneSmartLogSummary.Summary(
-                total = 8,
+                total = 9,
                 smartDj = 1,
                 playlists = 1,
                 flip = 2,
                 trackMix = 1,
                 ui = 1,
                 system = 1,
-                other = 1
+                other = 1,
+                wrapped = 1
             ),
             GoneSmartLogSummary.fromText(log)
         )

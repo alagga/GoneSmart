@@ -208,3 +208,20 @@ These choices can be reevaluated if stable public APIs become available.
 ## Is SoundCloud planned?
 
 SoundCloud is a strong candidate for investigation in the 0.6 timeframe because the official API exposes related-track recommendations. The blocker is not recommendation quality but safe credential/authentication design for a distributed Android client; GoneSmart will not embed a shared confidential client secret.
+
+## How do I open GMMP Wrapped?
+
+Go to **QoL → GMMP Wrapped**. If no snapshot is available, open GMMP and reopen Wrapped after local collection. Pick an available period and design, then tap View your story. Tap the swipe instructions to start; swipe left/right to navigate. Share a completed card using Android's share chooser. Wrapped does not require Smart DJ or a streaming account.
+
+## Why is my listening period incomplete or unavailable?
+
+All time uses cumulative GMMP counters from the latest saved snapshot, normally refreshed at most once per month. Monthly and yearly recaps need suitable baseline snapshots at both boundaries. Later boundaries are marked incomplete and actual capture dates are disclosed. Plays before the first baseline cannot be reconstructed. Counter resets, changed paths and deleted tracks can affect totals. Estimated minutes are track duration times counted plays, not measured listening time.
+
+## What does Music Age mean?
+
+It is a playful estimate based on your most-played eligible five-year release era, not your actual age. At least five distinct dated songs in a five-year window are required; the setup explains missing data and shows release-year coverage. If an old snapshot needs metadata refresh, open GMMP and reopen Wrapped. The icon illustrates the era rather than your actual playback equipment.
+
+## Does Wrapped upload my listening history?
+
+No Wrapped data is sent to recommendation providers or a GoneSmart cloud service. Snapshots are kept in private app storage, though Android-managed backups/device transfers may include them. Sharing a card sends the selected image to the destination you choose. Older Android broadcast fallback has limited sender identity assurance; see [the feature documentation](GMMP_WRAPPED.md).
+

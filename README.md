@@ -371,6 +371,12 @@ Yes. Playlist folders, Smart-Playlist folders, multi-selection, Playlist Link, Q
 **What happens when I connect a Bluetooth device with an Audio Profile?**
 GoneSmart reconstructs the active settings from Standard plus the enabled overrides for that output. Disconnecting or switching outputs restores Standard or the next matching profile automatically.
 
+**Why is my Wrapped month or year missing?**
+Calendar recaps need suitable local snapshots at both boundaries; incomplete periods are marked. All time reflects the latest saved GMMP counters, not a live count. No earlier plays can be reconstructed without a baseline.
+
+**Does Wrapped upload my listening data?**
+Wrapped does not send snapshots to an online service. Android-managed backup/device transfer and user-selected sharing are separate. See [Wrapped data and limitations](docs/GMMP_WRAPPED.md).
+
 More detail: [docs/FAQ.md](docs/FAQ.md).
 
 ---

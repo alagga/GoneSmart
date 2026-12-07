@@ -140,8 +140,13 @@ The companion app provides:
 - independently enabled UI-tab extensions, including Playlist Link under Smart-Playlists
 - GitHub Releases update status and Obtainium deep link
 - GMMP restart shortcut
+- QoL → GMMP Wrapped: local listening recaps, period/design selection and shareable stories
 
 Settings are shared with the module through libxposed remote preferences so normal preference changes do not require restarting GMMP. Playlist Link follows the same live-settings model: its hooks stay safely registered, while the controller either performs Bridge UI/evaluation work or falls through to GMMP's persisted native compatibility rule according to the current switch.
+
+## GMMP Wrapped (v0.5.1)
+
+The independent Wrapped path reuses the established read-only native Room bridge. GoneSmartModule schedules opportunistic monthly capture through WrappedSnapshotCollector; no playback mutation or continuous scrobbling. WrappedTransfer delivers acknowledged batches through the provider or ordered-broadcast fallback to WrappedSnapshotEndpoint. WrappedSnapshotStore keeps private atomic monthly baselines and latest snapshot; WrappedSnapshotPolicy and WrappedMusicAge compute local recaps. WrappedNoticeStore owns unread indicators. WrappedActivity and WrappedStoryRenderer provide the setup, animated viewer and final PNG sharing. Existing Android backup rules can include snapshots; older Android broadcast fallback is not equivalently sender-authenticated. See [GMMP_WRAPPED.md](GMMP_WRAPPED.md) for current accuracy, transport and privacy limitations.
 
 ## Player indicator
 

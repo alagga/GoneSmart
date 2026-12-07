@@ -1113,6 +1113,23 @@ class MainActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         container.addView(verticalGap(22))
+        container.addView(sectionTitle("GMMP WRAPPED"))
+        container.addView(infoCard(
+            title = "Where is my Wrapped?",
+            body = "Open QoL → GMMP Wrapped, choose an available period and design, then view your story. If there is no data yet, open GMMP and reopen Wrapped after collection. Swipe left or right to navigate; Share appears when a card finishes."
+        ))
+        container.addView(verticalGap(12))
+        container.addView(infoCard(
+            title = "Why are periods or Music Age missing?",
+            body = "All time uses saved cumulative play counters, not a live count. Calendar recaps need snapshots at both boundaries. Incomplete periods show a warning. Listening minutes are estimates from track durations and play counts. Music Age is a playful estimate and requires at least five distinct dated songs in one five-year era."
+        ))
+        container.addView(verticalGap(12))
+        container.addView(infoCard(
+            title = "Where is Wrapped data stored?",
+            body = "Wrapped snapshots stay in private app storage and are not sent to recommendation providers or a GoneSmart cloud service. Android-managed backup and device transfer may include them. Sharing sends only the selected image to the destination you choose."
+        ))
+
+        container.addView(verticalGap(22))
         container.addView(sectionTitle("AUDIO PROFILES"))
         container.addView(infoCard(
             title = "How do Audio Profiles work?",
@@ -1636,6 +1653,7 @@ class MainActivity : AppCompatActivity() {
         val summary = GoneSmartEventStore.summary(this)
         logCountText.text =
             "${summary.total} events • Smart DJ ${summary.smartDj} • Playlists ${summary.playlists} • Flip ${summary.flip} • ${companionTrackAutoDjLabel()} ${summary.trackMix} • UI ${summary.ui} • System ${summary.system}" +
+                (if (summary.wrapped > 0) " • Wrapped ${summary.wrapped}" else "") +
                 if (summary.other > 0) " • Other ${summary.other}" else ""
         logTextView.text = if (lines.isEmpty()) {
             "No events yet. Activity will appear here as you use GoneSmart."
