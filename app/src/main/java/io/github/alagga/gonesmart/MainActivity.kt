@@ -1113,6 +1113,12 @@ class MainActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         container.addView(verticalGap(22))
+        container.addView(sectionTitle("GMMP WRAPPED"))
+        container.addView(infoCard(
+            title = "Where is my yearly Wrapped?",
+            body = "All time uses saved cumulative GMMP play counters. A new installation cannot show an annual recap yet: it needs snapshots in January of the selected year and the following year. Monthly recaps need snapshots in consecutive months. GoneSmart collects these automatically when GMMP is running. Keep using GMMP normally and retain GoneSmart app data. Earlier years cannot be reconstructed; late boundaries are marked incomplete."
+        ))
+        container.addView(verticalGap(22))
         container.addView(sectionTitle("AUDIO PROFILES"))
         container.addView(infoCard(
             title = "How do Audio Profiles work?",

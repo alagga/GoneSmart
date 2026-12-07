@@ -208,3 +208,7 @@ These choices can be reevaluated if stable public APIs become available.
 ## Is SoundCloud planned?
 
 SoundCloud is a strong candidate for investigation in the 0.6 timeframe because the official API exposes related-track recommendations. The blocker is not recommendation quality but safe credential/authentication design for a distributed Android client; GoneSmart will not embed a shared confidential client secret.
+
+## Why is my yearly Wrapped not available yet?
+
+A full annual recap is not available yet for new installations. GoneSmart needs locally saved snapshots of GMMP's play counters at the beginning of a year and the following year. Keep using GMMP normally; snapshots are collected automatically when GMMP is running. For a first installation in December 2026, the earliest 2027 recap becomes available after the January 2028 snapshot, provided both January snapshots were captured. In the meantime, All time is available after the first snapshot, and monthly recaps appear as their required snapshots become available. Past years cannot be reconstructed retroactively. Late boundary captures are marked incomplete. No continuous scrobbling or streaming account is required; do not clear GoneSmart's app data if you want to retain your saved history.
