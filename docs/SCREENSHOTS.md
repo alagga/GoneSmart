@@ -2,6 +2,10 @@
 
 Click any preview to open the full-size screenshot. The original screenshots document v0.5.0-rc.1 and may show earlier UI styling.
 
+## GMMP Wrapped (v0.5.1)
+
+<a href="../assets/screenshots/v0.5.1/gonesmart/wrapped-standard-picker.jpg"><img src="../assets/screenshots/v0.5.1/previews/gonesmart/wrapped-standard-picker.jpg" alt="Standard design picker" height="220" /></a> <a href="../assets/screenshots/v0.5.1/gonesmart/wrapped-parody-picker.jpg"><img src="../assets/screenshots/v0.5.1/previews/gonesmart/wrapped-parody-picker.jpg" alt="Parody design picker" height="220" /></a> <a href="../assets/screenshots/v0.5.1/gonesmart/wrapped-story-intro.jpg"><img src="../assets/screenshots/v0.5.1/previews/gonesmart/wrapped-story-intro.jpg" alt="Wrapped story introduction" height="220" /></a> <a href="../assets/screenshots/v0.5.1/gonesmart/wrapped-total-plays.jpg"><img src="../assets/screenshots/v0.5.1/previews/gonesmart/wrapped-total-plays.jpg" alt="Total plays" height="220" /></a> <a href="../assets/screenshots/v0.5.1/gonesmart/wrapped-music-age.jpg"><img src="../assets/screenshots/v0.5.1/previews/gonesmart/wrapped-music-age.jpg" alt="Music Age" height="220" /></a>
+
 ## GoneSmart companion app
 
 <a href="../assets/screenshots/v0.5.0-rc.1/gonesmart/module-status.jpg"><img src="../assets/screenshots/v0.5.0-rc.1/previews/gonesmart/module-status.jpg" alt="Module Status" height="220" /></a> <a href="../assets/screenshots/v0.5.0-rc.1/gonesmart/logs.jpg"><img src="../assets/screenshots/v0.5.0-rc.1/previews/gonesmart/logs.jpg" alt="Logs" height="220" /></a> <a href="../assets/screenshots/v0.5.0-rc.1/gonesmart/audio-profiles.jpg"><img src="../assets/screenshots/v0.5.0-rc.1/previews/gonesmart/audio-profiles.jpg" alt="Audio Profiles" height="220" /></a>
