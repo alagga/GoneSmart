@@ -141,6 +141,12 @@ internal object TagAuditImportPolicy {
         val reversed = fromTitle != null && corroborated && placeholderCredit &&
             Regex("""(?i)[(\[][^()\[\]]*\b(?:mix|remix|bootleg|edit|version)[)\]]$""").containsMatchIn(fromTitle.artist) &&
             creditsOf(fromTitle.title)?.all(::known) == true
+        // A known artist on the right with an unsupported left credit is
+        // a plausible reversed import, not evidence that the song is an artist.
+        // Unlike explicit version-labelled reversal, keep this manual.
+        val possibleReversal = fromTitle != null && corroborated && !artistMatches &&
+            !embeddedKnown && !explicitPrefix && !remixMatches &&
+            creditsOf(fromTitle.title)?.let { it.size == 1 && it.all(::known) } == true
         val reversedShape = fromTitle != null &&
             Regex("""(?i)[(\[][^()\[\]]*\b(?:mix|remix|bootleg|edit|version)[)\]]$""").containsMatchIn(fromTitle.artist)
         // A numbered album filename may repeat a genuine title containing
@@ -160,7 +166,7 @@ internal object TagAuditImportPolicy {
         val paired = when {
             dashMix -> null
             numberedTitleOnly -> null
-            reversed -> PairCandidate(fromTitle!!.title,fromTitle.artist)
+            reversed || possibleReversal -> PairCandidate(fromTitle!!.title,fromTitle.artist)
             reversedShape -> null
             fromTitle != null && (artistMatches || explicitPrefix || corroborated || channelLike || indexedMissingArtist) -> fromTitle
             indexedMissingTitle -> fromFile
@@ -177,7 +183,7 @@ internal object TagAuditImportPolicy {
             val polluted = currentCredits.filter(::isPollutedOldCredit)
             finding("Title", track.title, paired.title,
                 "Embedded artist/title or filename fallback; preserve recording version",
-                if ((trustedPrefix || versionMatchesCurrent || exactLiteralTitle || currentEditor || uploaderAlias || ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder || filenameTitle || reversed || polluted.isNotEmpty()) && corroborated)) && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
+                if (!possibleReversal && (trustedPrefix || versionMatchesCurrent || exactLiteralTitle || currentEditor || uploaderAlias || ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder || filenameTitle || reversed || polluted.isNotEmpty()) && corroborated)) && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
                     !TagAuditTextCleanup.hasLink(paired.title)) TagAuditConfidence.CLEAR_TEXT
                 else TagAuditConfidence.REVIEW)
             if (indexedMissingArtist || !artistMatches && (corroborated || explicitPrefix && (fileHasPrefix || fileIsTitleOnly) || channelLike || indexedMissingTitle)) {
@@ -197,20 +203,20 @@ internal object TagAuditImportPolicy {
                 }
                 finding("Artist", track.artist, candidate,
                     "Possible uploader or missing artist; preserve explicit recording credits",
-                    if (candidate != null && ((explicitPrefix && (fileHasPrefix || fileIsTitleOnly)) || (embeddedKnown && (currentEditor || versionMatchesCurrent || uploaderAlias)) || (corroborated && ((remixMatches && embeddedKnown) || verifiedPlaceholder || reversed || polluted.isNotEmpty()))) &&
+                    if (!possibleReversal && candidate != null && ((explicitPrefix && (fileHasPrefix || fileIsTitleOnly)) || (embeddedKnown && (currentEditor || versionMatchesCurrent || uploaderAlias)) || (corroborated && ((remixMatches && embeddedKnown) || verifiedPlaceholder || reversed || polluted.isNotEmpty()))) &&
                         !TagAuditTextCleanup.hasLink(paired.title) &&
                         !MetadataTextRules.looseMarker.containsMatchIn(paired.title)) TagAuditConfidence.CLEAR_TEXT
                     else TagAuditConfidence.REVIEW)
             }
         } else {
-            if (indexedMissingTitle) {
+            if (indexedMissingTitle && (!dashMix || literalFilename)) {
                 val balanced = clean.count { it == '(' } == clean.count { it == ')' } &&
                     clean.count { it == '[' } == clean.count { it == ']' }
                 val versionDash = separator.find(clean)?.let { match ->
                     MetadataTextRules.versionCredit(clean.substring(match.range.last + 1), ::known) != null
                 } == true
                 val candidate = clean.takeIf { !missing(it) && balanced &&
-                    (versionDash || !separator.containsMatchIn(it)) }
+                    (versionDash || dashMix || !separator.containsMatchIn(it)) }
                     ?.replace(Regex("""^\d{1,3}[.)]\s+"""), "")?.trim()
                     ?.takeIf { it.isNotBlank() && it != track.title }
                 finding("Title", track.title, candidate,

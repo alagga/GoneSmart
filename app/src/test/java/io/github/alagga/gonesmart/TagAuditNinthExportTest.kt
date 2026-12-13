@@ -55,6 +55,15 @@ class TagAuditNinthExportTest {
         assertEquals("Known Performer; Editor",f.single { it.field=="Artist" }.proposed)
         assertEquals(TagAuditConfidence.CLEAR_TEXT,f.single { it.field=="Artist" }.confidence)
     }
+    @Test fun ambiguousReversedImportNeverSuggestsSongAsArtist() {
+        val r=row("Uploader123","Song Name - Known Performer - [HQ]","Song Name - Known Performer.mp3")
+        val evidence=TagAuditArtistEvidence(listOf(r,row("Known Performer","Other track",key="b")))
+        val f=TagAuditPolicy.inspect(r,evidence)
+        assertEquals("Song Name",f.single { it.field=="Title" }.proposed)
+        assertEquals(TagAuditConfidence.REVIEW,f.single { it.field=="Title" }.confidence)
+        assertEquals("Known Performer; Uploader123",f.single { it.field=="Artist" }.proposed)
+        assertEquals(TagAuditConfidence.REVIEW,f.single { it.field=="Artist" }.confidence)
+    }
     @Test fun genericDashMixIsNotAnArtistTitlePair() {
         val r=row("Original","Hurricane (feat. Guest) - 4AM Drive Mix","Hurricane (feat. Guest) - 4AM Drive Mix.mp3")
         assertFalse(TagAuditPolicy.inspect(r).any { it.field=="Title" })

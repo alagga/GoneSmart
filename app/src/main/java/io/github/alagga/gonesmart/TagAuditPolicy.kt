@@ -138,10 +138,18 @@ internal object TagAuditPolicy {
                 additions.addAll(remixNames)
                 clear = clear && clearRemix
             } else if (remix != null) clear = false
-            val features = MetadataTextRules.featuredCredits(cleanTitle).filterNot { feature ->
-                // The shared bare-feature parser blanks version brackets.
-                // A trailing uploader fragment after that gap is not a singer.
-                !known(feature) && Regex("""(?i)\s{2,}(?:by\s+\S.*|b)$""").containsMatchIn(feature)
+            val featureBeforeUploader = Regex("""(?i)\s+(?:feat(?:uring)?\.?|ft\.?)\s+([^()\[\]]+?)\s*[\[(][^()\[\]]+[\])]\s+(?:by\s+\S.*|b)$""")
+                .find(cleanTitle)?.groupValues?.get(1)?.trim()
+            val features = MetadataTextRules.featuredCredits(cleanTitle).mapNotNull { feature ->
+                // Blanked version brackets may leave an uploader fragment
+                // attached to the singer. Recover only the explicit prefix
+                // actually written before that bracket.
+                val tail = Regex("""(?i)\s{2,}(?:by\s+\S.*|b)$""").find(feature)
+                if (tail == null || known(feature)) feature
+                else featureBeforeUploader?.takeIf {
+                    MetadataTextRules.same(it,feature.substring(0,tail.range.first).trim()) &&
+                        TagAuditCreditRules.cleanLiteralNames(it,::known) != null
+                }
             }
             for (feature in features) {
                 if (absent(feature) || suspicious.containsMatchIn(feature) || TagAuditTextCleanup.hasLink(feature) ||
