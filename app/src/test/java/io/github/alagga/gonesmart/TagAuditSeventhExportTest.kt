@@ -68,10 +68,10 @@ class TagAuditSeventhExportTest {
         assertEquals(TagAuditConfidence.CLEAR_TEXT,f.single { it.field=="Artist" }.confidence)
     }
     @Test fun ordinarySpacesAreNeverEnoughToInferCollaboration() {
-        val r=row("Original","Song (Prince Fatty Remix)")
-        val evidence=TagAuditArtistEvidence(listOf(r,row("Prince","Other",key="2"),row("Fatty","Other",key="3")))
+        val r=row("Original","Song (Prince Unlisted Remix)")
+        val evidence=TagAuditArtistEvidence(listOf(r,row("Prince","Other",key="2"),row("Unlisted","Other",key="3")))
         val f=TagAuditPolicy.inspect(r,evidence).single { it.field=="Remixer" }
-        assertEquals("Prince Fatty",f.proposed)
+        assertEquals("Prince Unlisted",f.proposed)
         assertEquals(TagAuditConfidence.REVIEW,f.confidence)
     }
     @Test fun doubledWhitespaceCanRestoreOnlyProvenComponents() {
@@ -88,9 +88,9 @@ class TagAuditSeventhExportTest {
         val f=TagAuditPolicy.inspect(r,catalogue).single { it.field=="Remixer" }
         assertEquals("Beau Collins",f.proposed)
         assertEquals(TagAuditConfidence.CLEAR_TEXT,f.confidence)
-        val compound=row("Original","Song (Mysto & Pizzi Remix)")
+        val compound=row("Original","Song (Unlisted A & Unlisted B Remix)")
         val c=TagAuditPolicy.inspect(compound).single { it.field=="Remixer" }
-        assertEquals("Mysto & Pizzi",c.proposed)
+        assertEquals("Unlisted A & Unlisted B",c.proposed)
         assertEquals(TagAuditConfidence.REVIEW,c.confidence)
     }
 }

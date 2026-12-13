@@ -43,7 +43,22 @@ internal class MusicBrainzAuditClient {
         is org.json.JSONException -> "MusicBrainz returned an unreadable response"
         else -> "MusicBrainz request failed ("+e.javaClass.simpleName+")"
     }
-    private fun request(stage: MusicBrainzAuditDiagnostics.Stage, path: String): JSONObject = synchronized(rateLock) {
+    // The operator recommends retrying transient global/search refusals.
+    // Retry only short server-specified waits, at most twice per request.
+    // Do not retry application/IP-specific refusals here.
+    private fun request(stage: MusicBrainzAuditDiagnostics.Stage, path: String): JSONObject {
+        repeat(3) { attempt ->
+            try { return requestOnce(stage,path) }
+            catch (e: HttpError) {
+                val wait = MusicBrainzAuditDiagnostics.shortRetryMs(e.status,e.zone,e.retryAfterMs,attempt)
+                    ?: throw e
+                Log.i("GoneSmart","MB RETRY | stage="+stage.label+" | attempt="+(attempt+1)+" | waitMs="+wait)
+                Thread.sleep(wait)
+            }
+        }
+        error("Unreachable retry state")
+    }
+    private fun requestOnce(stage: MusicBrainzAuditDiagnostics.Stage, path: String): JSONObject = synchronized(rateLock) {
         val delay = 2200L - (SystemClock.elapsedRealtime()-lastRequest)
         if (delay > 0) Thread.sleep(delay)
         lastRequest = SystemClock.elapsedRealtime()

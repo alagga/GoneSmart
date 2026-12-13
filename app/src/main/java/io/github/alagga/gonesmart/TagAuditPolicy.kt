@@ -108,7 +108,7 @@ internal object TagAuditPolicy {
         val fileCredit = if (remix != null) TagAuditRemixRules.fromTitle(cleanFile,::known) else null
         val explicitParts = remix?.let { TagAuditCreditRules.explicitCollaborationParts(it.name) }
         val literalCollaboration = explicitParts?.takeIf {
-            fileCredit != null && MetadataTextRules.same(fileCredit.name,remix!!.name) &&
+            fileCredit != null && MetadataTextRules.same(fileCredit.name,remix.name) &&
                 it.any(::known) && it.none { name -> MetadataTextRules.isEditionSuffix(name) }
         }
         val remixNames = remix?.let { resolveNames(it.name) ?: literalCollaboration }
@@ -138,7 +138,11 @@ internal object TagAuditPolicy {
                 additions.addAll(remixNames)
                 clear = clear && clearRemix
             } else if (remix != null) clear = false
-            val features = MetadataTextRules.featuredCredits(cleanTitle)
+            val features = MetadataTextRules.featuredCredits(cleanTitle).filterNot { feature ->
+                // The shared bare-feature parser blanks version brackets.
+                // A trailing uploader fragment after that gap is not a singer.
+                !known(feature) && Regex("""(?i)\s{2,}(?:by\s+\S.*|b)$""").containsMatchIn(feature)
+            }
             for (feature in features) {
                 if (absent(feature) || suspicious.containsMatchIn(feature) || TagAuditTextCleanup.hasLink(feature) ||
                     MetadataTextRules.hasRemixMarker(feature)) continue

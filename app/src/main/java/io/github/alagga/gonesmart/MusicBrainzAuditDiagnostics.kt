@@ -42,6 +42,12 @@ internal object MusicBrainzAuditDiagnostics {
         else -> "other"
     }
 
+    fun shortRetryMs(status: Int, zone: String, retryAfterMs: Long, attempt: Int): Long? {
+        if (status != 503 || zone !in setOf("search","global","not-reported") ||
+            retryAfterMs !in 0L..10_000L || attempt !in 0..1) return null
+        return maxOf(retryAfterMs,if (attempt == 0) 3_000L else 8_000L)
+    }
+
     fun httpLine(stage: Stage, status: Int, elapsedMs: Long, contentType: String?, retryAfterMs: Long, zone: String? = null) =
         "MB HTTP | stage="+stage.label+" | status="+status+" | category="+httpCategory(status)+
             " | elapsedMs="+elapsedMs.coerceAtLeast(0)+" | content="+contentCategory(contentType)+

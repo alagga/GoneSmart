@@ -12,6 +12,7 @@ internal object TagAuditTextCleanup {
     private val promoSampler = Regex("""(?i)(\[\s*out now!?\s*\])\s*\[\s*ADE\s+Sampler\s+(?:19|20)\d{2}\s+\d{1,2}_\d{1,2}\s*\]\s*$""")
     private val upForSite = Regex("""(?i)\s+up for\s+miasto-muzyki\.com\s*$""")
     private val explicitQuality = Regex("""(?i)\s*[\[(](?:good quality|official video hd)[\])]\s*$""")
+    private val danglingUpload = Regex("""(?i)(?<=[)\]])\s+(?:by\s*\.?|b)\s*$""")
     private val orphanDash = Regex("""\s+[-–—]\s*$""")
     private val promo = """(?:out now!?|free (?:download!?|dl|track)|copyright free|premiere\s*-\s*free|buy\s*=?\s*free download|buy2free dl|monstercat official music video)"""
     private val promoSuffix = Regex("""(?i)\s*(?:\[\s*$promo\s*\]|\(\s*$promo\s*\))(?:\s+(?:by|played by)(?:\s+[^()\[\]]{0,80})?|\s+b)?\s*$""")
@@ -27,7 +28,7 @@ internal object TagAuditTextCleanup {
     fun explicit(value: String): String {
         var current = MetadataTextRules.decodeImportEntities(value.trim())
         repeat(12) {
-            val withoutSuffix = upForSite.replace(promoSampler.replace(current,"$1"),"")
+            val withoutSuffix = danglingUpload.replace(upForSite.replace(promoSampler.replace(audioExt.replace(current,""),"$1"),""),"")
             val next = supportedBy.replace(barePromo.replace(promoSuffix.replace(
                 trailingUrl.replace(attachedSite.replace(promoIndex.replace(platformId.replace(audioExt.replace(withoutSuffix,""),""),"$1"),""),""),""),""),"").trim()
             val quality = explicitQuality.replace(next,"").trim()
@@ -38,7 +39,11 @@ internal object TagAuditTextCleanup {
         }
         return current
     }
-    fun title(value: String): String = MetadataTextRules.cleanTitle(explicit(value))
+    fun title(value: String): String {
+        val raw = explicit(value)
+        val clean = MetadataTextRules.cleanTitle(raw)
+        return if (clean != raw && raw.contains(Regex("""(?i)\s+[-–—]\s+[\[(](?:HQ|HD|Free|Official|Audio)[\])]\s*$"""))) orphanDash.replace(clean,"") else clean
+    }
     fun safeTitle(value: String): String = MetadataTextRules.cleanMatchingSuffixes(explicit(value))
     fun artistText(value: String, known: (String)->Boolean): String {
         val decoded = MetadataTextRules.decodeImportEntities(value)

@@ -107,6 +107,14 @@ internal object TagAuditImportPolicy {
             track.title.trim().matches(Regex("""(?i).+\.(mp3|wav|flac|m4a|aac|ogg|opus|aiff|wma)"""))
         val trustedPrefix = (artistMatches || explicitPrefix) && (corroborated || fileHasPrefix || fileIsTitleOnly)
         val versionMatchesCurrent = remixMatches && corroborated && explicitRemix?.clear == true
+        // Explicit named edits are role evidence, not automatically a TPE4
+        // remix. Retain the indexed editor and full title in the proposal.
+        val currentEditor = fromTitle != null && corroborated &&
+            currentCredits.size == 1 && Regex("""(?i)[(\[]\s*${Regex.escape(currentCredits.single())}\s+edit\s*[)\]]""")
+                .containsMatchIn(fromTitle.title)
+        val exactLiteralTitle = literalFilename && corroborated && embeddedKnown &&
+            fromTitle != null && !MetadataTextRules.channel.containsMatchIn(fromTitle.artist) &&
+            !TagAuditTextCleanup.hasLink(fromTitle.artist)
         val placeholderCredit = key(track.artist) in setOf("various artists","various","va")
         val cohortImport = evidence.trustedLiteralImport(track) && fromTitle != null &&
             TagAuditCreditRules.cleanLiteralNames(fromTitle.artist,::known) != null &&
@@ -145,6 +153,10 @@ internal object TagAuditImportPolicy {
         val dashMix = fromTitle != null && !artistMatches && !embeddedKnown &&
             !placeholderCredit && !indexedMissingArtist && !channelLike &&
             Regex("""(?i)\b(?:mix|edit|version|dub|remix|bootleg|rework)\s*$""").containsMatchIn(fromTitle.title)
+        val uploaderAlias = fromTitle != null && corroborated && embeddedKnown &&
+            currentCredits.size == 1 && (key(track.artist) == key(fromTitle.artist)+"videos" ||
+                key(track.artist) == key(fromTitle.artist)+"vevo" || TagAuditTextCleanup.isStandaloneSite(track.artist)) &&
+            !remixMatches
         val paired = when {
             dashMix -> null
             numberedTitleOnly -> null
@@ -165,7 +177,7 @@ internal object TagAuditImportPolicy {
             val polluted = currentCredits.filter(::isPollutedOldCredit)
             finding("Title", track.title, paired.title,
                 "Embedded artist/title or filename fallback; preserve recording version",
-                if ((trustedPrefix || versionMatchesCurrent || ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder || filenameTitle || reversed || polluted.isNotEmpty()) && corroborated)) && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
+                if ((trustedPrefix || versionMatchesCurrent || exactLiteralTitle || currentEditor || uploaderAlias || ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder || filenameTitle || reversed || polluted.isNotEmpty()) && corroborated)) && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
                     !TagAuditTextCleanup.hasLink(paired.title)) TagAuditConfidence.CLEAR_TEXT
                 else TagAuditConfidence.REVIEW)
             if (indexedMissingArtist || !artistMatches && (corroborated || explicitPrefix && (fileHasPrefix || fileIsTitleOnly) || channelLike || indexedMissingTitle)) {
@@ -174,7 +186,7 @@ internal object TagAuditImportPolicy {
                     MetadataTextRules.channel.containsMatchIn(paired.artist)
                 }?.let { names ->
                     val remix = TagAuditRemixRules.fromTitle(paired.title, ::known)?.name
-                    val generic = indexedMissingArtist || channelLike ||
+                    val generic = indexedMissingArtist || channelLike || uploaderAlias ||
                         key(track.artist) in setOf("various artists", "various", "va")
                     val existing = if (generic) emptyList() else currentCredits.filterNot { it in polluted }
                     // A legacy uploader may be the actual remixer. Preserve it
@@ -185,7 +197,7 @@ internal object TagAuditImportPolicy {
                 }
                 finding("Artist", track.artist, candidate,
                     "Possible uploader or missing artist; preserve explicit recording credits",
-                    if (candidate != null && ((explicitPrefix && fileHasPrefix) || (corroborated && ((remixMatches && embeddedKnown) || verifiedPlaceholder || reversed || polluted.isNotEmpty()))) &&
+                    if (candidate != null && ((explicitPrefix && (fileHasPrefix || fileIsTitleOnly)) || (embeddedKnown && (currentEditor || versionMatchesCurrent || uploaderAlias)) || (corroborated && ((remixMatches && embeddedKnown) || verifiedPlaceholder || reversed || polluted.isNotEmpty()))) &&
                         !TagAuditTextCleanup.hasLink(paired.title) &&
                         !MetadataTextRules.looseMarker.containsMatchIn(paired.title)) TagAuditConfidence.CLEAR_TEXT
                     else TagAuditConfidence.REVIEW)

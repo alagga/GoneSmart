@@ -6,6 +6,14 @@ import java.util.Locale
 internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList()) {
     private fun key(s: String) = s.trim().lowercase(Locale.ROOT)
     private val counts = mutableMapOf<String, Int>()
+    // Small exact, public artist-name reference set; source ledger in
+    // docs/ID3_TAG_CHECKER.md. Never use as a recording match or fuzzy alias.
+    private val publicNames = listOf("Mysto & Pizzi","Camo & Krooked","GAMPER & DADONI",
+        "Sy & Unknown","Dzeko & Torres","Allen & Envy","Metta & Glyde",
+        "Prince Fatty","Grant Nelson","Oliver Huntemann").associateBy(::key)
+    private val publicVariants = mapOf("pig & dan" to "Pig&Dan","pig&dan" to "Pig&Dan",
+        "mr belt & wezol" to "Mr. Belt & Wezol","mr. belt & wezol" to "Mr. Belt & Wezol")
+    private fun publicName(name: String) = publicNames[key(name)] ?: publicVariants[key(name)]
     private val commaPartners = mutableMapOf<String, MutableSet<String>>()
     private val compilationPairs = mutableMapOf<String, MutableList<Pair<String,String>>>()
     private val trustedCompilations = mutableSetOf<String>()
@@ -75,7 +83,7 @@ internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList())
                 // a participant, not the individual words of an artist name.
                 if (remix != null) {
                     val parts = explicitJoin.split(remix.name).map(String::trim)
-                    if (parts.size in 2..4 && parts.all(::literalName)) {
+                    if (parts.size == 2 && publicName(remix.name) == null && parts.all(::literalName)) {
                         for (part in parts) for (other in parts.filterNot { literalKey(it)==literalKey(part) })
                             rolePartners.getOrPut(literalKey(part)) { mutableMapOf() }
                                 .getOrPut(literalKey(other)) { mutableSetOf() }.add(recording)
@@ -123,11 +131,11 @@ internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList())
     /** Exact names first; a unique ampersand spelling variant is allowed.
      * Conflicting variants or absence of other catalogue rows fail closed. */
     fun canonicalName(name: String, track: TagAuditTrack): String? {
-        val entries = aliases[aliasKey(name)] ?: return null
+        val entries = aliases[aliasKey(name)] ?: return publicName(name)
         val exact = entries[key(name)]
         if (exact != null && knownElsewhere(exact,track)) return name
         val variant = entries.values.singleOrNull() ?: return null
-        return variant.takeIf { knownElsewhere(it,track) }
+        return variant.takeIf { knownElsewhere(it,track) } ?: publicName(name)
     }
     fun repeatedLiteralName(name: String): Boolean = (literalNames[literalKey(name)]?.size ?: 0) >= 2
     fun repeatedExplicitCollaboration(name: String): List<String>? =

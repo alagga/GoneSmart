@@ -38,6 +38,23 @@ class TagAuditNinthExportTest {
         val ambiguous=row("Original","Song (Known Artist & New Artist Remix)")
         assertEquals(TagAuditConfidence.REVIEW,TagAuditPolicy.inspect(ambiguous,TagAuditArtistEvidence(listOf(ambiguous,known))).single { it.field=="Remixer" }.confidence)
     }
+    @Test fun publicDuoNamesStayWholeEvenWithOtherPartners() {
+        val a=row("Original","Song (Mysto & Pizzi Remix)",key="a")
+        val b=row("Another","Other (Mysto & Pizzi, Moiez Remix)",key="b")
+        val c=row("Moiez","Different recording",key="c")
+        val f=TagAuditPolicy.inspect(a,TagAuditArtistEvidence(listOf(a,b,c))).single { it.field=="Remixer" }
+        assertEquals("Mysto & Pizzi",f.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT,f.confidence)
+    }
+    @Test fun literalEditorDoesNotGetDiscarded() {
+        val file="Known Performer - Track (Editor Edit).mp3"
+        val r=row("Editor",file,file,key="a")
+        val known=row("Known Performer","Other track",key="b")
+        val f=TagAuditPolicy.inspect(r,TagAuditArtistEvidence(listOf(r,known)))
+        assertEquals("Track (Editor Edit)",f.single { it.field=="Title" }.proposed)
+        assertEquals("Known Performer; Editor",f.single { it.field=="Artist" }.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT,f.single { it.field=="Artist" }.confidence)
+    }
     @Test fun genericDashMixIsNotAnArtistTitlePair() {
         val r=row("Original","Hurricane (feat. Guest) - 4AM Drive Mix","Hurricane (feat. Guest) - 4AM Drive Mix.mp3")
         assertFalse(TagAuditPolicy.inspect(r).any { it.field=="Title" })
