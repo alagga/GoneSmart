@@ -145,7 +145,9 @@ internal object TagAuditImportPolicy {
         // a plausible reversed import, not evidence that the song is an artist.
         // Unlike explicit version-labelled reversal, keep this manual.
         val possibleReversal = fromTitle != null && corroborated && !artistMatches &&
+            !placeholderCredit && !literalFilename && !indexedMissingArtist &&
             !embeddedKnown && !explicitPrefix && !remixMatches &&
+            TagAuditCreditRules.cleanLiteralNames(fromTitle.artist,::known)?.size == 1 &&
             creditsOf(fromTitle.title)?.let { it.size == 1 && it.all(::known) } == true
         val reversedShape = fromTitle != null &&
             Regex("""(?i)[(\[][^()\[\]]*\b(?:mix|remix|bootleg|edit|version)[)\]]$""").containsMatchIn(fromTitle.artist)
