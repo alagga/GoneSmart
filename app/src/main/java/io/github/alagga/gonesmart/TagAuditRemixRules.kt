@@ -32,15 +32,8 @@ internal object TagAuditRemixRules {
             val b = spaced.substring(gap.single().range.last+1).trim()
             if (known(a) && known(b)) return MetadataTextRules.Credit("$a & $b",true)
         }
-        // The same evidence permits a unique ordinary space split only
-        // when both resulting complete names are independently indexed.
-        val candidates = raw.indices.filter { raw[it].isWhitespace() }.map {
-            raw.substring(0,it).trim() to raw.substring(it).trim()
-        }.filter { (a,b) -> known(a) && known(b) }
-        if (candidates.size == 1 && !raw.contains(Regex("""[&+,/]|(?i:\s+(?:and|vs\.?|x|meets|with)\s+)"""))) {
-            val (a,b) = candidates.single()
-            return MetadataTextRules.Credit("$a & $b",false)
-        }
+        // Ordinary spaces are part of real multiword artist names. Do not
+        // infer a collaboration solely because both words are known separately.
         fun proven(name: String): Boolean =
             known(name) || TagAuditCreditRules.names(name,known)?.let { it.size > 1 && it.all(known) } == true
         // Explicit possessive boundaries or a complete observed edition suffix.

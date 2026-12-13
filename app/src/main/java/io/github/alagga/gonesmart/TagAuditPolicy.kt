@@ -58,7 +58,7 @@ internal object TagAuditPolicy {
             if (field == "Album" && isRemovableAlbum(value) && local.none { it.field == field }) {
                 add(TagAuditFinding(field, value, "", "Promotional album value; no verified replacement. Remove only if selected.",
                     TagAuditConfidence.REVIEW, remove = true))
-            } else if (suspicious.containsMatchIn(value) && local.none { it.field == field }) {
+            } else if ((suspicious.containsMatchIn(value) || TagAuditTextCleanup.hasLink(value)) && local.none { it.field == field }) {
                 add(TagAuditFinding(field, value, null, "Possible promotional or website text",
                     TagAuditConfidence.REVIEW))
             }
@@ -118,7 +118,7 @@ internal object TagAuditPolicy {
         // Compose with a prior draft even when it needs review. A clear remixer
         // does not validate a speculative primary artist; retain that confidence.
         val base = existing?.proposed?.takeIf { it.isNotBlank() } ?: track.artist
-        if (!absent(base) && MetadataTextRules.key(base) !in setOf("various artists","various","va") && !suspicious.containsMatchIn(base) &&
+        if (!absent(base) && MetadataTextRules.key(base) !in setOf("various artists","various","va") && !suspicious.containsMatchIn(base) && !TagAuditTextCleanup.hasLink(base) &&
             !MetadataTextRules.channel.containsMatchIn(base)) {
             val credits = base.split(';').map(String::trim).filter(String::isNotBlank)
             val additions = mutableListOf<String>()
@@ -129,7 +129,7 @@ internal object TagAuditPolicy {
             } else if (remix != null) clear = false
             val features = MetadataTextRules.featuredCredits(cleanTitle)
             for (feature in features) {
-                if (absent(feature) || suspicious.containsMatchIn(feature) ||
+                if (absent(feature) || suspicious.containsMatchIn(feature) || TagAuditTextCleanup.hasLink(feature) ||
                     MetadataTextRules.hasRemixMarker(feature)) continue
                 val names = resolveNames(feature)
                 if (names != null) additions.addAll(names)

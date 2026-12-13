@@ -9,9 +9,11 @@ internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList())
     private val commaPartners = mutableMapOf<String, MutableSet<String>>()
     private val aliases = mutableMapOf<String, MutableMap<String,String>>()
     private val remixTitles = mutableMapOf<String, MutableSet<String>>()
+    private val andJoin = Regex("""(?i)\s+and\s+""")
+    private val spacedJoin = Regex("""\s*([&+])\s*""")
     private fun aliasKey(name: String) = MetadataTextRules.key(name)
-        .replace(Regex("""(?i)\s+and\s+"""), "&")
-        .replace(Regex("""\s*([&+])\s*"""), "$1")
+        .replace(andJoin, "&")
+        .replace(spacedJoin, "$1")
     init {
         for (track in tracks) {
             for (credit in track.artist.split(';').map(String::trim).filter(String::isNotBlank)) {
@@ -42,7 +44,7 @@ internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList())
     // corroborate a recurring collaborator, not a single comma-name alias.
     fun recurringCollaborator(name: String): Boolean = (commaPartners[key(name)]?.size ?: 0) >= 2
 
-    /** Exact names first; a unique spacing-only variant is allowed.
+    /** Exact names first; a unique ampersand spelling variant is allowed.
      * Conflicting variants or absence of other catalogue rows fail closed. */
     fun canonicalName(name: String, track: TagAuditTrack): String? {
         val entries = aliases[aliasKey(name)] ?: return null

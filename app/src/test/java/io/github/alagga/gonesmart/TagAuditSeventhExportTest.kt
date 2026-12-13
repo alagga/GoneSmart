@@ -67,6 +67,20 @@ class TagAuditSeventhExportTest {
         assertEquals("Mesto",f.single { it.field=="Artist" }.proposed)
         assertEquals(TagAuditConfidence.CLEAR_TEXT,f.single { it.field=="Artist" }.confidence)
     }
+    @Test fun ordinarySpacesAreNeverEnoughToInferCollaboration() {
+        val r=row("Original","Song (Prince Fatty Remix)")
+        val evidence=TagAuditArtistEvidence(listOf(r,row("Prince","Other",key="2"),row("Fatty","Other",key="3")))
+        val f=TagAuditPolicy.inspect(r,evidence).single { it.field=="Remixer" }
+        assertEquals("Prince Fatty",f.proposed)
+        assertEquals(TagAuditConfidence.REVIEW,f.confidence)
+    }
+    @Test fun doubledWhitespaceCanRestoreOnlyProvenComponents() {
+        val r=row("Original","Song (Erick Morillo   Eddie Thoneick Bootleg Mix)")
+        val evidence=TagAuditArtistEvidence(listOf(r,row("Erick Morillo","Other",key="2"),row("Eddie Thoneick","Other",key="3")))
+        val f=TagAuditPolicy.inspect(r,evidence).single { it.field=="Remixer" }
+        assertEquals("Erick Morillo; Eddie Thoneick",f.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT,f.confidence)
+    }
     @Test fun repeatedSingleNameCreditsAreNotTruncatedOrBlindlySplit() {
         val r=row("Artist","Song (Beau Collins Remix)")
         val other=row("Other","Different (Beau Collins Remix)",key="2")
