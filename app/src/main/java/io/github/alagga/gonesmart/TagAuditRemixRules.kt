@@ -7,7 +7,7 @@ internal object TagAuditRemixRules {
         "born to do it","work machine","at huggeland","lovefest","paradise garage",
         "private","82","festival trap","140","dance","hs","dark matter","2k17","2k23",
         "chester forever","tribal","arena","short","city life","kick some ass",
-        "only 4 isi","sunset","sunrise","extended sunrise","goldhouse","ultra",
+        "only 4 isi","sunset","sunrise","extended sunrise","ultra",
         "tribute","shiny summer","without papapow","orchestral","official",
         "edc vegas","endless summer","festival","whatz up","digital dreamin","house",
         "echoes of life","unreleased","4am","banging","juicy","directors cut late night antics",
@@ -29,7 +29,7 @@ internal object TagAuditRemixRules {
         for (i in boundaries) {
             val prefix = raw.substring(0,i).trim().removeSuffix("'s").removeSuffix("’s").trim()
             val suffix = raw.substring(i).trim().trim('\'','"','’','“','”','.').trim()
-            if (MetadataTextRules.key(suffix) in modifiers && proven(prefix))
+            if (MetadataTextRules.key(suffix) in modifiers && !known(suffix) && proven(prefix))
                 return MetadataTextRules.Credit(prefix,true)
         }
         // A clearly named bracketed multiword artist is already safe extraction

@@ -55,7 +55,7 @@ internal object TagAuditImportPolicy {
         val clean = cleanTitle(MetadataTextRules.decodeImportEntities(track.title))
         val file = cleanTitle(MetadataTextRules.decodeImportEntities(track.filename))
         val fromTitle = split(clean)
-        val fromFile = split(file)
+        val fromFile = split(file.replace(Regex("""^\d{1,3}[.)]\s+"""), ""))
         val indexedMissingTitle = missing(track.title) || same(track.title, track.filename) ||
             (fromFile != null && same(clean, file))
         val indexedMissingArtist = missing(track.artist)
@@ -89,6 +89,17 @@ internal object TagAuditImportPolicy {
             !MetadataTextRules.linkMarker.containsMatchIn(fromTitle.artist) &&
             !MetadataTextRules.looseMarker.containsMatchIn(fromTitle.title) &&
             !MetadataTextRules.linkMarker.containsMatchIn(fromTitle.title)
+        // A literal filename stored in TIT2 is an import artefact. An exact
+        // complete split with a compilation placeholder can establish the title
+        // text without declaring the recovered performer independently verified.
+        val filenameTitle = placeholderCredit && corroborated && fromTitle != null &&
+            same(track.title,track.filename) &&
+            track.title.trim().matches(Regex("""(?i).+\.(mp3|wav|flac|m4a|aac|ogg|opus|aiff|wma)""")) &&
+            fromTitle.artist.any(Char::isLetter) &&
+            !MetadataTextRules.channel.containsMatchIn(fromTitle.artist) &&
+            !MetadataTextRules.linkMarker.containsMatchIn(fromTitle.artist) &&
+            !MetadataTextRules.looseMarker.containsMatchIn(fromTitle.artist) &&
+            !fromTitle.artist.contains('_')
         val paired = when {
             fromTitle != null && (artistMatches || corroborated || channelLike || indexedMissingArtist) -> fromTitle
             indexedMissingTitle -> fromFile
@@ -97,7 +108,7 @@ internal object TagAuditImportPolicy {
         if (paired != null) {
             finding("Title", track.title, paired.title,
                 "Embedded artist/title or filename fallback; preserve recording version",
-                if ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder) && corroborated && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
+                if ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder || filenameTitle) && corroborated && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
                     !MetadataTextRules.linkMarker.containsMatchIn(paired.title)) TagAuditConfidence.CLEAR_TEXT
                 else TagAuditConfidence.REVIEW)
             if (indexedMissingArtist || !artistMatches && (corroborated || channelLike || indexedMissingTitle)) {

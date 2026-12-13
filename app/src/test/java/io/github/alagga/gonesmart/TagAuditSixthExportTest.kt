@@ -34,6 +34,19 @@ class TagAuditSixthExportTest {
         val evidence=TagAuditArtistEvidence(listOf(row,t("Prince",key="2")))
         assertEquals("Prince Fatty",TagAuditPolicy.inspect(row,evidence).single { it.field=="Remixer" }.proposed)
     }
+    @Test fun literalCompilationFilenameCanCleanTitleWithoutVerifyingArtist() {
+        val row=t("Various Artists","Unlisted Artist - Track (Extended Mix).mp3",
+            "Unlisted Artist - Track (Extended Mix).mp3")
+        val findings=TagAuditPolicy.inspect(row)
+        assertEquals("Track (Extended Mix)",findings.single { it.field=="Title" }.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT,findings.single { it.field=="Title" }.confidence)
+        assertEquals(TagAuditConfidence.REVIEW,findings.single { it.field=="Artist" }.confidence)
+    }
+    @Test fun knownSecondPerformerIsNotAnEditionModifier() {
+        val row=t("Original","Song (Cheat Codes Goldhouse Remix)")
+        val evidence=TagAuditArtistEvidence(listOf(row,t("Cheat Codes",key="2"),t("Goldhouse",key="3")))
+        assertEquals("Cheat Codes Goldhouse",TagAuditPolicy.inspect(row,evidence).single { it.field=="Remixer" }.proposed)
+    }
     @Test fun knownNumericArtistAndUnknownMarker() {
         val row=t("Original","Don’t You Feel It (Sub Focus & 1991 Remix)")
         val evidence=TagAuditArtistEvidence(listOf(row,t("Sub Focus",key="2"),t("1991",key="3")))
