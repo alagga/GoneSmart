@@ -90,7 +90,7 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
 
     /** Sanitized diagnostic: never expose request URL, API key, response body or track identity. */
     internal fun genreAuditFailure(error: Exception): String = when (error) {
-        is LastFmApiException -> "Last.fm API error " + error.errorCode
+        is LastFmApiException -> if (error.errorCode == 33) "Last.fm API error 33: API key owner needs active Last.fm Pro" else "Last.fm API error " + error.errorCode
         is LastFmHttpException -> "Last.fm HTTP " + error.status
         is java.net.SocketTimeoutException -> "Last.fm request timed out"
         is java.net.UnknownHostException -> "Last.fm host could not be reached"
