@@ -14,6 +14,7 @@
   <p>
     <a href="#what-is-gonesmart">What is it</a> •
     <a href="#features">Features</a> •
+    <a href="#screenshots">Screenshots</a> •
     <a href="#how-it-works">How it works</a> •
     <a href="#feature-details">Feature details</a> •
     <a href="#compatibility">Compatibility</a> •
@@ -27,6 +28,8 @@
 
 ## What is GoneSmart?
 
+> **Development branch:** This combined test build uses the released v0.5.1 Wrapped baseline and also includes unreleased [Local Library Affinity](docs/LOCAL_LIBRARY_AFFINITY.md) and [library metadata tools](docs/LIBRARY_MAINTENANCE_HANDOFF.md). The public feature and compatibility information below describes the stable release.
+
 GoneSmart is a **libxposed module and companion app for [GoneMAD Music Player](https://gonemadmusicplayer.blogspot.com/)**. It extends GMMP in three main areas:
 
 - **Smart Auto-DJ** — session-aware music recommendations that are matched against the tracks you already keep in your local GMMP library.
@@ -35,7 +38,7 @@ GoneSmart is a **libxposed module and companion app for [GoneMAD Music Player](h
 
 The goal is to keep **GMMP as the player** while adding focused features around it. GoneSmart does not replace GMMP's library or playback engine.
 
-Smart Auto-DJ can combine **Local Playlist Affinity** from your normal GMMP playlists and **Local Library** album/folder relationships with [ListenBrainz](https://listenbrainz.org/) and [Last.fm](https://www.last.fm/) recommendation signals. Everything is matched locally against your GMMP library, so a recommendation is only playable when that track already exists on your device and in GMMP.
+Smart Auto-DJ can combine **Local Playlist Affinity** from your normal GMMP playlists with [ListenBrainz](https://listenbrainz.org/) and [Last.fm](https://www.last.fm/) recommendation signals. Everything is matched locally against your GMMP library, so a recommendation is only playable when that track already exists on your device and in GMMP.
 
 The matching system is especially tuned for electronic-music libraries, where Original / Radio Edit / Extended Mix / Club Mix / Remix variants, featured artists, aliases and inconsistent release naming are common. GoneSmart is not limited to electronic music, though, and feedback from other genres is welcome.
 
@@ -57,6 +60,7 @@ This section is the short overview. Each major feature links directly to a more 
 | **[Playlist tools](#playlist--smart-playlist-tools)** | Playlist folders, Smart-Playlist folders, multi-selection and Playlist Link |
 | **[Playback tools](#playback-tools)** | Queue Flip / Play flipped and Track Auto-DJ from an individual song |
 | **[Audio Profiles](#audio-profiles)** | Standard plus per-Bluetooth-output GMMP Equalizer/Effects overrides with automatic switching |
+| **[GMMP Wrapped](#gmmp-wrapped)** | Local listening recap, seven story designs, Music Age and shareable cards |
 | **[Companion app](#companion-app)** | Status, settings, logs, compatibility information, update checks and built-in help |
 
 <details open>
@@ -67,7 +71,7 @@ This section is the short overview. Each major feature links directly to a more 
 | Feature | What it does |
 |---|---|
 | Session-aware recommendations | Uses the current and recent user-selected tracks as musical context |
-| Multiple sources | Combines Local Playlist Affinity, Local Library, ListenBrainz and Last.fm recommendation signals |
+| Multiple sources | Combines Local Playlist Affinity, ListenBrainz and Last.fm recommendation signals |
 | Local-library matching | Only selects tracks that actually exist in your GMMP library |
 | Recommendation pool | Prepares future candidates asynchronously; coalesces overlapping refill requests to reduce waits and duplicate additions |
 | Staged artist rescue | Expands to lower-confidence artist evidence only when direct local coverage is too small |
@@ -78,7 +82,7 @@ This section is the short overview. Each major feature links directly to a more 
 | GMMP integration | Keeps GMMP in charge of playback and Auto-DJ while GoneSmart supplies smarter track choices |
 | Player indicator | Shows GoneSmart's Auto-DJ readiness directly on GMMP's playback-mode icon |
 | Native fallback | Can hand selection back to regular GMMP Auto-DJ when GoneSmart cannot provide a suitable track |
-| Offline recommendations | Local Playlist Affinity and Local Library work offline, and a still-valid session pool can continue without new network requests |
+| Offline recommendations | Local Playlist Affinity works offline, and a still-valid session pool can continue without new network requests |
 
 </details>
 
@@ -103,13 +107,62 @@ This section is the short overview. Each major feature links directly to a more 
 
 ---
 
+## Screenshots
+
+Click any preview to open the full-size image.
+
+The GMMP Wrapped screenshots show v0.5.1; the other screenshots show the earlier v0.5.0-rc.1 UI. Some controls have since been refined.
+
+<details>
+<summary><b>GoneSmart companion app</b></summary>
+
+<a href="assets/screenshots/v0.5.0-rc.1/gonesmart/module-status.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/module-status.jpg" alt="Module Status" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gonesmart/logs.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/logs.jpg" alt="Logs" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gonesmart/audio-profiles.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/audio-profiles.jpg" alt="Audio Profiles" height="220" /></a>
+
+</details>
+
+<details>
+<summary><b>Smart DJ</b></summary>
+
+<a href="assets/screenshots/v0.5.0-rc.1/gonesmart/smart-dj-overview.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/smart-dj-overview.jpg" alt="Smart Dj Overview" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gonesmart/smart-dj-providers.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/smart-dj-providers.jpg" alt="Smart Dj Providers" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gonesmart/smart-dj-provider-weights.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/smart-dj-provider-weights.jpg" alt="Smart Dj Provider Weights" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gonesmart/smart-dj-matching-ratings.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/smart-dj-matching-ratings.jpg" alt="Smart Dj Matching Ratings" height="220" /></a>
+
+<a href="assets/screenshots/v0.5.0-rc.1/gonesmart/smart-dj-matching-preferences.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/smart-dj-matching-preferences.jpg" alt="Smart Dj Matching Preferences" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gonesmart/smart-dj-fallback.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/smart-dj-fallback.jpg" alt="Smart Dj Fallback" height="220" /></a>
+
+</details>
+
+<details>
+<summary><b>UI settings</b></summary>
+
+<a href="assets/screenshots/v0.5.0-rc.1/gonesmart/ui-audio-settings.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/ui-audio-settings.jpg" alt="Ui Audio Settings" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gonesmart/ui-playlists-settings.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/ui-playlists-settings.jpg" alt="Ui Playlists Settings" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gonesmart/ui-smart-playlists-settings.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/ui-smart-playlists-settings.jpg" alt="Ui Smart Playlists Settings" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gonesmart/ui-playback-queue-settings.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gonesmart/ui-playback-queue-settings.jpg" alt="Ui Playback Queue Settings" height="220" /></a>
+
+</details>
+
+<details>
+<summary><b>GMMP integration</b></summary>
+
+<a href="assets/screenshots/v0.5.0-rc.1/gmmp/navigation-drawer.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gmmp/navigation-drawer.jpg" alt="Navigation Drawer" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gmmp/now-playing-auto-dj.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gmmp/now-playing-auto-dj.jpg" alt="Now Playing Auto Dj" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gmmp/playlists-folders.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gmmp/playlists-folders.jpg" alt="Playlists Folders" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gmmp/smart-playlists-folders.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gmmp/smart-playlists-folders.jpg" alt="Smart Playlists Folders" height="220" /></a>
+
+<a href="assets/screenshots/v0.5.0-rc.1/gmmp/smart-playlist-actions.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gmmp/smart-playlist-actions.jpg" alt="Smart Playlist Actions" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gmmp/track-auto-dj-action.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gmmp/track-auto-dj-action.jpg" alt="Track Auto Dj Action" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gmmp/queue-flip-menu.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gmmp/queue-flip-menu.jpg" alt="Queue Flip Menu" height="220" /></a>
+
+</details>
+
+<details>
+<summary><b>GMMP Wrapped</b></summary>
+
+<a href="assets/screenshots/v0.5.1/gonesmart/wrapped-standard-picker.jpg"><img src="assets/screenshots/v0.5.1/previews/gonesmart/wrapped-standard-picker.jpg" alt="Standard design picker" height="220" /></a> <a href="assets/screenshots/v0.5.1/gonesmart/wrapped-parody-picker.jpg"><img src="assets/screenshots/v0.5.1/previews/gonesmart/wrapped-parody-picker.jpg" alt="Parody design picker" height="220" /></a> <a href="assets/screenshots/v0.5.1/gonesmart/wrapped-story-intro.jpg"><img src="assets/screenshots/v0.5.1/previews/gonesmart/wrapped-story-intro.jpg" alt="Wrapped story introduction" height="220" /></a> <a href="assets/screenshots/v0.5.1/gonesmart/wrapped-total-plays.jpg"><img src="assets/screenshots/v0.5.1/previews/gonesmart/wrapped-total-plays.jpg" alt="Total plays" height="220" /></a> <a href="assets/screenshots/v0.5.1/gonesmart/wrapped-music-age.jpg"><img src="assets/screenshots/v0.5.1/previews/gonesmart/wrapped-music-age.jpg" alt="Music Age" height="220" /></a>
+
+</details>
+
+[Browse all 25 screenshots in the full gallery](docs/SCREENSHOTS.md).
+
+---
+
 ## How it works
 
 ### Smart Auto-DJ
 
 1. **GMMP requests another Auto-DJ track.** GoneSmart takes over the recommendation step while GMMP remains responsible for playback and queue behavior.
 2. **GoneSmart builds musical context.** The current and recent user-selected tracks form the strongest part of the session context.
-3. **Local and online evidence are collected.** Normal GMMP playlist and local album/folder relationships are combined with direct ListenBrainz and Last.fm recommendations.
+3. **Local and online evidence are collected.** Normal GMMP playlist relationships are combined with direct ListenBrainz and Last.fm recommendations.
 4. **Candidates are matched against your local library.** External providers suggest music; GoneSmart only plays files that already exist in GMMP.
 5. **Artist rescue is conditional.** Lower-confidence artist expansion runs only when the direct local candidate reserve is too small.
 6. **Your preferences and controlled variety are applied.** Ratings, era, recency, live/studio, duplicate rules and near-tie variety can influence the final order.
@@ -119,7 +172,6 @@ This section is the short overview. Each major feature links directly to a more 
 #### Recommendation providers
 
 - **Local Playlists** — read-only co-occurrence in your normal GMMP playlists; this personal signal also works offline.
-- **Local Library** — related albums and music folders, including numbered series; works offline and uses a conservative, size-aware score.
 - **[ListenBrainz](https://listenbrainz.org/)** — recording similarity plus a lower-confidence similar-artist rescue when needed.
 - **[Last.fm](https://www.last.fm/)** — similar-track data plus a bounded related-artist/top-track rescue when needed.
 
@@ -144,7 +196,7 @@ Smart Auto-DJ is GoneSmart's recommendation system for local music libraries. It
 | Setting | Effect |
 |---|---|
 | Recommendation mode | Smart uses GoneSmart-owned defaults; Custom exposes provider switches/weights, playlist weighting and variety |
-| Provider weights | Tune the ranking influence of Local Playlists, Local Library, ListenBrainz and Last.fm in Custom mode |
+| Provider weights | Tune the ranking influence of Local Playlists, ListenBrainz and Last.fm in Custom mode |
 | Large-playlist weighting | Reduces the influence of very large catch-all normal playlists |
 | Recommendation variety | Rotates only among near-equal final matches; Off/Balanced/High in Custom mode |
 | Minimum rating | Requires a configurable minimum rating |
@@ -227,15 +279,22 @@ Bluetooth profiles can override the Equalizer, including GMMP presets, PRE and t
 
 See [docs/AUDIO_PROFILES.md](docs/AUDIO_PROFILES.md) for behavior, controls and known route limitations.
 
+### GMMP Wrapped
+
+Open **QoL → GMMP Wrapped** to explore your local listening history. See favorite songs, artists, albums and genres, total plays, estimated minutes and Music Age when release-year coverage supports it. Pick from four Standard and three Parody designs, swipe through the story and share individual cards as images. All-time uses cumulative GMMP counters; monthly and yearly recaps use available snapshots. Incomplete periods are marked, and plays before the first usable baseline cannot be reconstructed.
+
+See [docs/GMMP_WRAPPED.md](docs/GMMP_WRAPPED.md) for the data model and limitations.
+
 ### Companion app
 
-The GoneSmart companion app separates the main areas into **Home**, **Smart DJ**, **UI**, **Logs** and **Help**:
+The GoneSmart companion app separates the main areas into **Home**, **Smart DJ**, **UI**, **QoL**, **Logs** and **Help**:
 
 | Area | Purpose |
 |---|---|
 | Home | Module, GMMP, compatibility and update status plus a quick overview |
 | Smart DJ | Recommendation, matching and fallback settings |
 | UI | Playlist, Smart-Playlist and playback extensions |
+| QoL | GMMP Wrapped and new-recap indicators |
 | Logs | Compact high-level activity and failures, recent Logcat ZIP export and opt-in bounded diagnostic recording |
 | Help | Built-in explanations for common features and settings |
 
@@ -307,7 +366,7 @@ GoneSmart conditionally expands to bounded artist-level provider evidence. A par
 Normally no. Most settings apply live. Restarting GMMP is mainly useful after module updates or for troubleshooting.
 
 **Does GoneSmart work offline?**
-Yes. Local Playlist Affinity and Local Library can generate recommendations offline, and a still-valid recommendation pool can continue to be consumed. Online providers are skipped until connectivity returns.
+Yes. Local Playlist Affinity can generate recommendations offline, and a still-valid recommendation pool can continue to be consumed. Online providers are skipped until connectivity returns.
 
 **Can I use the playlist/UI features without Smart Auto-DJ?**
 Yes. Playlist folders, Smart-Playlist folders, multi-selection, Playlist Link, Queue Flip and Audio Profiles are independent features. Track Auto-DJ intentionally starts a Smart Auto-DJ session.
@@ -315,20 +374,31 @@ Yes. Playlist folders, Smart-Playlist folders, multi-selection, Playlist Link, Q
 **What happens when I connect a Bluetooth device with an Audio Profile?**
 GoneSmart reconstructs the active settings from Standard plus the enabled overrides for that output. Disconnecting or switching outputs restores Standard or the next matching profile automatically.
 
+**Why is my Wrapped month or year missing?**
+Yearly Wrapped is not available yet for new installations: it needs January snapshots in the selected year and the following year. Keep using GMMP normally to collect snapshots. Monthly recaps become available as their boundaries are captured. Incomplete periods are marked. All time reflects the latest saved GMMP counters, not a live count. Earlier years cannot be reconstructed. See [the FAQ](docs/FAQ.md#why-is-my-yearly-wrapped-not-available-yet).
+
+**Does Wrapped upload my listening data?**
+Wrapped does not send snapshots to an online service. Android-managed backup/device transfer and user-selected sharing are separate. See [Wrapped data and limitations](docs/GMMP_WRAPPED.md).
+
 More detail: [docs/FAQ.md](docs/FAQ.md).
 
 ---
 
 ## Roadmap
 
+### 0.5.1
+
+GMMP Wrapped, the new Quality of Life tab and consistent companion controls. See [release notes](RELEASE_NOTES.md).
+
 ### 0.5.0
 
-A major stability and usability update: faster asynchronous Auto-DJ, more reliable queue transitions, refined recommendations, native-style folder navigation and playlist actions, Bluetooth Audio Profiles and built-in diagnostic exports. See [release notes](RELEASE_NOTES.md) for the highlights.
+A major stability and usability update: faster asynchronous Auto-DJ, more reliable queue transitions, refined recommendations, native-style folder navigation and playlist actions, Bluetooth Audio Profiles and built-in diagnostic exports. See [v0.5.0 release notes](https://github.com/alagga/GoneSmart/releases/tag/v0.5.0) for the highlights.
 
 ### Outlook
 
-- **GMMP Wrapped (working title)** — explore a Spotify Wrapped-inspired annual listening recap based on available listening data.
-- **Library tagging assistance** — explore ways to improve incomplete music metadata (future evaluation).
+- **Library metadata tools** — ID3 and genre checks, and Date Added Reconstruction (in development).
+- **Local Folder Affinity** — explore using local music folders as an additional Smart Auto-DJ recommendation signal.
+- **Smart Playlist Affinity** — explore optional Smart Playlist-based recommendations.
 - Evaluate additional recommendation sources and continue improving semantic GMMP compatibility.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the current roadmap.
@@ -344,7 +414,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the current roadmap.
 | **Hooking API** | libxposed API 102 |
 | **UI** | AndroidX AppCompat + Material Components |
 | **Build system** | Gradle Kotlin DSL / Android Gradle Plugin |
-| **Recommendation sources** | Local Playlist Affinity + Local Library + ListenBrainz + Last.fm |
+| **Recommendation sources** | Local Playlist Affinity + ListenBrainz + Last.fm |
 | **CI / releases** | GitHub Actions, signed APK release workflow |
 
 A more detailed component overview lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

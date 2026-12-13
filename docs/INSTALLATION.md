@@ -12,6 +12,10 @@ GoneSmart targets libxposed API 102. The recommended rooted setup is JingMatrix 
 6. For Smart DJ, enable GMMP's normal Auto-DJ mode. GoneSmart only replaces the track-selection portion of Auto-DJ.
 7. For multi-playlist selection, open GoneSmart's **UI** tab and enable **Multi-playlist selection**. This feature also works when Smart DJ is disabled.
 
+### GMMP Wrapped
+
+After updating, restart GMMP, then open GoneSmart → QoL → GMMP Wrapped. If no data is available yet, open GMMP and reopen Wrapped after collection. Monthly/yearly recaps require suitable snapshots at their boundaries; All time uses the saved cumulative counters. No Smart DJ activation is required. See [GMMP_WRAPPED.md](GMMP_WRAPPED.md).
+
 ### Automatic update checks and Obtainium
 
 On launch, GoneSmart checks the latest published stable version via the GitHub Releases API. The status appears on **Home → Updates** and no APK is downloaded automatically.

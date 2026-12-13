@@ -2,9 +2,9 @@
 
 **Purpose:** Canonical entry point for assistants and contributors. Read this file before changing code, then inspect the relevant source, current branch head, compatibility docs and exact-head CI.
 
-**Last consolidated:** 2026-11-29. **Release line:** 0.5.0 (stable release preparation). **Accepted GMMP target:** 4.2.1. **Integration status:** the maintainer accepts the combined async Auto-DJ, Bluetooth Audio Profiles and native folder UI behavior for stable release preparation. Exact-head feature CI, reviewed integration to main, exact merged-main CI and signed publication remain separate gates. See `docs/RELEASE_050_STABLE_AUDIT.md` for current evidence and limitations.
+**Last consolidated:** 2026-12-13. **Release baseline:** published v0.5.1 (Wrapped). **Accepted GMMP target:** 4.2.1. **Integration status:** combined development of ID3/genre/date-added and Local Library Affinity on the released Wrapped baseline; not a public release. Exact-head CI and device acceptance remain separate gates. See `docs/RELEASE_051_AUDIT.md`.
 
-**2026-10-18 Bluetooth Audio Profiles RC follow-up:** The maintainer device-accepted address-backed identification of two same-name Esinkin receivers and explicit deletion of saved/legacy duplicate Bluetooth profiles on `fix/audio-profiles-device-identity`. The implementation head `6aa7a92` passed Build #1426. Treat these fixes as working and preserve their semantics; the fix branch has not yet been merged or released. See `docs/AUDIO_PROFILES_COMPLETION.md` for evidence and acceptance details.
+**2026-10-18 Bluetooth Audio Profiles RC follow-up:** The maintainer device-accepted address-backed identification of two same-name Esinkin receivers and explicit deletion of saved/legacy duplicate Bluetooth profiles on `fix/audio-profiles-device-identity`. The implementation head `6aa7a92` passed Build #1426. Treat this as historical acceptance evidence and preserve the behavior integrated into v0.5.0. See `docs/AUDIO_PROFILES_COMPLETION.md` for evidence and acceptance details.
 
 ## 1. Collaboration and repository discipline
 
@@ -414,3 +414,11 @@ After 0.4.0, new features should start on a normal named feature branch from the
 - Provider artist fallbacks are a rescue stage, not a default per-provider tax: first evaluate Playlist Affinity plus direct track/recording recommendations locally, then run artist-level provider expansion only when unique local coverage is below a reserve scaled from GMMP Initial Size / Upcoming Tracks and a bounded fraction of the internal pool target. Prefer one sufficiently rich first pass over repeated closely spaced provider rounds.
 - A partially populated GoneSmart pool is valid. If GMMP requests more tracks than GoneSmart currently has suitable candidates, return only the suitable GoneSmart rows and never pad the remainder with untouched/native random rows. Treat a partial successful fill as scarcity: suppress low-water background provider top-up while useful partial-pool tracks remain, then allow a fresh refill after they are consumed. Native fallback for recommendation scarcity is reserved for the zero-suitable-track case according to the fallback policy.
 - `Prevent Version Duplicates` groups the classic base-version family (Original/Radio/Extended/Club) while leaving remixes independent. `Prevent Remix Duplicates` is a separate opt-in setting, default off, that blocks remix-vs-other-version conflicts for the same normalized artist + base title in either direction.
+
+## 0.5.1 release isolation (2026-12-06)
+
+The maintainer accepted Wrapped and its current visual design and authorized a focused release with QoL navigation and shared companion button design. Do not merge integration/feature-testing wholesale: ID3/genre/date-added and Local Library Affinity remain in development. Preserve main history and the current download badge. Exact feature and main Build, then signed Release APK are separate gates.
+
+## Released Wrapped baseline (2026-12-13)
+
+The published v0.5.1 source is the baseline of `integration/feature-testing`. Keep experimental ID3/genre/date-added, Local Library Affinity, match history and diagnostics in integration; do not publish the combined build. The Wrapped-only branch is historical after its merge into main. Preserve branch-specific behavior on future merges and use exact-head Build.

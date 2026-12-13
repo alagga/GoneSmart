@@ -37,16 +37,16 @@ Reference implementation: `MainActivity.kt`. Retain the agreed visual language a
 
 - **Logo:** rounded GMMP-inspired music-player mark with GoneSmart's lilac **two-star sparkle**; no angular launcher icon or conspicuous black outline around the sparkle. Reuse `R.drawable.gonesmart_logo_round` for the header/launcher family rather than inventing unrelated logos in each section.
 - **Header:** app logo at left, clear **GoneSmart** title and small rounded current-version badge. Existing header: 92 dp high, logo holder 50 dp, 48 dp logo, 29 sp title, 15 sp version badge on `COLOR_SURFACE_2`.
-- **Fixed five-tab bottom navigation (current implementation):** **Home, Smart DJ, UI, Logs, Help**. Icon above caption; active icon/text use primary text color and the lilac-dark selected pill. Existing bar height 82 dp, icon 25 dp, caption 13 sp. Do not revert to an older four-tab mockup: **UI** was added and is established.
+- **Fixed six-tab bottom navigation (v0.5.1):** **Home, Smart DJ, UI, QoL, Logs, Help**. Icon above caption; active icon/text use primary text color and the lilac-dark selected pill. Existing bar height 82 dp, icon 25 dp, caption 13 sp. QoL contains GMMP Wrapped and its unread indicator; keep the six established destinations.
 - **Content:** scrollable pages between header and bottom navigation. Existing page has 24 dp horizontal padding. Page titles are 31 sp white bold; uppercase section headings are 15 sp lilac bold with letter spacing.
 - **Cards:** broad dark `COLOR_SURFACE` cards with **24 dp corner radius**, no exaggerated shadow/stroke. Clear hierarchy, not a dense developer preference screen. Text labels remain off-white; explanatory descriptions are subdued but readable. Existing info-card heading 17 sp bold and body 14 sp.
 - **Buttons (shared compact standard, 2026-11-30):** use `CompanionActionButtons.kt` for all companion action/selector/tab controls. The former 58 dp primary / 54 dp secondary heights and 24 dp button radius are superseded; card radii are unchanged.
 - **Status:** show honest Xposed/GMMP compatibility, GoneSmart readiness, updates and the actionable **Open GMMP**, **Restart GMMP**, **Add to Obtainium**, **Check for updates** and **GitHub releases** links. No manual "Apply" requirement for ordinary live settings.
-- **Home stays general.** The maintainer explicitly asked not to overload Home with Smart-DJ tuning. Home is for module/player status, updates, feature overview and global live-settings guidance. Smart-DJ-specific controls and explanations belong on **Smart DJ**; GMMP UI tweaks belong on **UI**; event history belongs on **Logs**; user-facing feature details/FAQs belong on **Help**.
+- **Home stays general.** The maintainer explicitly asked not to overload Home with Smart-DJ tuning. Home is for module/player status, updates, feature overview and global live-settings guidance. Smart-DJ-specific controls and explanations belong on **Smart DJ**; GMMP UI tweaks belong on **UI**; listening recaps belong on **QoL**; event history belongs on **Logs**; user-facing feature details/FAQs belong on **Help**.
 
 ### 3.0. Shared companion button contract (mandatory)
 
-Current source of truth: `app/src/main/java/io/github/alagga/gonesmart/CompanionActionButtons.kt`, introduced on the library-maintenance feature branch and integrated in Build #1656 (commit `ffa32dc`, CI green; visual device acceptance pending). Home/MainActivity, Audio Profiles, Wrapped and both library-tool screens use the same factory. Older parallel branches must consult the integration branch's implementation before creating or restyling controls.
+Current source of truth: `app/src/main/java/io/github/alagga/gonesmart/CompanionActionButtons.kt`, introduced on the library-maintenance feature branch and integrated in Build #1656 (commit `ffa32dc`, CI green; visual device acceptance pending). The v0.5.1 release uses the factory in MainActivity, Audio Profiles and Wrapped. Parallel library-tool screens remain development-only. Older parallel branches must consult the integration branch's implementation before creating or restyling controls.
 
 | Property | Shared standard |
 | --- | --- |
@@ -84,6 +84,8 @@ Treat **`settingGroup` / `settingRow`** as the present design contract:
 **Smart DJ**: GENERAL → Enable Smart DJ. MATCHING → Minimum rating, Smart rating, Rating fallback, Prefer higher-rated matches, Exclude 0.5-star tracks, Prefer studio over live, Match current music era, Favor recently added tracks, Prevent version duplicates. FALLBACK & STATUS → Fallback when no matches exist, Show status messages, plus the explanatory Offline behavior card.
 
 **UI**: PLAYLISTS → **Multi-selection**, **Folders**, Group external playlists and Group root playlists. SMART-PLAYLISTS → **Playlist Link**, **Multi-selection**, **Folders** and Group root Smart-Playlists. Playlist Link is independent from the folder master switch and uses the same standard setting-row layout. Both folder groups use master/suboption dependencies and intentionally share the same concise primary labels; their descriptions explain the surface-specific behavior. PLAYBACK & QUEUE → **Track Auto-DJ** and **Flip queue / Play flipped**. Do not put these switches under Smart DJ simply because their names contain playback-related terms.
+
+**QoL**: one GMMP Wrapped launcher row, NEW badge and unread dot; no unreleased library tools in v0.5.1.
 
 **Logs**: concise recent high-level events, category totals and **Copy/Clear**; development-only reflection/stack dumps belong to tagged Logcat, not the companion's user-facing feed.
 
@@ -193,30 +195,10 @@ Folder-creation fallback dialogs reuse MaterialDialogs' native input/action view
 The Cancel action is the existing MaterialDialogs `md_button_negative` view with GMMP's current `cancel` resource text. Do not synthesize a custom button or hard-code a translation/color. Keep the library's existing negative-action listener/auto-dismiss behavior and disabled-state styling.
 
 
-### 2026-12-03 Wrapped immersive viewer exception
+### Wrapped immersive viewer (v0.5.1 current contract)
 
-The maintainer requests a full-window story stage without a Close/Save header or reserved action row. Progress and the brief neutral swipe cue are viewer overlays; the bottom-centered Share action uses the existing shared primary button and fades in only after the current card completes. A small white right-arrow uses an accessible 48dp icon-only navigation target, not a normal labeled action button. The artwork/export renderer is independent of viewer overlays. The last arrow and Android Back dismiss the story. This exception is limited to the immersive Wrapped viewer; the normal companion button contract is unchanged. Device visual/accessibility acceptance is pending.
+The maintainer accepted the current design on 2026-12-06. The setup has a 170 dp width-aware preview of the selected intro artwork, Standard/Parody category tabs and gradient swatches. The immersive story uses the current theme's full-window artwork, proportional safe-area text and segmented progress. First-entry onboarding is a translucent scrim with plain white swipe instructions; a tap starts the story. Swipe left advances and swipe right returns; no automatic advancement, edge-tap navigation, separate Next, Close or Save button. The shared primary Share action appears only after reveal. Android Back exits. Exports are 1080 × 1920 static final artwork without viewer chrome.
 
-The subsequent compact preview uses the intro design artwork at 170dp without a caption. Summary genre visibility is changed directly on its completed artwork, with a plain top-right text affordance only when hidden; no standard button, no animation reset, and no export chrome.
+Top 5 genre starts visible in each session and can be toggled directly or via the top-right hint; its standalone page stays present. Standard has 12 pages plus optional Music Age; Parody has one additional offline-joke page. All three Parody identities use original geometry and typography, not brand logos. Not Apple Music summary uses two content-aligned glass panels; Music Age uses a single content-aligned panel with no crossing ribbon.
 
-The standalone genre story card is always present; the persisted visibility preference affects only the Top 5 summary field and its PNG.
-
-Device feedback 2026-12-03 supersedes the earlier immersive viewer details: full-window current-page artwork gradient/decorations with proportional inset text, explicit tap-to-start swipe onboarding, horizontal swipe-only navigation (leftward advances), no edge taps or Next button. The finished summary defaults to visible genre per viewer session and shows an unobtrusive top-right hide/show text. The standalone genre card and 9:16 export are unchanged.
-
-The parody-exclusive offline gag card shares the full-bleed renderer and export path. Standard styles retain the original 12 cards; parody styles have 13. Parody styles use distinct typography, original graphic motifs and headers, without third-party logos; ordinary companion buttons remain unchanged. The parody-only tree punchline replaces the energy comparison; five original, style-colored tree silhouettes reveal in sequence and appear on the final export. The fictional conversion is documented in GMMP_WRAPPED.md, not as an on-card footnote.
-
-The first-entry viewer overlay is now a full-window translucent scrim with plain white text and edge-side chevrons, no grey panel or separate button. The entire surface acknowledges a tap, while swipes are consumed until onboarding is dismissed. It remains viewer-only and does not change ordinary companion action styling.
-
-Music Age is a conditional artwork-only story card in every theme, with the shared export renderer, neutral vinyl-to-waveform graphic and a vintage-to-fresh animated marker. No person, external assets or new action controls. Existing pages retain their IDs and swipe/share behavior.
-
-The Music Age artwork now uses five independently revealed media icons, a highlighted era and moving marker instead of a morph. Apple Replay summary uses two content-aligned glass panels drawn in the text viewport, not stretched background boxes; its gradient remains full bleed and its summary has no crossing ribbon.
-
-Wrapped's compact preview has its own centered, width-aware artwork composition at the existing 170dp height, sharing the selected theme background instead of cropping a portrait story bitmap. The full-screen and exported story artwork remain unchanged.
-
-Music Age now uses one original, animated album sleeve with a fixed sun/mountain/record motif. Era-dependent continuous palette, paper grain, typography and gloss replace the five media icons and scale. The shared content layout centers the cover and result; Apple has a single content-aligned glass panel and no crossing ribbon on this page, and Spotify/Deezer decorations are toned down. The other four themes keep their own backgrounds, with a Music Age-only contrast scrim. No changes to other pages or buttons.
-
-Music Age cover polish: the sleeve is artwork-only (small vintage print marks are permitted), with story title/subtitle outside it once. Continuous colour and texture curves and cached grain reduce transition discontinuities and rendering overhead. All theme layouts are retained.
-
-Music Age text follows the same left-aligned 80px story inset and shared theme typography/reveal helper as the surrounding cards. Only the square album artwork remains centered. This applies to all seven themes and PNG export.
-
-Current Music Age artwork: a single compact era-specific unframed vector to the right of the large left-aligned age, with opacity-only reveal. Remove album sleeve and morph. The main text uses the shared inset and the Apple panel is sized to the compact content; no icon tile, label or carousel. All seven styles and export share the layout.
+Music Age is left-aligned like other statistics; exactly one small free-standing era symbol sits to the right of the age and fades in. No boxed icon, media timeline, cover or morph. The main age remains the focal point. All seven themes share this layout and final export. See [GMMP_WRAPPED.md](GMMP_WRAPPED.md) and [GMMP_WRAPPED_HISTORY.md](GMMP_WRAPPED_HISTORY.md) for current behavior and superseded designs respectively. Full device/font-scale and accessibility verification remains separate from the maintainer's accepted visual baseline.
