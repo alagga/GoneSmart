@@ -51,6 +51,13 @@ class TagAuditSixthExportTest {
         val row=t("Original","Don’t You Feel It (Sub Focus & 1991 Remix)")
         val evidence=TagAuditArtistEvidence(listOf(row,t("Sub Focus",key="2"),t("1991",key="3")))
         assertEquals("Sub Focus; 1991",TagAuditPolicy.inspect(row,evidence).single { it.field=="Remixer" }.proposed)
+        val unresolved=TagAuditPolicy.inspect(row,TagAuditArtistEvidence(listOf(row,t("Sub Focus",key="2"))))
+            .single { it.field=="Remixer" }
+        assertEquals("Sub Focus & 1991",unresolved.proposed)
+        assertEquals(TagAuditConfidence.REVIEW,unresolved.confidence)
+        val collaboration=t("Original","Song (Cc.K Meets Rocco Remix)")
+        val known=TagAuditArtistEvidence(listOf(collaboration,t("Cc.K",key="2"),t("Rocco",key="3")))
+        assertEquals("Cc.K; Rocco",TagAuditPolicy.inspect(collaboration,known).single { it.field=="Remixer" }.proposed)
         assertNull(TagAuditPolicy.inspect(t("Original","Song (?? Bootleg)")).single { it.field=="Remixer" }.proposed)
     }
 }

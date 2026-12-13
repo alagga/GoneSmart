@@ -3,10 +3,10 @@ package io.github.alagga.gonesmart
 /** Local evidence only; never fuzzy-split real artist names. */
 internal object TagAuditCreditRules {
     private val feature = Regex("""(?i)\s+(?:feat(?:uring)?\.?|ft\.?)\s+""")
-    private val join = Regex("""(?i)\s+(?:&|\+|x|vs\.?|versus|and)\s+|,\s*""")
-    private val ambiguous = Regex("""(?i)[&,/+;]|\s+(?:and|vs\.?|x|feat\.?|ft\.?|with|pres\.?)\s+""")
+    private val join = Regex("""(?i)\s+(?:&|\+|x|vs\.?|versus|and|meets|with)\s+|,\s*""")
+    private val ambiguous = Regex("""(?i)[&,/+;]|\s+(?:and|vs\.?|x|feat\.?|ft\.?|with|meets|pres\.?)\s+""")
 
-    private val overlapJoin = Regex("""(?i)\s*(?:[,/]|\s+[&+]\s+|\s+(?:and|vs\.?|versus|x|feat(?:uring)?\.?|ft\.?)\s+)\s*""")
+    private val overlapJoin = Regex("""(?i)\s*(?:[,/]|\s+[&+]\s+|\s+(?:and|vs\.?|versus|x|meets|with|feat(?:uring)?\.?|ft\.?)\s+)\s*""")
     /** Detect exact component overlap; never guess that a compound is a set of artists. */
     fun overlapsCompound(a: String, b: String): Boolean {
         if (MetadataTextRules.same(a, b)) return false

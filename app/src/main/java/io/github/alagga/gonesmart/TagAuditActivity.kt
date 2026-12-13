@@ -385,7 +385,7 @@ class TagAuditActivity : AppCompatActivity() {
         val review = totals[TagReviewPolicy.Category.REVIEW] ?: 0
         val missing = totals[TagReviewPolicy.Category.MISSING] ?: 0
         summary.text = rows.size.toString() + " tracks checked · " + safe + " safe · " +
-            review + " review · " + (totals[TagReviewPolicy.Category.REMOVABLE] ?: 0) + " removable · " + missing + " no suggestion" + if (genreLookupSummary.isNotBlank()) "\n" + genreLookupSummary else ""
+            review + " review · " + (totals[TagReviewPolicy.Category.REMOVABLE] ?: 0) + " removable · " + missing + " no suggestion"
         categoryButton.text = styledCategory(category, " (" + (totals[category] ?: 0) + ")  ▾")
         visible = rows.mapNotNull { row ->
             val items = row.items.filter(::shown)
@@ -792,7 +792,7 @@ class TagAuditActivity : AppCompatActivity() {
                 post(token) {
                     acceptOnline(combined,state)
                     category = TagReviewPolicy.Category.REVIEW
-                    status.text = genreLookupSummary
+                    status.text = "Saved online results refreshed."
                     finishWork()
                 }
             } catch (_: Exception) {

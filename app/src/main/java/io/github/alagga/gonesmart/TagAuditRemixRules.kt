@@ -41,10 +41,11 @@ internal object TagAuditRemixRules {
         // otherwise strip a year immediately after an explicit join.
         val numeric = Regex("""(?i)[(\[]([^()\[\]]+?\s+(?:&|vs\.?|and|x)\s+(?:19|20)\d{2})\s+remix[)\]]""")
             .find(title)?.groupValues?.get(1)
-        if (numeric != null) {
+        val parsed = MetadataTextRules.remixerCreditFromTitle(title,known) ?: return null
+        if (numeric != null && (parsed.name.endsWith("&") || MetadataTextRules.same(parsed.name,numeric))) {
             val names = TagAuditCreditRules.names(numeric,known)
-            if (names != null && names.all(known)) return MetadataTextRules.Credit(numeric,true)
+            return MetadataTextRules.Credit(numeric,names != null && names.all(known))
         }
-        return normalize(MetadataTextRules.remixerCreditFromTitle(title,known),known)
+        return normalize(parsed,known)
     }
 }
