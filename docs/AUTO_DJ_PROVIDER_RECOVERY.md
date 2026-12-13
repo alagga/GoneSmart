@@ -39,3 +39,7 @@ Freshly inspected capture `GoneSmart-last-5min-20261213-203724-171.zip` (2026-12
 ## 5. Handoff
 
 Resume here in any new chat: inspect branch head, this note, LOCAL_LIBRARY_AFFINITY.md, ADAPTIVE_SMART_MODE.md, AUTO_DJ_PROVIDERS.md, actual provider clients and GoneSmartModule, plus the latest supplied logs. User wants these findings preserved and implementation deferred for a later coordinated Local Affinity/Auto-DJ pass. Public notice is already on main; leave Last.fm-dependent ID3 work parked, not deleted. No runtime code changed by this handoff.
+
+## 6. 2026-12-13 subsequent test report (seventh library audit)
+
+Maintainer reports another unsuccessful ListenBrainz attempt. The two supplied five-minute snapshots of combined revision 9549b6534bd3 cover 20:50:51–20:55:50 and 20:52:56–20:57:52. Both logcat files and companion event histories inspected: no fresh ListenBrainz request/response, recording identity, artist-rescue or provider-round diagnostics are present; companion history contains earlier Track Mix success/fallback summaries only. The newest actual provider error is MusicBrainz metadata HTTP 503 at 20:57:20 (zero completed queries), which does not establish a ListenBrainz failure mode. Treat the maintainer's report as a reproducible symptom to investigate, not proof of a new API/algorithm failure. Next dedicated Auto-DJ test: begin recording before isolated ListenBrainz-only seed; include exact runtime revision and provider/seed/outcome diagnostics. No Auto-DJ runtime changes in ID3 work; preserve planned recovery pass.
