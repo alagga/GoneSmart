@@ -66,6 +66,17 @@ internal class GenreAuditStore private constructor(context: Context, metadata: B
     @Synchronized fun pause() {
         writableDatabase.update("state",cv("status" to "PAUSED","error" to ""), "id=1 AND status='RUNNING'",null)
     }
+    /** Discard only an inactive queue/status; completed cache stays available. */
+    @Synchronized fun discardInactive(): Boolean {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val deleted = db.delete("state","id=1 AND status IN ('PAUSED','FAILED','COMPLETE')",null)
+            if (deleted == 1) db.delete("queue",null,null)
+            db.setTransactionSuccessful()
+            return deleted == 1
+        } finally { db.endTransaction() }
+    }
     @Synchronized fun resume(): String? {
         val token = UUID.randomUUID().toString()
         val db = writableDatabase

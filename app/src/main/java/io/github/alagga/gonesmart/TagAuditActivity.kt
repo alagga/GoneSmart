@@ -187,7 +187,7 @@ class TagAuditActivity : AppCompatActivity() {
         onlineHandler.removeCallbacks(onlinePoll)
         onlineHandler.post(onlinePoll)
         // Refresh after returning from Android notification settings as well.
-        if (!busy) OnlineAuditNotification.update(applicationContext,!genreMode)
+        if (!busy) OnlineAuditNotification.update(applicationContext,!genreMode,activeOnly=true)
     }
     override fun onPause() {
         onlineHandler.removeCallbacks(onlinePoll)
@@ -195,16 +195,18 @@ class TagAuditActivity : AppCompatActivity() {
     }
     private fun updateOnlineStatus() {
         val state = runCatching { genreStore.state() }.getOrNull()
-        val message = state?.let { providerName+" · "+it.summary() }.orEmpty()
+        val active = !busy && OnlineAuditStatusPolicy.showInline(state?.status)
+        val message = if (active) state?.let { providerName+" · "+it.summary() }.orEmpty() else ""
         onlineSetupStatus.text = message
         onlineResultsStatus.text = message
         for (view in listOf(onlineSetupStatus,onlineResultsStatus))
-            view.visibility = if (state != null) View.VISIBLE else View.GONE
+            view.visibility = if (active) View.VISIBLE else View.GONE
         for (bar in listOf(onlineSetupProgress,onlineResultsProgress)) {
-            if (state != null && state.total>0) skin.progress(bar,state.done,state.total)
+            if (active && state != null && OnlineAuditStatusPolicy.showBar(state.status,state.total)) skin.progress(bar,state.done,state.total)
             else bar.visibility = View.GONE
         }
         onlineControl.visibility = if (!busy && (genreBaseRows.isNotEmpty() || state!=null)) View.VISIBLE else View.GONE
+        onlineControl.text = if (state != null && state.status != "RUNNING") "Saved online check" else onlineTitle
     }
     private fun requestProgressPermission() {
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
@@ -659,6 +661,18 @@ class TagAuditActivity : AppCompatActivity() {
         content.addView(newCheck)
         content.addView(skin.buttonRow(pause,resume))
         content.addView(refresh)
+        val discard = skin.button("Clear saved check") {
+            AlertDialog.Builder(this).setTitle("Clear saved check?")
+                .setMessage("Remove the saved progress and pending queue. Previously cached online results are kept.")
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Clear") { _,_ ->
+                    if (genreStore.discardInactive()) {
+                        OnlineAuditNotification.clear(applicationContext,!genreMode)
+                        updateOnlineStatus()
+                    }
+                }.show()
+        }
+        content.addView(discard)
         val enableNotifications = skin.button("Enable progress notifications") {
             if (android.os.Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
@@ -673,8 +687,9 @@ class TagAuditActivity : AppCompatActivity() {
                 if (!dialog.isShowing || isDestroyed || isFinishing) return
                 val current = genreStore.state()
                 stateText.text = current?.summary() ?: "No online check started."
-                if (current != null) skin.progress(bar,current.done,current.total)
+                if (current != null && OnlineAuditStatusPolicy.showBar(current.status,current.total)) skin.progress(bar,current.done,current.total)
                 else bar.visibility = View.GONE
+                discard.visibility = if (OnlineAuditStatusPolicy.canDiscard(current?.status)) View.VISIBLE else View.GONE
                 pause.isEnabled = current?.status == "RUNNING"
                 resume.isEnabled = current?.status in setOf("PAUSED","FAILED","RUNNING")
                 resume.text = if (current?.status == "RUNNING") "Restart worker" else "Resume / retry"
@@ -842,6 +857,7 @@ class TagAuditActivity : AppCompatActivity() {
         openResults.visibility = if (!busy && rows.isNotEmpty()) View.VISIBLE else View.GONE
         cancel.visibility = if (busy) View.VISIBLE else View.GONE
         if (busy) skin.progress(progress, 0, 0) else progress.visibility = View.GONE
+        updateOnlineStatus()
     }
     private fun report(message: String) {
         Log.i("GoneSmart", "TagAudit | revision=" + BuildConfig.GIT_REVISION + " | " + message)
