@@ -4,7 +4,21 @@ package io.github.alagga.gonesmart
 internal object TagAuditCreditRules {
     private val feature = Regex("""(?i)\s+(?:feat(?:uring)?\.?|ft\.?)\s+""")
     private val join = Regex("""(?i)\s+(?:&|\+|x|vs\.?|versus|and|meets|with)\s+|,\s*""")
-    private val ambiguous = Regex("""(?i)[&,/+;]|\s+(?:and|vs\.?|x|feat\.?|ft\.?|with|meets|pres\.?)\s+""")
+    private val ambiguous = Regex("""(?i)[&,/+;]|\s+(?:and|vs\.?|versus|x|feat\.?|ft\.?|with|meets|pres(?:ents)?\.?)\s+""")
+    private val explicitCollaboration = Regex("""(?i)\s+(?:vs\.?|versus|meets|x)\s+""")
+    private val roleOrEdition = Regex("""(?i)\b(?:remix|bootleg|mix|edit|version|official|festival|hardstyle|dnb|unknown|pres(?:ents)?|feat(?:uring)?|ft)\b""")
+    /** Explicit collaboration syntax only; '&' is not proof of two artists.
+     * Callers must also require independent, repeated complete credit evidence. */
+    fun explicitCollaborationParts(value: String): List<String>? {
+        val parts = explicitCollaboration.split(value.trim()).map(String::trim)
+        if (parts.size !in 2..4 || parts.any { part ->
+            !part.any(Char::isLetter) || MetadataTextRules.missing(part) ||
+                TagAuditTextCleanup.hasLink(part) || roleOrEdition.containsMatchIn(part) ||
+                ambiguous.containsMatchIn(part) || part.any { it in "[]()" } ||
+                part.contains(" - ") || part.contains(" – ") || part.contains(" — ")
+        } || parts.distinctBy(MetadataTextRules::key).size != parts.size) return null
+        return parts
+    }
 
     private val overlapJoin = Regex("""(?i)\s*(?:[,/]|\s+[&+]\s+|\s+(?:and|vs\.?|versus|x|meets|with|feat(?:uring)?\.?|ft\.?)\s+)\s*""")
     /** Detect exact component overlap; never guess that a compound is a set of artists. */
@@ -24,7 +38,7 @@ internal object TagAuditCreditRules {
 
     fun names(value: String, known: (String) -> Boolean): List<String>? {
         val text = MetadataTextRules.decodeImportEntities(value.trim())
-        if (MetadataTextRules.missing(text) || MetadataTextRules.linkMarker.containsMatchIn(text) ||
+        if (MetadataTextRules.missing(text) || TagAuditTextCleanup.hasLink(text) ||
             MetadataTextRules.channel.containsMatchIn(text) || text.contains(" - ") ||
             text.contains(" – ") || text.contains(" — ")) return null
         if (known(text)) return listOf(text)

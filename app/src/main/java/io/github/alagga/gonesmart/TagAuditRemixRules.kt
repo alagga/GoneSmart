@@ -40,13 +40,15 @@ internal object TagAuditRemixRules {
         // Never shorten an arbitrary known first name (Prince Fatty etc.).
         val boundaries = raw.indices.reversed().filter { raw[it].isWhitespace() }
         for (i in boundaries) {
-            val prefix = raw.substring(0,i).trim().removeSuffix("'s").removeSuffix("’s").trim()
+            val prefix = raw.substring(0,i).trim().removeSuffix("'s").removeSuffix("’s").removeSuffix("'").removeSuffix("’").trim()
             val suffix = raw.substring(i).trim().trim('\'','"','’','“','”','.').trim()
             if (MetadataTextRules.key(suffix) in modifiers && !known(suffix) && proven(prefix))
                 return MetadataTextRules.Credit(prefix,true)
             // Explicit possessive + recognized edition wording is useful
             // even without a known owner, but not safe identity evidence.
-            if ((raw.substring(0,i).endsWith("'s") || raw.substring(0,i).endsWith("’s")) &&
+            if ((raw.substring(0,i).endsWith("'s") || raw.substring(0,i).endsWith("’s") ||
+                raw.substring(0,i).endsWith("’") || raw.substring(0,i).endsWith("'") ||
+                raw.substring(i).trim().startsWith("'") || raw.substring(i).trim().startsWith("’")) &&
                 MetadataTextRules.key(suffix) in modifiers && !known(suffix) && prefix.isNotBlank())
                 return MetadataTextRules.Credit(prefix,false)
             // A terminal VIP/Official modifier must not become a name.

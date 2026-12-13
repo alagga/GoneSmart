@@ -33,7 +33,7 @@ internal data class TagAuditFinding(
 internal object TagAuditPolicy {
     private fun absent(value: String) = TagAuditImportPolicy.missing(value)
     private val suspicious = Regex("""(?i)\b(?:speedy\s*edm|free\s+download|official\s+(?:music\s+video|audio)|(?:https?://|www\.))""")
-    private val ambiguousCredit = Regex("""(?i)[&,/+]|\s+(?:and|vs\.?|x|feat\.?|ft\.?)\s+""")
+    private val ambiguousCredit = Regex("""(?i)[&,/+]|\s+(?:and|vs\.?|versus|x|meets|with|pres(?:ents)?\.?|feat\.?|ft\.?)\s+""")
 
     // Only whole-field, explicit import junk in optional album fields is
     // removable. Substrings and generic labels are not deletion evidence.
@@ -64,17 +64,19 @@ internal object TagAuditPolicy {
             }
         }
         val originalCredits = track.artist.split(';').map(String::trim).filter(String::isNotBlank)
+        fun canonical(name: String) = evidence.canonicalName(name,track) ?: evidence.currentDiacriticName(name,track)
         fun known(name: String) = originalCredits.any { MetadataTextRules.same(it, name) } ||
-            evidence.canonicalName(name, track) != null
-        fun resolveNames(value: String): List<String>? = TagAuditCreditRules.names(value, ::known)
-            ?.map { evidence.canonicalName(it,track) ?: it }
+            canonical(name) != null || evidence.repeatedLiteralName(name)
+        fun resolveNames(value: String): List<String>? =
+            (TagAuditCreditRules.names(value, ::known) ?: evidence.repeatedExplicitCollaboration(value))
+                ?.map { canonical(it) ?: it }
         val remixerMarker = Regex("""(?i)\b(?:remix|bootleg|rework)\b""")
         val hasRemix = remixerMarker.containsMatchIn(track.title) || remixerMarker.containsMatchIn(track.filename)
         val cleanTitle = TagAuditTextCleanup.title(track.title)
         val remix = TagAuditRemixRules.fromTitle(cleanTitle, ::known)
             ?.takeUnless { suspicious.containsMatchIn(it.name) || TagAuditTextCleanup.hasLink(it.name) }
             ?.let { credit ->
-                val canonical = evidence.canonicalName(credit.name,track)
+                val canonical = canonical(credit.name)
                 if (canonical != null) credit.copy(name=canonical,clear=true)
                 // A complete, repeatedly explicit single-name credit on
                 // distinct recordings corroborates the full literal spelling,
@@ -102,7 +104,7 @@ internal object TagAuditPolicy {
         } else null
         val remixNames = remix?.let { resolveNames(it.name) }
         val clearRemix = remix != null && remixNames != null &&
-            (remix.clear || remixNames.all(::known))
+            (remix.clear || remixNames.all(::known) || evidence.repeatedExplicitCollaboration(remix.name) != null)
         // Safe denotes the extracted identity, not permission to overwrite an
         // unknown raw TPE4. The eventual writer must read/compare raw frames.
         if (hasRemix && !track.title.contains(Regex("""(?i)\bmashup\b"""))) {

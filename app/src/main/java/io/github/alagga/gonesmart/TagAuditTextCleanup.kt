@@ -2,16 +2,21 @@ package io.github.alagga.gonesmart
 
 /** Audit-only import suffixes. Never use these to simplify playback identity. */
 internal object TagAuditTextCleanup {
-    private val url = """(?:(?:https?://|www\.)[^\s\[\]()]+|(?:deepdj\.org|dancedj\.club|cmp3\.eu|technobase\.fm|bacauhousemafia\.ro|cahulhousemafia\.net)(?:/[^\s\[\]()]*)?)"""
+    private val url = """(?:(?:https?://|www\.)[^\s\[\]()]+|(?:deepdj\.org|dancedj\.club|cmp3\.eu|technobase\.fm|bacauhousemafia\.ro|cahulhousemafia\.net|mp3strefa\.pl|clubowe\.pl)(?:/[^\s\[\]()]*)?)"""
     private val trailingUrl = Regex("""(?i)(?:\s+|\s*_\s*|\s*[–—-]\s+)(?:(?:by|@)\s*)?(?:\[\s*$url\s*\]|\(\s*$url\s*\)|$url)\s*$""")
-    private val promo = """(?:out now!?|free (?:download!?|dl|track)|copyright free|premiere\s*-\s*free|buy\s*=\s*free download|buy2free dl|monstercat official music video)"""
+    // Explicit, observed download-site suffixes may be glued to a
+    // closing version bracket. Do not remove arbitrary dotted names.
+    private val attachedSite = Regex("""(?i)(?<=[)\]])(?:\s*(?:\(\s*$url\s*\)|\[\s*$url\s*\]|(?:cmp3\.eu|mp3strefa\.pl|clubowe\.pl)))\s*$""")
+    private val platformId = Regex("""(?i)(?:_+\d{7,15}_soundcloud|_+[A-Za-z0-9_-]{11}_youtube)$""")
+    private val promoIndex = Regex("""(?i)(\[\s*out now!?\s*\])\s*\[\d{1,2}_\d{1,2}\]\s*$""")
+    private val promo = """(?:out now!?|free (?:download!?|dl|track)|copyright free|premiere\s*-\s*free|buy\s*=?\s*free download|buy2free dl|monstercat official music video)"""
     private val promoSuffix = Regex("""(?i)\s*(?:\[\s*$promo\s*\]|\(\s*$promo\s*\))(?:\s+(?:by|played by)(?:\s+[^()\[\]]{0,80})?|\s+b)?\s*$""")
     private val barePromo = Regex("""(?i)\s+(?:free (?:download!?|dl)(?:\s+by\s+[^()\[\]]{1,80})?|out now!?|official (?:music )?video)\s*$""")
     private val supportedBy = Regex("""(?i)\s+\*supported by [^*]{1,60}\*\s*$""")
     private val audioExt = Regex("""(?i)\.(?:mp3|flac|m4a|aac|ogg|opus|wav|aiff|wma)$""")
     private val looseAmp = Regex("""(?i)\s+amp\s+""")
     private val standaloneSite = Regex("""(?i)$url""")
-    private val knownSite = Regex("""(?i)\b(?:deepdj\.org|dancedj\.club|cmp3\.eu|technobase\.fm|bacauhousemafia\.ro|cahulhousemafia\.net)\b""")
+    private val knownSite = Regex("""(?i)\b(?:deepdj\.org|dancedj\.club|cmp3\.eu|technobase\.fm|bacauhousemafia\.ro|cahulhousemafia\.net|mp3strefa\.pl|clubowe\.pl)\b""")
     fun isStandaloneSite(value: String) = standaloneSite.matches(value.trim())
     fun hasLink(value: String) = MetadataTextRules.linkMarker.containsMatchIn(value) || knownSite.containsMatchIn(value)
     /** Exact trailing markers only; middle-of-title URLs remain manual. */
@@ -19,7 +24,7 @@ internal object TagAuditTextCleanup {
         var current = MetadataTextRules.decodeImportEntities(value.trim())
         repeat(12) {
             val next = supportedBy.replace(barePromo.replace(promoSuffix.replace(
-                trailingUrl.replace(audioExt.replace(current,""),""),""),""),"").trim()
+                trailingUrl.replace(attachedSite.replace(promoIndex.replace(platformId.replace(audioExt.replace(current,""),""),"$1"),""),""),""),""),"").trim()
             if (next == current || next.isBlank()) return current
             current = next
         }
