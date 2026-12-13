@@ -26,6 +26,11 @@
 
 ---
 
+> [!IMPORTANT]
+> **Last.fm API access temporarily unavailable (since December 1, 2026).** Last.fm now requires an active Pro subscription on the API key owner's account for recommendation and metadata read methods. GoneSmart's Last.fm requests are currently affected. We are seeking an access arrangement for this free community project; there is no confirmed restoration date. Smart Auto-DJ can still use ListenBrainz and Local Playlist Affinity (when suitable candidates exist), and native GMMP fallback remains available according to your settings. You can disable Last.fm under Smart DJ's Custom provider settings for now. GMMP Wrapped and other local extensions are unaffected. See the [official Last.fm announcement](https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188).
+
+---
+
 ## What is GoneSmart?
 
 GoneSmart is a **libxposed module and companion app for [GoneMAD Music Player](https://gonemadmusicplayer.blogspot.com/)**. It extends GMMP in three main areas:

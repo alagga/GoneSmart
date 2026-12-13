@@ -22,7 +22,7 @@ GoneSmart prefers recording-level similarity. If recording-level evidence does n
 
 GoneSmart prefers `track.getSimilar`. When direct track evidence is insufficient, the bounded rescue path can use related artists and a small number of their top tracks. Rescue evidence is deliberately penalized so a direct track match remains stronger.
 
-No Last.fm user login is required for the current provider.
+No individual Last.fm user login is required by GoneSmart. Since December 1, 2026, the application API key owner must have active Last.fm Pro for these read methods; access is currently unavailable. See the [README notice](../README.md) and [official announcement](https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188).
 
 ## How the blend is ranked
 
