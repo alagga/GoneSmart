@@ -109,13 +109,7 @@ This section is the short overview. Each major feature links directly to a more 
 
 Click any preview to open the full-size image.
 
-### GMMP Wrapped · v0.5.1
-
-<a href="assets/screenshots/v0.5.1/gonesmart/wrapped-standard-picker.jpg"><img src="assets/screenshots/v0.5.1/previews/gonesmart/wrapped-standard-picker.jpg" alt="Standard design picker" height="220" /></a> <a href="assets/screenshots/v0.5.1/gonesmart/wrapped-parody-picker.jpg"><img src="assets/screenshots/v0.5.1/previews/gonesmart/wrapped-parody-picker.jpg" alt="Parody design picker" height="220" /></a> <a href="assets/screenshots/v0.5.1/gonesmart/wrapped-story-intro.jpg"><img src="assets/screenshots/v0.5.1/previews/gonesmart/wrapped-story-intro.jpg" alt="Wrapped story introduction" height="220" /></a> <a href="assets/screenshots/v0.5.1/gonesmart/wrapped-total-plays.jpg"><img src="assets/screenshots/v0.5.1/previews/gonesmart/wrapped-total-plays.jpg" alt="Total plays" height="220" /></a> <a href="assets/screenshots/v0.5.1/gonesmart/wrapped-music-age.jpg"><img src="assets/screenshots/v0.5.1/previews/gonesmart/wrapped-music-age.jpg" alt="Music Age" height="220" /></a>
-
-### GoneSmart and GMMP integration
-
-The following screenshots show the earlier v0.5.0-rc.1 UI; some controls have since been refined.
+The GMMP Wrapped screenshots show v0.5.1; the other screenshots show the earlier v0.5.0-rc.1 UI. Some controls have since been refined.
 
 <details>
 <summary><b>GoneSmart companion app</b></summary>
@@ -146,6 +140,13 @@ The following screenshots show the earlier v0.5.0-rc.1 UI; some controls have si
 <a href="assets/screenshots/v0.5.0-rc.1/gmmp/navigation-drawer.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gmmp/navigation-drawer.jpg" alt="Navigation Drawer" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gmmp/now-playing-auto-dj.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gmmp/now-playing-auto-dj.jpg" alt="Now Playing Auto Dj" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gmmp/playlists-folders.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gmmp/playlists-folders.jpg" alt="Playlists Folders" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gmmp/smart-playlists-folders.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gmmp/smart-playlists-folders.jpg" alt="Smart Playlists Folders" height="220" /></a>
 
 <a href="assets/screenshots/v0.5.0-rc.1/gmmp/smart-playlist-actions.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gmmp/smart-playlist-actions.jpg" alt="Smart Playlist Actions" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gmmp/track-auto-dj-action.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gmmp/track-auto-dj-action.jpg" alt="Track Auto Dj Action" height="220" /></a> <a href="assets/screenshots/v0.5.0-rc.1/gmmp/queue-flip-menu.jpg"><img src="assets/screenshots/v0.5.0-rc.1/previews/gmmp/queue-flip-menu.jpg" alt="Queue Flip Menu" height="220" /></a>
+
+</details>
+
+<details>
+<summary><b>GMMP Wrapped</b></summary>
+
+<a href="assets/screenshots/v0.5.1/gonesmart/wrapped-standard-picker.jpg"><img src="assets/screenshots/v0.5.1/previews/gonesmart/wrapped-standard-picker.jpg" alt="Standard design picker" height="220" /></a> <a href="assets/screenshots/v0.5.1/gonesmart/wrapped-parody-picker.jpg"><img src="assets/screenshots/v0.5.1/previews/gonesmart/wrapped-parody-picker.jpg" alt="Parody design picker" height="220" /></a> <a href="assets/screenshots/v0.5.1/gonesmart/wrapped-story-intro.jpg"><img src="assets/screenshots/v0.5.1/previews/gonesmart/wrapped-story-intro.jpg" alt="Wrapped story introduction" height="220" /></a> <a href="assets/screenshots/v0.5.1/gonesmart/wrapped-total-plays.jpg"><img src="assets/screenshots/v0.5.1/previews/gonesmart/wrapped-total-plays.jpg" alt="Total plays" height="220" /></a> <a href="assets/screenshots/v0.5.1/gonesmart/wrapped-music-age.jpg"><img src="assets/screenshots/v0.5.1/previews/gonesmart/wrapped-music-age.jpg" alt="Music Age" height="220" /></a>
 
 </details>
 
