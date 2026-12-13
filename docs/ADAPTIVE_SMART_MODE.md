@@ -46,3 +46,7 @@ Later consider provider-specific outcomes from actual playback, skips, ratings a
 ## Implementation handoff
 
 Read this document, AGENTS.md, AUTO_DJ_PROVIDERS.md, LOCAL_LIBRARY_AFFINITY.md and the current branch sources before work. Inspect RecommendationProviderPolicy, LocalPlaylistAffinityProvider, LocalLibraryAffinityProvider, RecommendationAggregator, LocalLibraryMatcher, LocalPreferenceRanker, GoneSmartModule and DetailedMatchHistory. Revalidate exact branch head; implementation details and constants may change. The maintainer asked to record the feature now and defer runtime implementation until the first longer-term trace evaluation.
+
+## 2026-12-13 provider availability follow-up
+
+Read [AUTO_DJ_PROVIDER_RECOVERY.md](AUTO_DJ_PROVIDER_RECOVERY.md) before adaptive work. Last.fm read access is currently restricted; two reported sessions had zero online contributions while local sources filled the pool. The older aggregate rescue gate can suppress independent ListenBrainz discovery. A separately bounded provider-recovery experiment is planned; it is not permission to increase general request budgets as part of adaptive weighting. Preserve fixed defaults and Custom settings until measured changes are approved.

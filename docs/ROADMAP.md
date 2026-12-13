@@ -18,3 +18,7 @@ Explore a Spotify Wrapped-inspired annual listening recap with personal listenin
 - Smart Playlist Affinity is deferred: do not add it without independent evidence of value beyond normal playlists and Local Library.
 - Continue replacing accepted-version aliases with semantic bindings where native behavior can be proved.
 - Revalidate EQ layouts on future GMMP versions and consider authenticated audio-observation IPC.
+
+## Priority follow-up: Auto-DJ provider resilience (2026-12-13)
+
+See [provider recovery handoff](AUTO_DJ_PROVIDER_RECOVERY.md): diagnose ListenBrainz recording/artist paths, evaluate bounded independent online discovery even with ample local matches, alternative documented algorithms and provider-specific diagnostics; retain Local Library/Playlist and native fallback. Last.fm-dependent ID3 online work deferred pending access. No runtime implementation approved in this documentation step.

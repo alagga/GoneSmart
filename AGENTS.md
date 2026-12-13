@@ -18,6 +18,11 @@
 - After code changes, the branch is not green until the normal Build workflow succeeds on the **exact head**: unit tests, Debug APK, unsigned Release smoke test and Debug APK upload.
 - Do not merge to `main`, tag or publish a release unless explicitly requested.
 
+
+### Auto-DJ provider recovery handoff (2026-12-13)
+
+Before any Local Affinity, Smart/Track Auto-DJ provider or adaptive-weight work, read [AUTO_DJ_PROVIDER_RECOVERY.md](docs/AUTO_DJ_PROVIDER_RECOVERY.md). It records Last.fm's new access restriction, two zero-online-contribution device runs, the aggregate artist-rescue gate, evidence limits and the deferred bounded ListenBrainz recovery plan. Do not treat local reserve as proof that an online provider works; preserve native queue/playback, explicit provider switches and remix identity safeguards. Runtime work is deferred by maintainer request.
+
 ### Mandatory companion UI consistency
 
 Before implementing or changing any companion screen, read [DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and inspect the current shared `CompanionActionButtons.kt` implementation and existing Home, Audio Profiles, Wrapped and QoL layouts. Reuse shared components, not visual approximations or copied per-screen styles. On older parallel branches without the factory, consult `integration/feature-testing` and integrate the shared component deliberately before adding UI; do not merge unrelated integration features wholesale.

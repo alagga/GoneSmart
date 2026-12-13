@@ -224,3 +224,7 @@ SoundCloud is the most credible next online-provider experiment because the docu
 Smart Playlists are also a candidate for an optional, deliberately weaker local affinity signal.
 
 Spotify, YouTube and YouTube Music are unlikely normal providers for now. Spotify's current developer-access model and recommendation-endpoint restrictions are unsuitable for a broadly distributed independent client; YouTube no longer exposes the former documented related-video search path; and YouTube Music has no suitable public recommendation API. GoneSmart will not make undocumented/private WebPlayer, GraphQL or InnerTube endpoints a normal dependency simply to add those providers.
+
+## 2026-12-13 access and discovery update
+
+The historical API-key-sufficient statement and feature-completion status above describe the earlier baseline, not current Last.fm access. See [AUTO_DJ_PROVIDER_RECOVERY.md](AUTO_DJ_PROVIDER_RECOVERY.md) for the new Pro requirement, current evidence and deferred recovery design. ListenBrainz direct similarity returned no parsed usable results for a recent seed and Levels; artist fallback was skipped by aggregate local reserve. No proven global ListenBrainz outage.
