@@ -74,6 +74,23 @@ class TagAuditActivity : AppCompatActivity() {
     private lateinit var genres: MaterialButton
     private lateinit var cancel: MaterialButton
     private lateinit var progress: LinearProgressIndicator
+    private lateinit var onlineSetupStatus: TextView
+    private lateinit var onlineResultsStatus: TextView
+    private lateinit var onlineSetupProgress: LinearProgressIndicator
+    private lateinit var onlineResultsProgress: LinearProgressIndicator
+    private val onlineHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val onlinePoll = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            if (!busy) updateOnlineStatus()
+            onlineHandler.postDelayed(this,2000)
+        }
+    }
+    private val notificationPermission = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) OnlineAuditNotification.update(applicationContext,!genreMode)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -95,6 +112,10 @@ class TagAuditActivity : AppCompatActivity() {
         genreScan.visibility = if (genreMode) View.VISIBLE else View.GONE
         onlineControl = skin.button(onlineTitle) { lookupGenres() }
         controls.addView(onlineControl)
+        onlineSetupStatus = skin.text(size=13f)
+        controls.addView(onlineSetupStatus)
+        onlineSetupProgress = skin.progress()
+        controls.addView(onlineSetupProgress)
         status = skin.text("Ready to scan", 14f, LibraryToolUi.TEXT, true)
         controls.addView(status)
         progress = skin.progress()
@@ -132,6 +153,10 @@ class TagAuditActivity : AppCompatActivity() {
         results.addView(skin.buttonRow(reviewSelected, setTags))
         genres = skin.button(onlineTitle) { lookupGenres() }
         results.addView(genres)
+        onlineResultsStatus = skin.text(size=13f)
+        results.addView(onlineResultsStatus)
+        onlineResultsProgress = skin.progress()
+        results.addView(onlineResultsProgress)
         selection = skin.text(size = 12f)
         results.addView(selection)
         empty = skin.text("No findings in this category.")
@@ -150,6 +175,42 @@ class TagAuditActivity : AppCompatActivity() {
         setContentView(screen)
         setBusy(false)
         updateFields()
+        updateOnlineStatus()
+        if (intent.getBooleanExtra("open_online_status",false)) {
+            intent.removeExtra("open_online_status")
+            onlineHandler.post { if (!isFinishing && !isDestroyed) lookupGenres() }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        onlineHandler.removeCallbacks(onlinePoll)
+        onlineHandler.post(onlinePoll)
+        // Refresh after returning from Android notification settings as well.
+        if (!busy) OnlineAuditNotification.update(applicationContext,!genreMode)
+    }
+    override fun onPause() {
+        onlineHandler.removeCallbacks(onlinePoll)
+        super.onPause()
+    }
+    private fun updateOnlineStatus() {
+        val state = runCatching { genreStore.state() }.getOrNull()
+        val message = state?.let { providerName+" · "+it.summary() }.orEmpty()
+        onlineSetupStatus.text = message
+        onlineResultsStatus.text = message
+        for (view in listOf(onlineSetupStatus,onlineResultsStatus))
+            view.visibility = if (state != null) View.VISIBLE else View.GONE
+        for (bar in listOf(onlineSetupProgress,onlineResultsProgress)) {
+            if (state != null && state.total>0) skin.progress(bar,state.done,state.total)
+            else bar.visibility = View.GONE
+        }
+        onlineControl.visibility = if (!busy && (genreBaseRows.isNotEmpty() || state!=null)) View.VISIBLE else View.GONE
+    }
+    private fun requestProgressPermission() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else OnlineAuditNotification.update(applicationContext,!genreMode)
     }
 
     private fun navigateBack() {
@@ -324,7 +385,7 @@ class TagAuditActivity : AppCompatActivity() {
         val review = totals[TagReviewPolicy.Category.REVIEW] ?: 0
         val missing = totals[TagReviewPolicy.Category.MISSING] ?: 0
         summary.text = rows.size.toString() + " tracks checked · " + safe + " safe · " +
-            review + " review · " + (totals[TagReviewPolicy.Category.REMOVABLE] ?: 0) + " removable · " + missing + " no suggestion" + if (genreLookupSummary.isNotBlank()) "\n" + genreLookupSummary else ""
+            review + " review · " + (totals[TagReviewPolicy.Category.REMOVABLE] ?: 0) + " removable · " + missing + " no suggestion"
         categoryButton.text = styledCategory(category, " (" + (totals[category] ?: 0) + ")  ▾")
         visible = rows.mapNotNull { row ->
             val items = row.items.filter(::shown)
@@ -586,7 +647,10 @@ class TagAuditActivity : AppCompatActivity() {
         }
         val resume = skin.button("Resume / retry") {
             val token = genreStore.resume()
-            if (token != null) GenreAuditWorker.schedule(applicationContext,token,metadata = !genreMode)
+            if (token != null) {
+                GenreAuditWorker.schedule(applicationContext,token,metadata = !genreMode)
+                requestProgressPermission()
+            }
         }
         val refresh = skin.button("Refresh review results") {
             dialog.dismiss()
@@ -595,6 +659,14 @@ class TagAuditActivity : AppCompatActivity() {
         content.addView(newCheck)
         content.addView(skin.buttonRow(pause,resume))
         content.addView(refresh)
+        val enableNotifications = skin.button("Enable progress notifications") {
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)) requestProgressPermission()
+            else startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))
+        }
+        content.addView(enableNotifications)
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         val update = object : Runnable {
             override fun run() {
@@ -607,6 +679,7 @@ class TagAuditActivity : AppCompatActivity() {
                 resume.isEnabled = current?.status in setOf("PAUSED","FAILED","RUNNING")
                 resume.text = if (current?.status == "RUNNING") "Restart worker" else "Resume / retry"
                 newCheck.isEnabled = current?.status != "RUNNING" && genreBaseRows.isNotEmpty()
+                enableNotifications.visibility = if (OnlineAuditNotification.permitted(this@TagAuditActivity)) View.GONE else View.VISIBLE
                 handler.postDelayed(this,2000)
             }
         }
@@ -667,6 +740,7 @@ class TagAuditActivity : AppCompatActivity() {
     }
 
     private fun startOnline(mode: String, queries: List<GenreAuditStore.Query>, blocked: Int, fresh: Boolean) {
+        requestProgressPermission()
         val token = begin("Saving online check…")
         task = worker.submit {
             try {
@@ -718,7 +792,7 @@ class TagAuditActivity : AppCompatActivity() {
                 post(token) {
                     acceptOnline(combined,state)
                     category = TagReviewPolicy.Category.REVIEW
-                    status.text = genreLookupSummary
+                    status.text = "Saved online results refreshed."
                     finishWork()
                 }
             } catch (_: Exception) {
@@ -775,6 +849,7 @@ class TagAuditActivity : AppCompatActivity() {
             appendEvent = true, eventOnly = true, category = GoneSmartRuntimeContract.CATEGORY_SYSTEM)
     }
     override fun onDestroy() {
+        onlineHandler.removeCallbacksAndMessages(null)
         generation++; task?.cancel(true); worker.shutdownNow()
         super.onDestroy()
     }

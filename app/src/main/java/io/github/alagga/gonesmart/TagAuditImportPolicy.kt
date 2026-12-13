@@ -55,7 +55,7 @@ internal object TagAuditImportPolicy {
         val clean = cleanTitle(MetadataTextRules.decodeImportEntities(track.title))
         val file = cleanTitle(MetadataTextRules.decodeImportEntities(track.filename))
         val fromTitle = split(clean)
-        val fromFile = split(file)
+        val fromFile = split(file.replace(Regex("""^\d{1,3}[.)]\s+"""), ""))
         val indexedMissingTitle = missing(track.title) || same(track.title, track.filename) ||
             (fromFile != null && same(clean, file))
         val indexedMissingArtist = missing(track.artist)
@@ -76,7 +76,7 @@ internal object TagAuditImportPolicy {
         // A filename-like title may already contain the right performers.
         // Confirm the embedded performer independently against indexed credits
         // or explicit named remix attribution, never just a matching filename.
-        val explicitRemix = fromTitle?.let { MetadataTextRules.remixerCreditFromTitle(it.title, ::known) }
+        val explicitRemix = fromTitle?.let { TagAuditRemixRules.fromTitle(it.title, ::known) }
         val remixMatches = explicitRemix?.let { credit ->
             TagAuditCreditRules.names(credit.name, ::known)?.let { names ->
                 names.isNotEmpty() && currentCredits.all { current -> names.any { same(it, current) } }
@@ -89,6 +89,17 @@ internal object TagAuditImportPolicy {
             !MetadataTextRules.linkMarker.containsMatchIn(fromTitle.artist) &&
             !MetadataTextRules.looseMarker.containsMatchIn(fromTitle.title) &&
             !MetadataTextRules.linkMarker.containsMatchIn(fromTitle.title)
+        // A literal filename stored in TIT2 is an import artefact. An exact
+        // complete split with a compilation placeholder can establish the title
+        // text without declaring the recovered performer independently verified.
+        val filenameTitle = placeholderCredit && corroborated && fromTitle != null &&
+            same(track.title,track.filename) &&
+            track.title.trim().matches(Regex("""(?i).+\.(mp3|wav|flac|m4a|aac|ogg|opus|aiff|wma)""")) &&
+            fromTitle.artist.any(Char::isLetter) &&
+            !MetadataTextRules.channel.containsMatchIn(fromTitle.artist) &&
+            !MetadataTextRules.linkMarker.containsMatchIn(fromTitle.artist) &&
+            !MetadataTextRules.looseMarker.containsMatchIn(fromTitle.artist) &&
+            !fromTitle.artist.contains('_')
         val paired = when {
             fromTitle != null && (artistMatches || corroborated || channelLike || indexedMissingArtist) -> fromTitle
             indexedMissingTitle -> fromFile
@@ -97,7 +108,7 @@ internal object TagAuditImportPolicy {
         if (paired != null) {
             finding("Title", track.title, paired.title,
                 "Embedded artist/title or filename fallback; preserve recording version",
-                if ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder) && corroborated && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
+                if ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder || filenameTitle) && corroborated && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
                     !MetadataTextRules.linkMarker.containsMatchIn(paired.title)) TagAuditConfidence.CLEAR_TEXT
                 else TagAuditConfidence.REVIEW)
             if (indexedMissingArtist || !artistMatches && (corroborated || channelLike || indexedMissingTitle)) {
@@ -105,7 +116,7 @@ internal object TagAuditImportPolicy {
                 val candidate = creditsOf(paired.artist)?.takeUnless {
                     MetadataTextRules.channel.containsMatchIn(paired.artist)
                 }?.let { names ->
-                    val remix = MetadataTextRules.remixerCreditFromTitle(paired.title, ::known)?.name
+                    val remix = TagAuditRemixRules.fromTitle(paired.title, ::known)?.name
                     val generic = indexedMissingArtist || channelLike ||
                         key(track.artist) in setOf("various artists", "various", "va")
                     val existing = if (generic) emptyList() else currentCredits
@@ -190,13 +201,35 @@ internal object TagAuditImportPolicy {
             if (commaCredits.isNotEmpty() && none { it.field == "Artist" }) {
                 val featured = MetadataTextRules.featuredCredits(track.title)
                     .flatMap { TagAuditCreditRules.names(it, ::known) ?: emptyList() }.map(::key).toSet()
-                val remixers = MetadataTextRules.remixerCreditFromTitle(track.title, ::known)
+                val remixers = TagAuditRemixRules.fromTitle(track.title, ::known)
                     ?.let { TagAuditCreditRules.names(it.name, ::known) }.orEmpty().map(::key).toSet()
                 val explicit = featured + remixers
                 val parts = commaCredits.associateWith { it.split(',').map(String::trim) }
+                fun simpleList(pieces: List<String>): Boolean = pieces.size in 2..8 && pieces.all { name ->
+                    !missing(name) && name.any(Char::isLetter) &&
+                        !name.contains(Regex("""[&+/;()\[\]]""")) &&
+                        !MetadataTextRules.explicitJoin.containsMatchIn(name) &&
+                        !MetadataTextRules.channel.containsMatchIn(name) &&
+                        !MetadataTextRules.linkMarker.containsMatchIn(name)
+                }
+                fun fileCorroborates(whole: String): Boolean {
+                    val fileWithoutNumber = file.replace(Regex("""^\d{1,3}[.)]\s+"""), "")
+                    val pair = split(fileWithoutNumber)
+                    return pair != null && same(pair.artist,whole) && same(pair.title,clean)
+                }
                 fun corroborated(pieces: List<String>) = pieces.all { name ->
                     known(name) || key(name) in explicit
-                } || pieces.drop(1).all { key(it) in featured }
+                } || pieces.drop(1).all { key(it) in featured } ||
+                    (simpleList(pieces) && (
+                        // A known/recurring artist with a different partner,
+                        // plus the same complete filename credit and title.
+                        (pieces.any { known(it) || evidence.recurringCollaborator(it) } &&
+                            fileCorroborates(pieces.joinToString(", "))) ||
+                        // Multiple varying collaborations independently support
+                        // the list syntax even when the filename has underscores.
+                        pieces.any { evidence.recurringCollaborator(it) } &&
+                            pieces.any(::known)
+                    ))
                 // Do not automatically split genuine compound names. Where the
                 // parts are not corroborated, expose the comma conversion for review.
                 val eligible = parts.filter { (whole, pieces) ->

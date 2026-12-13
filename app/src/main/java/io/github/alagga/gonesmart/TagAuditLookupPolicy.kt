@@ -32,7 +32,7 @@ internal object TagAuditLookupPolicy {
             evidence.knownElsewhere(name, track)
         val additional = MetadataTextRules.featuredCredits(title)
             .flatMap { TagAuditCreditRules.names(it, ::known).orEmpty() }.toMutableList()
-        val remix = MetadataTextRules.remixerCreditFromTitle(title, ::known)
+        val remix = TagAuditRemixRules.fromTitle(title, ::known)
         if (remix?.clear == true) additional.addAll(TagAuditCreditRules.names(remix.name, ::known).orEmpty())
         val original = credits.filterNot { c -> additional.any { MetadataTextRules.same(c, it) } }
         val narrowed = credits.size > 1 && original.size == 1

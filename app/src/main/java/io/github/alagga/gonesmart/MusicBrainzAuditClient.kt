@@ -31,7 +31,7 @@ internal class MusicBrainzAuditClient {
         private fun encode(s: String) = URLEncoder.encode(s,"UTF-8")
         private fun quoted(s: String) = "\"" + s.replace("\\","\\\\").replace("\"","\\\"") + "\""
     }
-    class HttpError(val status: Int) : Exception("MusicBrainz HTTP "+status)
+    class HttpError(val status: Int, val retryAfterMs: Long = 0L) : Exception("MusicBrainz HTTP "+status)
     fun failure(e: Exception): String = when(e) {
         is HttpError -> "MusicBrainz HTTP "+e.status
         is java.net.SocketTimeoutException -> "MusicBrainz request timed out"
@@ -42,17 +42,26 @@ internal class MusicBrainzAuditClient {
         else -> "MusicBrainz request failed ("+e.javaClass.simpleName+")"
     }
     private fun request(path: String): JSONObject = synchronized(rateLock) {
-        val delay = 1100L - (SystemClock.elapsedRealtime()-lastRequest)
+        val delay = 2200L - (SystemClock.elapsedRealtime()-lastRequest)
         if (delay > 0) Thread.sleep(delay)
         lastRequest = SystemClock.elapsedRealtime()
         val conn = URL("https://musicbrainz.org/ws/2/"+path).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 10000
             conn.readTimeout = 15000
-            conn.setRequestProperty("User-Agent","GoneSmart/0.5.0 (https://github.com/alagga/GoneSmart)")
+            conn.setRequestProperty("User-Agent","GoneSmart/"+BuildConfig.VERSION_NAME+" (https://github.com/alagga/GoneSmart)")
             conn.setRequestProperty("Accept","application/json")
             val status = conn.responseCode
-            if (status !in 200..299) throw HttpError(status)
+            if (status !in 200..299) {
+                val header = conn.getHeaderField("Retry-After")?.trim().orEmpty()
+                val seconds = header.toLongOrNull()?.coerceIn(0L,86400L)
+                val date = if (seconds == null) runCatching {
+                    java.time.ZonedDateTime.parse(header,java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
+                        .toInstant().toEpochMilli()
+                }.getOrNull() else null
+                val delayMs = seconds?.times(1000L) ?: date?.minus(System.currentTimeMillis())?.coerceIn(0L,86400000L) ?: 0L
+                throw HttpError(status,delayMs)
+            }
             val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { r ->
                 val out = StringBuilder()
                 val buf = CharArray(8192)
