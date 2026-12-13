@@ -66,13 +66,14 @@ internal object TagAuditPolicy {
         val originalCredits = track.artist.split(';').map(String::trim).filter(String::isNotBlank)
         fun canonical(name: String) = evidence.canonicalName(name,track) ?: evidence.currentDiacriticName(name,track)
         fun known(name: String) = originalCredits.any { MetadataTextRules.same(it, name) } ||
-            canonical(name) != null || evidence.repeatedLiteralName(name)
+            canonical(name) != null || evidence.repeatedLiteralName(name) || evidence.recurringRoleParticipant(name)
         fun resolveNames(value: String): List<String>? =
             (TagAuditCreditRules.names(value, ::known) ?: evidence.repeatedExplicitCollaboration(value))
                 ?.map { canonical(it) ?: it }
         val remixerMarker = Regex("""(?i)\b(?:remix|bootleg|rework)\b""")
         val hasRemix = remixerMarker.containsMatchIn(track.title) || remixerMarker.containsMatchIn(track.filename)
         val cleanTitle = TagAuditTextCleanup.title(track.title)
+        val cleanFile = TagAuditTextCleanup.title(track.filename)
         val remix = TagAuditRemixRules.fromTitle(cleanTitle, ::known)
             ?.takeUnless { suspicious.containsMatchIn(it.name) || TagAuditTextCleanup.hasLink(it.name) }
             ?.let { credit ->
@@ -102,9 +103,17 @@ internal object TagAuditPolicy {
             if (matches) TagAuditRemixRules.fromTitle(file, ::known)
                 ?.takeUnless { suspicious.containsMatchIn(it.name) } else null
         } else null
-        val remixNames = remix?.let { resolveNames(it.name) }
+        // Compare the exact written version credit in the filename and
+        // title, never just a shared substring or a fuzzy artist name.
+        val fileCredit = if (remix != null) TagAuditRemixRules.fromTitle(cleanFile,::known) else null
+        val explicitParts = remix?.let { TagAuditCreditRules.explicitCollaborationParts(it.name) }
+        val literalCollaboration = explicitParts?.takeIf {
+            fileCredit != null && MetadataTextRules.same(fileCredit.name,remix!!.name) &&
+                it.any(::known) && it.none { name -> MetadataTextRules.isEditionSuffix(name) }
+        }
+        val remixNames = remix?.let { resolveNames(it.name) ?: literalCollaboration }
         val clearRemix = remix != null && remixNames != null &&
-            (remix.clear || remixNames.all(::known) || evidence.repeatedExplicitCollaboration(remix.name) != null)
+            (remix.clear || remixNames.all(::known) || evidence.repeatedExplicitCollaboration(remix.name) != null || literalCollaboration != null)
         // Safe denotes the extracted identity, not permission to overwrite an
         // unknown raw TPE4. The eventual writer must read/compare raw frames.
         if (hasRemix && !track.title.contains(Regex("""(?i)\bmashup\b"""))) {

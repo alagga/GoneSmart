@@ -65,7 +65,7 @@ internal object TagAuditImportPolicy {
         val corroborated = fromTitle != null && fromFile != null &&
             same(fromTitle.artist, fromFile.artist) && same(fromTitle.title, fromFile.title)
         val currentCredits = track.artist.split(';').map(String::trim)
-        fun known(name: String) = currentCredits.any { same(it, name) } || evidence.canonicalName(name,track) != null || evidence.repeatedLiteralName(name)
+        fun known(name: String) = currentCredits.any { same(it, name) } || evidence.canonicalName(name,track) != null || evidence.repeatedLiteralName(name) || evidence.recurringRoleParticipant(name)
         fun creditsOf(value: String): List<String>? {
             val text = TagAuditTextCleanup.artistText(value,::known)
             if (Regex("""(?i)\s+amp\s+""").containsMatchIn(text) ||
@@ -101,12 +101,18 @@ internal object TagAuditImportPolicy {
             (embeddedKnown || TagAuditCreditRules.explicitFeatureCredits(fromTitle.artist,::known) != null)
         val fileHasPrefix = fromTitle != null && fromFile != null &&
             sameCredit(fromTitle.artist,fromFile.artist)
+        val fileIsTitleOnly = fromTitle != null &&
+            same(numbered(file),fromTitle.title)
         val literalFilename = same(track.title,track.filename) &&
             track.title.trim().matches(Regex("""(?i).+\.(mp3|wav|flac|m4a|aac|ogg|opus|aiff|wma)"""))
-        val trustedPrefix = (artistMatches || explicitPrefix) && (corroborated || fileHasPrefix)
+        val trustedPrefix = (artistMatches || explicitPrefix) && (corroborated || fileHasPrefix || fileIsTitleOnly)
         val versionMatchesCurrent = remixMatches && corroborated && explicitRemix?.clear == true
         val placeholderCredit = key(track.artist) in setOf("various artists","various","va")
-        val verifiedPlaceholder = placeholderCredit && embeddedKnown && corroborated &&
+        val cohortImport = evidence.trustedLiteralImport(track) && fromTitle != null &&
+            TagAuditCreditRules.cleanLiteralNames(fromTitle.artist,::known) != null &&
+            corroborated && !TagAuditTextCleanup.hasLink(fromTitle.title) &&
+            !MetadataTextRules.looseMarker.containsMatchIn(fromTitle.title)
+        val verifiedPlaceholder = placeholderCredit && (embeddedKnown || cohortImport) && corroborated &&
             fromTitle != null && !MetadataTextRules.channel.containsMatchIn(fromTitle.artist) &&
             !TagAuditTextCleanup.hasLink(fromTitle.artist) &&
             !MetadataTextRules.looseMarker.containsMatchIn(fromTitle.title) &&
@@ -135,7 +141,12 @@ internal object TagAuditImportPolicy {
         val numberedTitleOnly = file != numbered(file) && same(numbered(file),clean) &&
             !literalFilename && !placeholderCredit && !indexedMissingArtist && !channelLike &&
             !artistMatches && !embeddedKnown && !remixMatches && !explicitPrefix
+        // A named/generic dash mix is a version label, not a second track.
+        val dashMix = fromTitle != null && !artistMatches && !embeddedKnown &&
+            !placeholderCredit && !indexedMissingArtist && !channelLike &&
+            Regex("""(?i)\b(?:mix|edit|version|dub|remix|bootleg|rework)\s*$""").containsMatchIn(fromTitle.title)
         val paired = when {
+            dashMix -> null
             numberedTitleOnly -> null
             reversed -> PairCandidate(fromTitle!!.title,fromTitle.artist)
             reversedShape -> null
@@ -157,7 +168,7 @@ internal object TagAuditImportPolicy {
                 if ((trustedPrefix || versionMatchesCurrent || ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder || filenameTitle || reversed || polluted.isNotEmpty()) && corroborated)) && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
                     !TagAuditTextCleanup.hasLink(paired.title)) TagAuditConfidence.CLEAR_TEXT
                 else TagAuditConfidence.REVIEW)
-            if (indexedMissingArtist || !artistMatches && (corroborated || explicitPrefix && fileHasPrefix || channelLike || indexedMissingTitle)) {
+            if (indexedMissingArtist || !artistMatches && (corroborated || explicitPrefix && (fileHasPrefix || fileIsTitleOnly) || channelLike || indexedMissingTitle)) {
                 // Never propose replacing multiple existing credits or a compound inferred name.
                 val candidate = creditsOf(paired.artist)?.takeUnless {
                     MetadataTextRules.channel.containsMatchIn(paired.artist)
@@ -211,7 +222,7 @@ internal object TagAuditImportPolicy {
                 MetadataTextRules.emptyBracket.containsMatchIn(track.title) || MetadataTextRules.white.replace(track.title, " ") != track.title) {
                 finding("Title", track.title, null, "Possible import or formatting artefact; verify intended title")
             } else if (fromTitle == null && separator.containsMatchIn(clean) &&
-                (channelLike || indexedMissingArtist || same(clean, file))) {
+                (channelLike || indexedMissingArtist || (same(clean, file) && !dashMix))) {
                 finding("Title", track.title, null, "Ambiguous artist/title separators; manual review")
             }
             if (indexedMissingArtist) {

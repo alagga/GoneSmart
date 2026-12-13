@@ -33,7 +33,7 @@ internal class MusicBrainzAuditClient {
         private fun quoted(s: String) = "\"" + s.replace("\\","\\\\").replace("\"","\\\"") + "\""
     }
     private val loggedStages = mutableSetOf<MusicBrainzAuditDiagnostics.Stage>()
-    class HttpError(val status: Int, val retryAfterMs: Long = 0L) : Exception("MusicBrainz HTTP "+status)
+    class HttpError(val status: Int, val retryAfterMs: Long = 0L, val zone: String = "not-reported") : Exception("MusicBrainz HTTP "+status)
     fun failure(e: Exception): String = when(e) {
         is HttpError -> "MusicBrainz HTTP "+e.status
         is java.net.SocketTimeoutException -> "MusicBrainz request timed out"
@@ -68,9 +68,10 @@ internal class MusicBrainzAuditClient {
                         .toInstant().toEpochMilli()
                 }.getOrNull() else null
                 val delayMs = seconds?.times(1000L) ?: date?.minus(System.currentTimeMillis())?.coerceIn(0L,86400000L) ?: 0L
+                val zone = MusicBrainzAuditDiagnostics.rateLimitZone(conn.getHeaderField("X-RateLimit-Zone"))
                 Log.w("GoneSmart",MusicBrainzAuditDiagnostics.httpLine(stage,status,
-                    SystemClock.elapsedRealtime()-started,conn.contentType,delayMs))
-                throw HttpError(status,delayMs)
+                    SystemClock.elapsedRealtime()-started,conn.contentType,delayMs,conn.getHeaderField("X-RateLimit-Zone")))
+                throw HttpError(status,delayMs,zone)
             }
             val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { r ->
                 val out = StringBuilder()
