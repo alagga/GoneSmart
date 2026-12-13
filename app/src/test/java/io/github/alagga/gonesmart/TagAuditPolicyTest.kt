@@ -114,10 +114,10 @@ class TagAuditPolicyTest {
     }
 
     @Test fun unfamiliarEditionSuffixIsNotAutomaticallyGreen() {
-        val t = track(title = "Song (Avicii Killer Remix)")
+        val t = track(title = "Song (Avicii Unfamiliar Edition Remix)")
         val known = track(artist = "Avicii").copy(key = "catalog")
         val finding = TagAuditPolicy.inspect(t, TagAuditArtistEvidence(listOf(t, known))).single { it.field == "Remixer" }
-        assertEquals("Avicii Killer", finding.proposed)
+        assertEquals("Avicii Unfamiliar Edition", finding.proposed)
         assertEquals(TagAuditConfidence.REVIEW, finding.confidence)
     }
 

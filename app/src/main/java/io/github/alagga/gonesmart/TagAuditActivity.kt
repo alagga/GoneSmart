@@ -186,6 +186,8 @@ class TagAuditActivity : AppCompatActivity() {
         super.onResume()
         onlineHandler.removeCallbacks(onlinePoll)
         onlineHandler.post(onlinePoll)
+        // Refresh after returning from Android notification settings as well.
+        if (!busy) OnlineAuditNotification.update(applicationContext,!genreMode)
     }
     override fun onPause() {
         onlineHandler.removeCallbacks(onlinePoll)

@@ -18,7 +18,7 @@ class TagAuditSixthExportTest {
         assertFalse(TagAuditPolicy.inspect(compound,knownCompound).any { it.field=="Artist" })
     }
     @Test fun editionSuffixesRequireKnownFullArtistOrCompound() {
-        for ((label,expected) in mapOf("Avicii's Encore Remix" to "Avicii","Avicii Encore Bootleg" to "Avicii",
+        for ((label,expected) in mapOf("Avicii's Encore Remix" to "Avicii","Avicii Encore Bootleg" to "Avicii","Avicii Killer Remix" to "Avicii",
             "Riva Starr Paradise Garage Remix" to "Riva Starr","MYNC Stadium Remix" to "MYNC",
             "Eric Prydz Private Remix" to "Eric Prydz","Twinsick Full Remix" to "Twinsick",
             "NEFFEX Festival Trap Remix" to "NEFFEX","Dash Berlin Ultra Miami Rework" to "Dash Berlin",
