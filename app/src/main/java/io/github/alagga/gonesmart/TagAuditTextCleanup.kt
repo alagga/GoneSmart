@@ -2,7 +2,7 @@ package io.github.alagga.gonesmart
 
 /** Audit-only import suffixes. Never use these to simplify playback identity. */
 internal object TagAuditTextCleanup {
-    private val url = """(?:(?:https?://|www\.)[^\s\[\]()]+|(?:deepdj\.org|dancedj\.club|cmp3\.eu|technobase\.fm)(?:/[^\s\[\]()]*)?)"""
+    private val url = """(?:(?:https?://|www\.)[^\s\[\]()]+|(?:deepdj\.org|dancedj\.club|cmp3\.eu|technobase\.fm|bacauhousemafia\.ro|cahulhousemafia\.net)(?:/[^\s\[\]()]*)?)"""
     private val trailingUrl = Regex("""(?i)(?:\s+|\s*_\s*|\s*[–—-]\s+)(?:(?:by|@)\s*)?(?:\[\s*$url\s*\]|\(\s*$url\s*\)|$url)\s*$""")
     private val promo = """(?:out now!?|free (?:download!?|dl|track)|copyright free|premiere\s*-\s*free|buy\s*=\s*free download|buy2free dl|monstercat official music video)"""
     private val promoSuffix = Regex("""(?i)\s*(?:\[\s*$promo\s*\]|\(\s*$promo\s*\))(?:\s+(?:by|played by)(?:\s+[^()\[\]]{0,80})?|\s+b)?\s*$""")
@@ -10,8 +10,9 @@ internal object TagAuditTextCleanup {
     private val supportedBy = Regex("""(?i)\s+\*supported by [^*]{1,60}\*\s*$""")
     private val audioExt = Regex("""(?i)\.(?:mp3|flac|m4a|aac|ogg|opus|wav|aiff|wma)$""")
     private val looseAmp = Regex("""(?i)\s+amp\s+""")
+    fun isStandaloneSite(value: String) = Regex("""(?i)$url""").matches(value.trim())
     fun hasLink(value: String) = MetadataTextRules.linkMarker.containsMatchIn(value) ||
-        Regex("""(?i)(?:\bdeepdj\.org\b|\bdancedj\.club\b|\bcmp3\.eu\b|\btechnobase\.fm\b)""").containsMatchIn(value)
+        Regex("""(?i)(?:\bdeepdj\.org\b|\bdancedj\.club\b|\bcmp3\.eu\b|\btechnobase\.fm|bacauhousemafia\.ro|cahulhousemafia\.net\b)""").containsMatchIn(value)
     /** Exact trailing markers only; middle-of-title URLs remain manual. */
     fun explicit(value: String): String {
         var current = MetadataTextRules.decodeImportEntities(value.trim())

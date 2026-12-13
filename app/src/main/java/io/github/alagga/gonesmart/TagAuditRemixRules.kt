@@ -22,6 +22,25 @@ internal object TagAuditRemixRules {
         if (punctuationOnly.matches(raw) || MetadataTextRules.missing(raw) ||
             raw.endsWith("&") || raw.endsWith("+") || raw.endsWith(",")) return null
         if (known(raw)) return credit.copy(name=raw,clear=true)
+        if (raw.matches(Regex("""(?i)(?:drum\s*(?:&|and)\s*bass|dnb|hardstyle|dubstep|house|trance|techno|festival trap)(?:\s+vip)?"""))) return null
+        // Some imports lose a literal ampersand, leaving a doubled space.
+        // Restore only a unique split into independently known artists.
+        val spaced = credit.name.trim()
+        val gap = Regex("""\s{2,}""").findAll(spaced).toList()
+        if (gap.size == 1) {
+            val a = spaced.substring(0,gap.single().range.first).trim()
+            val b = spaced.substring(gap.single().range.last+1).trim()
+            if (known(a) && known(b)) return MetadataTextRules.Credit("$a & $b",true)
+        }
+        // The same evidence permits a unique ordinary space split only
+        // when both resulting complete names are independently indexed.
+        val candidates = raw.indices.filter { raw[it].isWhitespace() }.map {
+            raw.substring(0,it).trim() to raw.substring(it).trim()
+        }.filter { (a,b) -> known(a) && known(b) }
+        if (candidates.size == 1 && !raw.contains(Regex("""[&+,/]|(?i:\s+(?:and|vs\.?|x|meets|with)\s+)"""))) {
+            val (a,b) = candidates.single()
+            return MetadataTextRules.Credit("$a & $b",false)
+        }
         fun proven(name: String): Boolean =
             known(name) || TagAuditCreditRules.names(name,known)?.let { it.size > 1 && it.all(known) } == true
         // Explicit possessive boundaries or a complete observed edition suffix.
@@ -32,6 +51,17 @@ internal object TagAuditRemixRules {
             val suffix = raw.substring(i).trim().trim('\'','"','’','“','”','.').trim()
             if (MetadataTextRules.key(suffix) in modifiers && !known(suffix) && proven(prefix))
                 return MetadataTextRules.Credit(prefix,true)
+            // Explicit possessive + recognized edition wording is useful
+            // even without a known owner, but not safe identity evidence.
+            if ((raw.substring(0,i).endsWith("'s") || raw.substring(0,i).endsWith("’s")) &&
+                MetadataTextRules.key(suffix) in modifiers && !known(suffix) && prefix.isNotBlank())
+                return MetadataTextRules.Credit(prefix,false)
+            // A terminal VIP/Official modifier must not become a name.
+            // If part of a compound is unverified, keep the full credit
+            // text without this marker as a review candidate.
+            if (MetadataTextRules.key(suffix) in setOf("vip","official","hardstyle","dnb") &&
+                !known(suffix) && prefix.any(Char::isLetter) && !prefix.endsWith("&"))
+                return MetadataTextRules.Credit(prefix,false)
         }
         // A clearly named bracketed multiword artist is already safe extraction
         // when no competing known prefix/compound or edition ambiguity exists.

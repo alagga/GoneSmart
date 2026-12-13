@@ -58,6 +58,15 @@ class TagAuditSeventhExportTest {
         assertEquals("Sentido (Original Mix)",findings.single { it.field=="Title" }.proposed)
         assertEquals("Steve Angello",findings.single { it.field=="Artist" }.proposed)
     }
+    @Test fun pollutedEmbeddedArtistDoesNotSurviveConfirmedRecovery() {
+        val r=row("Mesto - Step Up Your Game Dancedj.club","Mesto - Step Up Your Game DANCEDJ.CLUB",
+            "Mesto - Step Up Your Game DANCEDJ.CLUB.mp3")
+        val evidence=TagAuditArtistEvidence(listOf(r,row("Mesto","Other",key="2")))
+        val f=TagAuditPolicy.inspect(r,evidence)
+        assertEquals("Step Up Your Game",f.single { it.field=="Title" }.proposed)
+        assertEquals("Mesto",f.single { it.field=="Artist" }.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT,f.single { it.field=="Artist" }.confidence)
+    }
     @Test fun repeatedSingleNameCreditsAreNotTruncatedOrBlindlySplit() {
         val r=row("Artist","Song (Beau Collins Remix)")
         val other=row("Other","Different (Beau Collins Remix)",key="2")

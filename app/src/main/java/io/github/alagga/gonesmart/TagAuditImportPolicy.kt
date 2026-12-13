@@ -112,16 +112,27 @@ internal object TagAuditImportPolicy {
         val reversed = fromTitle != null && corroborated && placeholderCredit &&
             Regex("""(?i)[(\[][^()\[\]]*\b(?:mix|remix|bootleg|edit|version)[)\]]$""").containsMatchIn(fromTitle.artist) &&
             creditsOf(fromTitle.title)?.all(::known) == true
+        val reversedShape = fromTitle != null &&
+            Regex("""(?i)[(\[][^()\[\]]*\b(?:mix|remix|bootleg|edit|version)[)\]]$""").containsMatchIn(fromTitle.artist)
         val paired = when {
             reversed -> PairCandidate(fromTitle!!.title,fromTitle.artist)
+            reversedShape -> null
             fromTitle != null && (artistMatches || corroborated || channelLike || indexedMissingArtist) -> fromTitle
             indexedMissingTitle -> fromFile
             else -> null
         }
         if (paired != null) {
+            fun isPollutedOldCredit(old: String): Boolean {
+                if (!TagAuditTextCleanup.hasLink(old) || !corroborated || creditsOf(paired.artist)?.all(::known) != true) return false
+                if (TagAuditTextCleanup.isStandaloneSite(old)) return true
+                val embedded = split(cleanTitle(old)) ?: return false
+                return same(embedded.title,paired.title) &&
+                    creditsOf(embedded.artist)?.all { name -> creditsOf(paired.artist)?.any { same(it,name) } == true } == true
+            }
+            val polluted = currentCredits.filter(::isPollutedOldCredit)
             finding("Title", track.title, paired.title,
                 "Embedded artist/title or filename fallback; preserve recording version",
-                if ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder || filenameTitle || reversed) && corroborated && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
+                if ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder || filenameTitle || reversed || polluted.isNotEmpty()) && corroborated && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
                     !TagAuditTextCleanup.hasLink(paired.title)) TagAuditConfidence.CLEAR_TEXT
                 else TagAuditConfidence.REVIEW)
             if (indexedMissingArtist || !artistMatches && (corroborated || channelLike || indexedMissingTitle)) {
@@ -132,7 +143,7 @@ internal object TagAuditImportPolicy {
                     val remix = TagAuditRemixRules.fromTitle(paired.title, ::known)?.name
                     val generic = indexedMissingArtist || channelLike ||
                         key(track.artist) in setOf("various artists", "various", "va")
-                    val existing = if (generic) emptyList() else currentCredits
+                    val existing = if (generic) emptyList() else currentCredits.filterNot { it in polluted }
                     // A legacy uploader may be the actual remixer. Preserve it
                     // and all current non-placeholder credits in the proposal.
                     (names + existing.filterNot { old -> names.any { sameCredit(it,old) } } +
@@ -141,7 +152,7 @@ internal object TagAuditImportPolicy {
                 }
                 finding("Artist", track.artist, candidate,
                     "Possible uploader or missing artist; preserve explicit recording credits",
-                    if (candidate != null && corroborated && ((remixMatches && embeddedKnown) || verifiedPlaceholder || reversed) &&
+                    if (candidate != null && corroborated && ((remixMatches && embeddedKnown) || verifiedPlaceholder || reversed || polluted.isNotEmpty()) &&
                         !TagAuditTextCleanup.hasLink(paired.title) &&
                         !MetadataTextRules.looseMarker.containsMatchIn(paired.title)) TagAuditConfidence.CLEAR_TEXT
                     else TagAuditConfidence.REVIEW)
@@ -221,7 +232,7 @@ internal object TagAuditImportPolicy {
                 val explicit = featured + remixers
                 val parts = commaCredits.associateWith { it.split(',').map(String::trim) }
                 fun simpleList(pieces: List<String>): Boolean = pieces.size in 2..8 && pieces.all { name ->
-                    !missing(name) && name.any(Char::isLetter) &&
+                    !missing(name) && (name.any(Char::isLetter) || name.matches(Regex("""\d{2,3}"""))) &&
                         !name.contains(Regex("""[&+/;()\[\]]""")) &&
                         !MetadataTextRules.explicitJoin.containsMatchIn(name) &&
                         !MetadataTextRules.channel.containsMatchIn(name) &&
@@ -230,7 +241,13 @@ internal object TagAuditImportPolicy {
                 fun fileCorroborates(whole: String): Boolean {
                     val fileWithoutNumber = file.replace(Regex("""^\d{1,3}[.)]\s+"""), "")
                     val pair = split(fileWithoutNumber)
-                    return pair != null && same(pair.artist,whole) && same(pair.title,clean)
+                    if (pair != null && same(pair.artist,whole) && same(pair.title,clean)) return true
+                    // Some downloads flatten the exact complete credit and
+                    // title to underscores without a dash. Compare only.
+                    fun importKey(value: String) = key(value.replace('_',' '))
+                        .replace(Regex("""\s*,\s*"""),", ").replace(Regex("""\s+""")," ")
+                    return file.contains('_') &&
+                        importKey(numbered(file)) == importKey("$whole $clean")
                 }
                 fun corroborated(pieces: List<String>) = pieces.all { name ->
                     known(name) || key(name) in explicit

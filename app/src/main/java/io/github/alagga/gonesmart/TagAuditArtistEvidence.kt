@@ -10,6 +10,7 @@ internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList())
     private val aliases = mutableMapOf<String, MutableMap<String,String>>()
     private val remixTitles = mutableMapOf<String, MutableSet<String>>()
     private fun aliasKey(name: String) = MetadataTextRules.key(name)
+        .replace(Regex("""(?i)\s+and\s+"""), "&")
         .replace(Regex("""\s*([&+])\s*"""), "$1")
     init {
         for (track in tracks) {

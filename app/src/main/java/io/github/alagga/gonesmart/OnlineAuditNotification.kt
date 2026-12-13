@@ -19,9 +19,13 @@ internal object OnlineAuditNotification {
         (Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED) &&
             context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
-    fun update(context: Context, metadata: Boolean) {
+    fun clear(context: Context, metadata: Boolean) {
+        context.getSystemService(NotificationManager::class.java).cancel(if (metadata) 2411 else 2412)
+    }
+    fun update(context: Context, metadata: Boolean, activeOnly: Boolean = false) {
         try {
             val state = GenreAuditStore.get(context,metadata).state() ?: return
+            if (activeOnly && state.status != "RUNNING") return
             val manager = context.getSystemService(NotificationManager::class.java)
             val id = if (metadata) 2411 else 2412
             if (!permitted(context)) return
