@@ -1,6 +1,7 @@
 package io.github.alagga.gonesmart
 
 import android.os.SystemClock
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -31,6 +32,7 @@ internal class MusicBrainzAuditClient {
         private fun encode(s: String) = URLEncoder.encode(s,"UTF-8")
         private fun quoted(s: String) = "\"" + s.replace("\\","\\\\").replace("\"","\\\"") + "\""
     }
+    private val loggedStages = mutableSetOf<MusicBrainzAuditDiagnostics.Stage>()
     class HttpError(val status: Int, val retryAfterMs: Long = 0L) : Exception("MusicBrainz HTTP "+status)
     fun failure(e: Exception): String = when(e) {
         is HttpError -> "MusicBrainz HTTP "+e.status
@@ -41,17 +43,23 @@ internal class MusicBrainzAuditClient {
         is org.json.JSONException -> "MusicBrainz returned an unreadable response"
         else -> "MusicBrainz request failed ("+e.javaClass.simpleName+")"
     }
-    private fun request(path: String): JSONObject = synchronized(rateLock) {
+    private fun request(stage: MusicBrainzAuditDiagnostics.Stage, path: String): JSONObject = synchronized(rateLock) {
         val delay = 2200L - (SystemClock.elapsedRealtime()-lastRequest)
         if (delay > 0) Thread.sleep(delay)
         lastRequest = SystemClock.elapsedRealtime()
+        val started = SystemClock.elapsedRealtime()
         val conn = URL("https://musicbrainz.org/ws/2/"+path).openConnection() as HttpURLConnection
+        var responseStatus = 0
         try {
+            // A metadata query is consented for MusicBrainz only. Do not
+            // silently follow unexpected redirects to another endpoint.
+            conn.instanceFollowRedirects = false
             conn.connectTimeout = 10000
             conn.readTimeout = 15000
             conn.setRequestProperty("User-Agent","GoneSmart/"+BuildConfig.VERSION_NAME+" (https://github.com/alagga/GoneSmart)")
             conn.setRequestProperty("Accept","application/json")
             val status = conn.responseCode
+            responseStatus = status
             if (status !in 200..299) {
                 val header = conn.getHeaderField("Retry-After")?.trim().orEmpty()
                 val seconds = header.toLongOrNull()?.coerceIn(0L,86400L)
@@ -60,6 +68,8 @@ internal class MusicBrainzAuditClient {
                         .toInstant().toEpochMilli()
                 }.getOrNull() else null
                 val delayMs = seconds?.times(1000L) ?: date?.minus(System.currentTimeMillis())?.coerceIn(0L,86400000L) ?: 0L
+                Log.w("GoneSmart",MusicBrainzAuditDiagnostics.httpLine(stage,status,
+                    SystemClock.elapsedRealtime()-started,conn.contentType,delayMs))
                 throw HttpError(status,delayMs)
             }
             val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { r ->
@@ -73,19 +83,27 @@ internal class MusicBrainzAuditClient {
                 }
                 out.toString()
             }
-            JSONObject(text)
+            val json = JSONObject(text)
+            if (loggedStages.add(stage)) Log.i("GoneSmart",MusicBrainzAuditDiagnostics.httpLine(stage,status,
+                SystemClock.elapsedRealtime()-started,conn.contentType,0L))
+            json
+        } catch (e: Exception) {
+            if (e !is HttpError) Log.w("GoneSmart","MB FAILURE | stage="+stage.label+
+                " | status="+responseStatus+" | category="+MusicBrainzAuditDiagnostics.failureCategory(e)+
+                " | elapsedMs="+(SystemClock.elapsedRealtime()-started))
+            throw e
         } finally { conn.disconnect() }
     }
     fun lookup(artist: String,title: String): MetadataOnlinePolicy.Result {
         val query = "recording:"+quoted(title)+" AND artist:"+quoted(artist.substringBefore(';').trim())
-        val search = request("recording/?query="+encode(query)+"&limit=25&fmt=json")
+        val search = request(MusicBrainzAuditDiagnostics.Stage.SEARCH,"recording/?query="+encode(query)+"&limit=25&fmt=json")
         val rows = objects(search.optJSONArray("recordings"))
         val exact = rows.filter { matches(it,artist,title) }.distinctBy { it.optString("id") }
         if (search.optInt("count",rows.size) > rows.size)
             return MetadataOnlinePolicy.Result(null,"search truncated; identity not unique")
         val id = exact.singleOrNull()?.optString("id")?.takeIf { uuid.matches(it) }
             ?: return MetadataOnlinePolicy.Result(null,if (exact.size > 1) "ambiguous exact recordings" else "no exact recording")
-        val detail = request("recording/"+id+"?inc=artist-credits+releases+artist-rels+work-rels+work-level-rels&fmt=json")
+        val detail = request(MusicBrainzAuditDiagnostics.Stage.DETAIL,"recording/"+id+"?inc=artist-credits+releases+artist-rels+work-rels+work-level-rels&fmt=json")
         if (detail.optString("id")!=id || !matches(detail,artist,title))
             return MetadataOnlinePolicy.Result(null,"provider identity mismatch")
         val relations = objects(detail.optJSONArray("relations"))

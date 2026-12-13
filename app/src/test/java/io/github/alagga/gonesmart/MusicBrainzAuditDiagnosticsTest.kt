@@ -1,0 +1,28 @@
+package io.github.alagga.gonesmart
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class MusicBrainzAuditDiagnosticsTest {
+    @Test fun distinguishesServiceUnavailableFromRateLimitAndRedirect() {
+        assertEquals("service-unavailable-or-throttled",MusicBrainzAuditDiagnostics.httpCategory(503))
+        assertEquals("rate-limited",MusicBrainzAuditDiagnostics.httpCategory(429))
+        assertEquals("redirect",MusicBrainzAuditDiagnostics.httpCategory(302))
+        assertEquals("access-denied",MusicBrainzAuditDiagnostics.httpCategory(403))
+        assertEquals("dns",MusicBrainzAuditDiagnostics.failureCategory(java.net.UnknownHostException("private.example")))
+    }
+    @Test fun sanitizesHeaderValuesAndDistinguishesRequestStages() {
+        val line=MusicBrainzAuditDiagnostics.httpLine(MusicBrainzAuditDiagnostics.Stage.SEARCH,503,412,
+            "text/html; private-token=secret",60000)
+        assertTrue(line.contains("stage=recording-search"))
+        assertTrue(line.contains("status=503"))
+        assertTrue(line.contains("content=html"))
+        assertTrue(line.contains("retryAfterMs=60000"))
+        assertFalse(line.contains("secret"))
+        val detail=MusicBrainzAuditDiagnostics.httpLine(MusicBrainzAuditDiagnostics.Stage.DETAIL,200,125,
+            "https://private.example/query",0)
+        assertTrue(detail.contains("stage=recording-detail"))
+        assertTrue(detail.contains("content=other"))
+        assertFalse(detail.contains("private.example"))
+    }
+}

@@ -1,0 +1,40 @@
+package io.github.alagga.gonesmart
+
+/** Fixed categories only: no raw response headers, paths, query strings or identities. */
+internal object MusicBrainzAuditDiagnostics {
+    enum class Stage(val label: String) { SEARCH("recording-search"), DETAIL("recording-detail") }
+
+    fun httpCategory(status: Int) = when {
+        status in 200..299 -> "success"
+        status in 300..399 -> "redirect"
+        status == 401 || status == 403 -> "access-denied"
+        status == 429 -> "rate-limited"
+        status == 503 -> "service-unavailable-or-throttled"
+        status == 408 -> "request-timeout"
+        status in 500..599 -> "server-error"
+        status in 400..499 -> "client-error"
+        else -> "unexpected-status"
+    }
+
+    fun contentCategory(value: String?) = when (value?.substringBefore(';')?.trim()?.lowercase(java.util.Locale.ROOT)) {
+        null, "" -> "absent"
+        "application/json", "application/problem+json" -> "json"
+        "text/html", "application/xhtml+xml" -> "html"
+        "application/xml", "text/xml" -> "xml"
+        "text/plain" -> "plain-text"
+        else -> "other"
+    }
+
+    fun failureCategory(e: Exception) = when(e) {
+        is java.net.SocketTimeoutException -> "timeout"
+        is java.net.UnknownHostException -> "dns"
+        is javax.net.ssl.SSLException -> "tls"
+        is java.io.IOException -> "io"
+        else -> "parse-or-client"
+    }
+
+    fun httpLine(stage: Stage, status: Int, elapsedMs: Long, contentType: String?, retryAfterMs: Long) =
+        "MB HTTP | stage="+stage.label+" | status="+status+" | category="+httpCategory(status)+
+            " | elapsedMs="+elapsedMs.coerceAtLeast(0)+" | content="+contentCategory(contentType)+
+            " | retryAfterMs="+retryAfterMs.coerceAtLeast(0)
+}
