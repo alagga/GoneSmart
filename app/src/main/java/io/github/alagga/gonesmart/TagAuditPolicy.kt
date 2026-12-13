@@ -65,7 +65,7 @@ internal object TagAuditPolicy {
         fun resolveNames(value: String): List<String>? = TagAuditCreditRules.names(value, ::known)
         val remixerMarker = Regex("""(?i)\b(?:remix|bootleg|rework)\b""")
         val hasRemix = remixerMarker.containsMatchIn(track.title) || remixerMarker.containsMatchIn(track.filename)
-        val remix = MetadataTextRules.remixerCreditFromTitle(track.title, ::known)
+        val remix = TagAuditRemixRules.fromTitle(track.title, ::known)
             ?.takeUnless { suspicious.containsMatchIn(it.name) }
         // A filename can identify a missing version only if its complete
         // artist/title prefix agrees with the indexed identity. Review only.
@@ -79,7 +79,7 @@ internal object TagAuditPolicy {
                 MetadataTextRules.same(prefix, name + " - " + track.title) ||
                     MetadataTextRules.same(prefix, name + " – " + track.title)
             }
-            if (matches) MetadataTextRules.remixerCreditFromTitle(file, ::known)
+            if (matches) TagAuditRemixRules.fromTitle(file, ::known)
                 ?.takeUnless { suspicious.containsMatchIn(it.name) } else null
         } else null
         val remixNames = remix?.let { resolveNames(it.name) }

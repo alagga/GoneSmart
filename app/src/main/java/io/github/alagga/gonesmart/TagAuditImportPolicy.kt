@@ -76,7 +76,7 @@ internal object TagAuditImportPolicy {
         // A filename-like title may already contain the right performers.
         // Confirm the embedded performer independently against indexed credits
         // or explicit named remix attribution, never just a matching filename.
-        val explicitRemix = fromTitle?.let { MetadataTextRules.remixerCreditFromTitle(it.title, ::known) }
+        val explicitRemix = fromTitle?.let { TagAuditRemixRules.fromTitle(it.title, ::known) }
         val remixMatches = explicitRemix?.let { credit ->
             TagAuditCreditRules.names(credit.name, ::known)?.let { names ->
                 names.isNotEmpty() && currentCredits.all { current -> names.any { same(it, current) } }
@@ -105,7 +105,7 @@ internal object TagAuditImportPolicy {
                 val candidate = creditsOf(paired.artist)?.takeUnless {
                     MetadataTextRules.channel.containsMatchIn(paired.artist)
                 }?.let { names ->
-                    val remix = MetadataTextRules.remixerCreditFromTitle(paired.title, ::known)?.name
+                    val remix = TagAuditRemixRules.fromTitle(paired.title, ::known)?.name
                     val generic = indexedMissingArtist || channelLike ||
                         key(track.artist) in setOf("various artists", "various", "va")
                     val existing = if (generic) emptyList() else currentCredits
@@ -190,13 +190,35 @@ internal object TagAuditImportPolicy {
             if (commaCredits.isNotEmpty() && none { it.field == "Artist" }) {
                 val featured = MetadataTextRules.featuredCredits(track.title)
                     .flatMap { TagAuditCreditRules.names(it, ::known) ?: emptyList() }.map(::key).toSet()
-                val remixers = MetadataTextRules.remixerCreditFromTitle(track.title, ::known)
+                val remixers = TagAuditRemixRules.fromTitle(track.title, ::known)
                     ?.let { TagAuditCreditRules.names(it.name, ::known) }.orEmpty().map(::key).toSet()
                 val explicit = featured + remixers
                 val parts = commaCredits.associateWith { it.split(',').map(String::trim) }
+                fun simpleList(pieces: List<String>): Boolean = pieces.size in 2..8 && pieces.all { name ->
+                    !missing(name) && name.any(Char::isLetter) &&
+                        !name.contains(Regex("""[&+/;()\[\]]""")) &&
+                        !MetadataTextRules.explicitJoin.containsMatchIn(name) &&
+                        !MetadataTextRules.channel.containsMatchIn(name) &&
+                        !MetadataTextRules.linkMarker.containsMatchIn(name)
+                }
+                fun fileCorroborates(whole: String): Boolean {
+                    val fileWithoutNumber = file.replace(Regex("""^\d{1,3}[.)]\s+"""), "")
+                    val pair = split(fileWithoutNumber)
+                    return pair != null && same(pair.artist,whole) && same(pair.title,clean)
+                }
                 fun corroborated(pieces: List<String>) = pieces.all { name ->
                     known(name) || key(name) in explicit
-                } || pieces.drop(1).all { key(it) in featured }
+                } || pieces.drop(1).all { key(it) in featured } ||
+                    (simpleList(pieces) && (
+                        // A known/recurring artist with a different partner,
+                        // plus the same complete filename credit and title.
+                        (pieces.any { known(it) || evidence.recurringCollaborator(it) } &&
+                            fileCorroborates(pieces.joinToString(", "))) ||
+                        // Multiple varying collaborations independently support
+                        // the list syntax even when the filename has underscores.
+                        pieces.any { evidence.recurringCollaborator(it) } &&
+                            pieces.any(::known)
+                    ))
                 // Do not automatically split genuine compound names. Where the
                 // parts are not corroborated, expose the comma conversion for review.
                 val eligible = parts.filter { (whole, pieces) ->
