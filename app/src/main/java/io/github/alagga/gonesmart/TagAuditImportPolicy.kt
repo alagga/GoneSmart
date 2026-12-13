@@ -6,7 +6,7 @@ internal object TagAuditImportPolicy {
     private val separator = Regex("""\s+[-–—]\s+""")
 
     fun missing(s: String) = MetadataTextRules.missing(s)
-    fun cleanTitle(s: String) = MetadataTextRules.cleanTitle(s)
+    fun cleanTitle(s: String) = TagAuditTextCleanup.title(s)
     private fun key(s: String) = MetadataTextRules.key(s)
     private fun same(a: String, b: String) = MetadataTextRules.same(a, b)
 
@@ -54,8 +54,9 @@ internal object TagAuditImportPolicy {
         }
         val clean = cleanTitle(MetadataTextRules.decodeImportEntities(track.title))
         val file = cleanTitle(MetadataTextRules.decodeImportEntities(track.filename))
-        val fromTitle = split(clean)
-        val fromFile = split(file.replace(Regex("""^\d{1,3}[.)]\s+"""), ""))
+        fun numbered(value: String) = value.replace(Regex("""^\d{1,3}(?:[.)]\s+|\s+[-–—]\s+)"""), "")
+        val fromTitle = split(numbered(clean))
+        val fromFile = split(numbered(file))
         val indexedMissingTitle = missing(track.title) || same(track.title, track.filename) ||
             (fromFile != null && same(clean, file))
         val indexedMissingArtist = missing(track.artist)
@@ -63,9 +64,15 @@ internal object TagAuditImportPolicy {
         val corroborated = fromTitle != null && fromFile != null &&
             same(fromTitle.artist, fromFile.artist) && same(fromTitle.title, fromFile.title)
         val currentCredits = track.artist.split(';').map(String::trim)
-        fun known(name: String) = currentCredits.any { same(it, name) } || evidence.knownElsewhere(name, track)
-        fun creditsOf(value: String) = TagAuditCreditRules.explicitFeatureCredits(value, ::known)
-            ?: TagAuditCreditRules.names(value, ::known)
+        fun known(name: String) = currentCredits.any { same(it, name) } || evidence.canonicalName(name,track) != null
+        fun creditsOf(value: String): List<String>? {
+            val text = TagAuditTextCleanup.artistText(value,::known)
+            if (Regex("""(?i)\s+amp\s+""").containsMatchIn(text) ||
+                TagAuditTextCleanup.hasLink(text) ||
+                Regex("""(?i)[(\[][^()\[\]]*\b(?:mix|remix|bootleg|edit|version)[)\]]$""").containsMatchIn(text)) return null
+            return (TagAuditCreditRules.explicitFeatureCredits(text, ::known)
+                ?: TagAuditCreditRules.names(text, ::known))?.map { evidence.canonicalName(it,track) ?: it }
+        }
         val embeddedCredits = fromTitle?.let { creditsOf(it.artist) }
         // A terminal punctuation difference in the same complete, corroborated
         // filename/title credit is not an additional performer (BUNT / Bunt.).
@@ -86,9 +93,9 @@ internal object TagAuditImportPolicy {
         val placeholderCredit = key(track.artist) in setOf("various artists","various","va")
         val verifiedPlaceholder = placeholderCredit && embeddedKnown && corroborated &&
             fromTitle != null && !MetadataTextRules.channel.containsMatchIn(fromTitle.artist) &&
-            !MetadataTextRules.linkMarker.containsMatchIn(fromTitle.artist) &&
+            !TagAuditTextCleanup.hasLink(fromTitle.artist) &&
             !MetadataTextRules.looseMarker.containsMatchIn(fromTitle.title) &&
-            !MetadataTextRules.linkMarker.containsMatchIn(fromTitle.title)
+            !TagAuditTextCleanup.hasLink(fromTitle.title)
         // A literal filename stored in TIT2 is an import artefact. An exact
         // complete split with a compilation placeholder can establish the title
         // text without declaring the recovered performer independently verified.
@@ -97,10 +104,16 @@ internal object TagAuditImportPolicy {
             track.title.trim().matches(Regex("""(?i).+\.(mp3|wav|flac|m4a|aac|ogg|opus|aiff|wma)""")) &&
             fromTitle.artist.any(Char::isLetter) &&
             !MetadataTextRules.channel.containsMatchIn(fromTitle.artist) &&
-            !MetadataTextRules.linkMarker.containsMatchIn(fromTitle.artist) &&
+            !TagAuditTextCleanup.hasLink(fromTitle.artist) &&
             !MetadataTextRules.looseMarker.containsMatchIn(fromTitle.artist) &&
             !fromTitle.artist.contains('_')
+        // A version-labelled left side can be a reversed title/artist pair.
+        // Never suggest a recording title as the Artist.
+        val reversed = fromTitle != null && corroborated && placeholderCredit &&
+            Regex("""(?i)[(\[][^()\[\]]*\b(?:mix|remix|bootleg|edit|version)[)\]]$""").containsMatchIn(fromTitle.artist) &&
+            creditsOf(fromTitle.title)?.all(::known) == true
         val paired = when {
+            reversed -> PairCandidate(fromTitle!!.title,fromTitle.artist)
             fromTitle != null && (artistMatches || corroborated || channelLike || indexedMissingArtist) -> fromTitle
             indexedMissingTitle -> fromFile
             else -> null
@@ -108,8 +121,8 @@ internal object TagAuditImportPolicy {
         if (paired != null) {
             finding("Title", track.title, paired.title,
                 "Embedded artist/title or filename fallback; preserve recording version",
-                if ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder || filenameTitle) && corroborated && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
-                    !MetadataTextRules.linkMarker.containsMatchIn(paired.title)) TagAuditConfidence.CLEAR_TEXT
+                if ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder || filenameTitle || reversed) && corroborated && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
+                    !TagAuditTextCleanup.hasLink(paired.title)) TagAuditConfidence.CLEAR_TEXT
                 else TagAuditConfidence.REVIEW)
             if (indexedMissingArtist || !artistMatches && (corroborated || channelLike || indexedMissingTitle)) {
                 // Never propose replacing multiple existing credits or a compound inferred name.
@@ -128,8 +141,8 @@ internal object TagAuditImportPolicy {
                 }
                 finding("Artist", track.artist, candidate,
                     "Possible uploader or missing artist; preserve explicit recording credits",
-                    if (candidate != null && corroborated && ((remixMatches && embeddedKnown) || verifiedPlaceholder) &&
-                        !MetadataTextRules.linkMarker.containsMatchIn(paired.title) &&
+                    if (candidate != null && corroborated && ((remixMatches && embeddedKnown) || verifiedPlaceholder || reversed) &&
+                        !TagAuditTextCleanup.hasLink(paired.title) &&
                         !MetadataTextRules.looseMarker.containsMatchIn(paired.title)) TagAuditConfidence.CLEAR_TEXT
                     else TagAuditConfidence.REVIEW)
             }
@@ -146,21 +159,22 @@ internal object TagAuditImportPolicy {
                     ?.takeIf { it.isNotBlank() && it != track.title }
                 finding("Title", track.title, candidate,
                     "Filename-like title; preserve complete version, verify any recovered text",
-                    if (candidate != null && candidate == clean &&
+                    if (candidate != null && (candidate == clean || (same(track.title,track.filename) && !indexedMissingArtist && candidate == numbered(clean))) &&
                         track.title.trim().matches(Regex("""(?i).+\.(mp3|wav|flac|m4a|aac|ogg|opus|aiff|wma)""")) &&
-                        !MetadataTextRules.linkMarker.containsMatchIn(clean) &&
+                        !TagAuditTextCleanup.hasLink(clean) &&
                         !MetadataTextRules.looseMarker.containsMatchIn(clean)) TagAuditConfidence.CLEAR_TEXT
                     else TagAuditConfidence.REVIEW)
             }
             else if (clean.isNotBlank() && clean != track.title) {
-                val onlyExplicit = clean == MetadataTextRules.cleanMatchingSuffixes(MetadataTextRules.decodeImportEntities(track.title)) &&
-                    !MetadataTextRules.looseMarker.containsMatchIn(clean)
+                val onlyExplicit = clean == TagAuditTextCleanup.safeTitle(track.title) &&
+                    !MetadataTextRules.looseMarker.containsMatchIn(clean) && !TagAuditTextCleanup.hasLink(clean)
                 finding("Title", track.title, clean, "Possible download or formatting suffix",
                     if (onlyExplicit) TagAuditConfidence.CLEAR_TEXT else TagAuditConfidence.REVIEW)
             } else if (MetadataTextRules.cleanDisplayWhitespace(track.title) != track.title) {
                 finding("Title", track.title, MetadataTextRules.cleanDisplayWhitespace(track.title),
-                    "Normalize redundant whitespace; preserve spelling and version", TagAuditConfidence.CLEAR_TEXT)
-            } else if (MetadataTextRules.looseMarker.containsMatchIn(track.title) || MetadataTextRules.linkMarker.containsMatchIn(track.title) || track.title.contains('_') ||
+                    "Normalize redundant whitespace; preserve spelling and version",
+                    if (TagAuditTextCleanup.hasLink(track.title)) TagAuditConfidence.REVIEW else TagAuditConfidence.CLEAR_TEXT)
+            } else if (MetadataTextRules.looseMarker.containsMatchIn(track.title) || TagAuditTextCleanup.hasLink(track.title) || track.title.contains('_') ||
                 MetadataTextRules.emptyBracket.containsMatchIn(track.title) || MetadataTextRules.white.replace(track.title, " ") != track.title) {
                 finding("Title", track.title, null, "Possible import or formatting artefact; verify intended title")
             } else if (fromTitle == null && separator.containsMatchIn(clean) &&
@@ -193,8 +207,9 @@ internal object TagAuditImportPolicy {
                     .distinctBy(::key).joinToString("; ")
                 finding("Artist", track.artist, normalized,
                     "Explicit featuring delimiter in Artist; preserve named credits", TagAuditConfidence.CLEAR_TEXT)
-            } else if (MetadataTextRules.decodeImportEntities(track.artist) != track.artist) {
-                finding("Artist", track.artist, MetadataTextRules.decodeImportEntities(track.artist),
+            } else if (TagAuditTextCleanup.artistText(track.artist,::known) != track.artist) {
+                val decoded = TagAuditTextCleanup.artistText(track.artist,::known)
+                finding("Artist", track.artist, creditsOf(decoded)?.joinToString("; ") ?: decoded,
                     "Decode imported HTML ampersand entity", TagAuditConfidence.CLEAR_TEXT)
             }
             val commaCredits = credits.filter { ',' in it }
@@ -210,7 +225,7 @@ internal object TagAuditImportPolicy {
                         !name.contains(Regex("""[&+/;()\[\]]""")) &&
                         !MetadataTextRules.explicitJoin.containsMatchIn(name) &&
                         !MetadataTextRules.channel.containsMatchIn(name) &&
-                        !MetadataTextRules.linkMarker.containsMatchIn(name)
+                        !TagAuditTextCleanup.hasLink(name)
                 }
                 fun fileCorroborates(whole: String): Boolean {
                     val fileWithoutNumber = file.replace(Regex("""^\d{1,3}[.)]\s+"""), "")
@@ -252,9 +267,8 @@ internal object TagAuditImportPolicy {
                     (MetadataTextRules.explicitJoin.containsMatchIn(credit) || possibleJoin.containsMatchIn(credit))
             }
             val splits = suspect.associateWith { credit ->
-                val pieces = credit.split(Regex("""(?i)\s+(?:[&+]|feat(?:uring)?\.?|ft\.?|vs\.?|versus\.?|pres(?:ents)?\.?|with|x)\s+"""))
-                    .map(String::trim)
-                pieces.takeIf { it.size == 2 && it.all { name -> evidence.knownElsewhere(name, track) } }
+                TagAuditCreditRules.names(credit) { evidence.canonicalName(it,track) != null }
+                    ?.takeIf { it.size > 1 }?.map { evidence.canonicalName(it,track) ?: it }
             }
             val proposed = if (suspect.isNotEmpty() && splits.values.all { it != null }) {
                 credits.flatMap { splits[it] ?: listOf(it) }.distinctBy(::key).joinToString("; ")
@@ -266,7 +280,7 @@ internal object TagAuditImportPolicy {
             } else if (suspect.any { MetadataTextRules.explicitJoin.containsMatchIn(it) } ||
                 (track.artist.contains('_') && !evidence.knownElsewhere(track.artist, track)) || track.artist.contains('\n') ||
                 MetadataTextRules.white.replace(track.artist, " ") != track.artist.trim() ||
-                MetadataTextRules.linkMarker.containsMatchIn(track.artist) || MetadataTextRules.looseMarker.containsMatchIn(track.artist)) {
+                TagAuditTextCleanup.hasLink(track.artist) || MetadataTextRules.looseMarker.containsMatchIn(track.artist)) {
                 finding("Artist", track.artist, null, "Possible artist separator or formatting issue; preserve actual performer names")
             }
         }

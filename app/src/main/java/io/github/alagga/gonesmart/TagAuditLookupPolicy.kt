@@ -19,8 +19,8 @@ internal object TagAuditLookupPolicy {
         if (MetadataTextRules.missing(artist) || MetadataTextRules.missing(title) ||
             MetadataTextRules.key(artist) in setOf("various artists", "va", "various") ||
             MetadataTextRules.channel.containsMatchIn(artist) ||
-            MetadataTextRules.linkMarker.containsMatchIn(artist) ||
-            MetadataTextRules.linkMarker.containsMatchIn(title) ||
+            TagAuditTextCleanup.hasLink(artist) ||
+            TagAuditTextCleanup.hasLink(title) ||
             MetadataTextRules.looseMarker.containsMatchIn(title)) return null
         val credits = artist.split(';').map(String::trim).filter(String::isNotBlank)
             .distinctBy(MetadataTextRules::key)

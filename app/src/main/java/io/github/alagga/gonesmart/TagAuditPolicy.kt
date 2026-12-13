@@ -48,7 +48,11 @@ internal object TagAuditPolicy {
 
     fun inspect(track: TagAuditTrack, evidence: TagAuditArtistEvidence = TagAuditArtistEvidence(),
                 local: List<TagAuditFinding> = TagAuditImportPolicy.inspect(track, evidence)): List<TagAuditFinding> = buildList {
-        addAll(local)
+        addAll(local.map { finding ->
+            if (finding.proposed?.let(TagAuditTextCleanup::hasLink) == true)
+                finding.copy(confidence=TagAuditConfidence.REVIEW)
+            else finding
+        })
         listOf("Title" to track.title, "Artist" to track.artist, "Album" to track.album,
             "Album artist" to track.albumArtist, "Composer" to track.composer).forEach { (field, value) ->
             if (field == "Album" && isRemovableAlbum(value) && local.none { it.field == field }) {
@@ -61,18 +65,32 @@ internal object TagAuditPolicy {
         }
         val originalCredits = track.artist.split(';').map(String::trim).filter(String::isNotBlank)
         fun known(name: String) = originalCredits.any { MetadataTextRules.same(it, name) } ||
-            evidence.knownElsewhere(name, track)
+            evidence.canonicalName(name, track) != null
         fun resolveNames(value: String): List<String>? = TagAuditCreditRules.names(value, ::known)
+            ?.map { evidence.canonicalName(it,track) ?: it }
         val remixerMarker = Regex("""(?i)\b(?:remix|bootleg|rework)\b""")
         val hasRemix = remixerMarker.containsMatchIn(track.title) || remixerMarker.containsMatchIn(track.filename)
-        val remix = TagAuditRemixRules.fromTitle(track.title, ::known)
-            ?.takeUnless { suspicious.containsMatchIn(it.name) }
+        val cleanTitle = TagAuditTextCleanup.title(track.title)
+        val remix = TagAuditRemixRules.fromTitle(cleanTitle, ::known)
+            ?.takeUnless { suspicious.containsMatchIn(it.name) || TagAuditTextCleanup.hasLink(it.name) }
+            ?.let { credit ->
+                val canonical = evidence.canonicalName(credit.name,track)
+                if (canonical != null) credit.copy(name=canonical,clear=true)
+                // A complete, repeatedly explicit single-name credit on
+                // distinct recordings corroborates the full literal spelling,
+                // but never proves ambiguous join or edition boundaries.
+                else if (evidence.recurringRemixCredit(credit.name) &&
+                    !ambiguousCredit.containsMatchIn(credit.name) &&
+                    !Regex("""(?i)['’]s\s+|(?:\b(?:vip|remix|bootleg|mix|edit|official|festival|hardstyle|dnb)\b)""").containsMatchIn(credit.name))
+                    credit.copy(clear=true)
+                else credit
+            }
         // A filename can identify a missing version only if its complete
         // artist/title prefix agrees with the indexed identity. Review only.
         // Never substitute a different version or append this to Artist.
         val filenameRemix = if (remix == null && !MetadataTextRules.hasRemixMarker(track.title) &&
             !track.title.contains(Regex("""(?i)\b(?:mix|edit|version|live|acoustic|vip)\b"""))) {
-            val file = MetadataTextRules.cleanTitle(track.filename)
+            val file = TagAuditTextCleanup.title(track.filename)
             val label = Regex("""\s*[\[(]([^()\[\]]+)[\])]\s*$""").find(file)
             val prefix = label?.let { file.substring(0, it.range.first).trim() }
             val matches = prefix != null && originalCredits.any { name ->
@@ -109,7 +127,7 @@ internal object TagAuditPolicy {
                 additions.addAll(remixNames)
                 clear = clear && clearRemix
             } else if (remix != null) clear = false
-            val features = MetadataTextRules.featuredCredits(track.title)
+            val features = MetadataTextRules.featuredCredits(cleanTitle)
             for (feature in features) {
                 if (absent(feature) || suspicious.containsMatchIn(feature) ||
                     MetadataTextRules.hasRemixMarker(feature)) continue
@@ -122,6 +140,12 @@ internal object TagAuditPolicy {
             // proven delimiter conversion may replace the aggregate.
             val distinct = additions.distinctBy(::artistKey)
             val nonOverlapping = distinct.filter { candidate ->
+                val alreadyCovered = TagAuditCreditRules.names(candidate) { name ->
+                    credits.any { MetadataTextRules.same(it,name) }
+                }?.let { parts -> parts.size > 1 && parts.all { part ->
+                    credits.any { MetadataTextRules.same(it,part) }
+                } } == true
+                if (alreadyCovered) return@filter false
                 val overlapping = credits.any { TagAuditCreditRules.overlapsCompound(it, candidate) } ||
                     distinct.any { other -> TagAuditCreditRules.overlapsCompound(other, candidate) }
                 if (overlapping) clear = false

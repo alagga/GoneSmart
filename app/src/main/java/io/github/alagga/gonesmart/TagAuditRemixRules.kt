@@ -13,14 +13,15 @@ internal object TagAuditRemixRules {
         "echoes of life","unreleased","4am","banging","juicy","directors cut late night antics",
         "main","downtempo dance","ultra miami","ultra edc","alternative","6am","handzup",
         "dnb","hardstyle","full","future xl","afro house","summer rave","atlanta with love",
-        "jump & run","hands up for","hands up for electro","only 4 chrisi"
+        "jump & run","hands up for","hands up for electro","only 4 chrisi",
+        "underwater","world","rockz ur face","vip","bday","new generation","drum and bass dnb"
     )
     private val punctuationOnly = Regex("""^[\p{P}\p{S}\s]+$""")
     fun normalize(credit: MetadataTextRules.Credit?, known: (String)->Boolean): MetadataTextRules.Credit? {
-        val raw = credit?.name?.trim() ?: return null
+        val raw = credit?.name?.let(MetadataTextRules::cleanDisplayWhitespace) ?: return null
         if (punctuationOnly.matches(raw) || MetadataTextRules.missing(raw) ||
             raw.endsWith("&") || raw.endsWith("+") || raw.endsWith(",")) return null
-        if (known(raw)) return credit.copy(clear=true)
+        if (known(raw)) return credit.copy(name=raw,clear=true)
         fun proven(name: String): Boolean =
             known(name) || TagAuditCreditRules.names(name,known)?.let { it.size > 1 && it.all(known) } == true
         // Explicit possessive boundaries or a complete observed edition suffix.
@@ -34,14 +35,14 @@ internal object TagAuditRemixRules {
         }
         // A clearly named bracketed multiword artist is already safe extraction
         // when no competing known prefix/compound or edition ambiguity exists.
-        return credit
+        return credit.copy(name=raw)
     }
     fun fromTitle(title: String,known: (String)->Boolean): MetadataTextRules.Credit? {
         // Preserve numeric artists such as 1991 when the shared parser would
         // otherwise strip a year immediately after an explicit join.
         val numeric = Regex("""(?i)[(\[]([^()\[\]]+?\s+(?:&|vs\.?|and|x)\s+(?:19|20)\d{2})\s+remix[)\]]""")
             .find(title)?.groupValues?.get(1)
-        val parsed = MetadataTextRules.remixerCreditFromTitle(title,known) ?: return null
+        val parsed = MetadataTextRules.remixerCreditFromTitle(TagAuditTextCleanup.title(title),known) ?: return null
         if (numeric != null && (parsed.name.endsWith("&") || MetadataTextRules.same(parsed.name,numeric))) {
             val names = TagAuditCreditRules.names(numeric,known)
             return MetadataTextRules.Credit(numeric,names != null && names.all(known))
