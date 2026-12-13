@@ -33,7 +33,7 @@ internal class MusicBrainzAuditClient {
         private fun quoted(s: String) = "\"" + s.replace("\\","\\\\").replace("\"","\\\"") + "\""
     }
     private val loggedStages = mutableSetOf<MusicBrainzAuditDiagnostics.Stage>()
-    class HttpError(val status: Int, val retryAfterMs: Long = 0L) : Exception("MusicBrainz HTTP "+status)
+    class HttpError(val status: Int, val retryAfterMs: Long = 0L, val zone: String = "not-reported") : Exception("MusicBrainz HTTP "+status)
     fun failure(e: Exception): String = when(e) {
         is HttpError -> "MusicBrainz HTTP "+e.status
         is java.net.SocketTimeoutException -> "MusicBrainz request timed out"
@@ -43,7 +43,22 @@ internal class MusicBrainzAuditClient {
         is org.json.JSONException -> "MusicBrainz returned an unreadable response"
         else -> "MusicBrainz request failed ("+e.javaClass.simpleName+")"
     }
-    private fun request(stage: MusicBrainzAuditDiagnostics.Stage, path: String): JSONObject = synchronized(rateLock) {
+    // The operator recommends retrying transient global/search refusals.
+    // Retry only short server-specified waits, at most twice per request.
+    // Do not retry application/IP-specific refusals here.
+    private fun request(stage: MusicBrainzAuditDiagnostics.Stage, path: String): JSONObject {
+        repeat(3) { attempt ->
+            try { return requestOnce(stage,path) }
+            catch (e: HttpError) {
+                val wait = MusicBrainzAuditDiagnostics.shortRetryMs(e.status,e.zone,e.retryAfterMs,attempt)
+                    ?: throw e
+                Log.i("GoneSmart","MB RETRY | stage="+stage.label+" | attempt="+(attempt+1)+" | waitMs="+wait)
+                Thread.sleep(wait)
+            }
+        }
+        error("Unreachable retry state")
+    }
+    private fun requestOnce(stage: MusicBrainzAuditDiagnostics.Stage, path: String): JSONObject = synchronized(rateLock) {
         val delay = 2200L - (SystemClock.elapsedRealtime()-lastRequest)
         if (delay > 0) Thread.sleep(delay)
         lastRequest = SystemClock.elapsedRealtime()
@@ -68,9 +83,10 @@ internal class MusicBrainzAuditClient {
                         .toInstant().toEpochMilli()
                 }.getOrNull() else null
                 val delayMs = seconds?.times(1000L) ?: date?.minus(System.currentTimeMillis())?.coerceIn(0L,86400000L) ?: 0L
+                val zone = MusicBrainzAuditDiagnostics.rateLimitZone(conn.getHeaderField("X-RateLimit-Zone"))
                 Log.w("GoneSmart",MusicBrainzAuditDiagnostics.httpLine(stage,status,
-                    SystemClock.elapsedRealtime()-started,conn.contentType,delayMs))
-                throw HttpError(status,delayMs)
+                    SystemClock.elapsedRealtime()-started,conn.contentType,delayMs,conn.getHeaderField("X-RateLimit-Zone")))
+                throw HttpError(status,delayMs,zone)
             }
             val text = conn.inputStream.bufferedReader(Charsets.UTF_8).use { r ->
                 val out = StringBuilder()

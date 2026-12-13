@@ -11,6 +11,14 @@ class MusicBrainzAuditDiagnosticsTest {
         assertEquals("access-denied",MusicBrainzAuditDiagnostics.httpCategory(403))
         assertEquals("dns",MusicBrainzAuditDiagnostics.failureCategory(java.net.UnknownHostException("private.example")))
     }
+    @Test fun boundedShortServerRetryHonorsLimits() {
+        assertEquals(3000L,MusicBrainzAuditDiagnostics.shortRetryMs(503,"search",1000,0))
+        assertEquals(8000L,MusicBrainzAuditDiagnostics.shortRetryMs(503,"global",1000,1))
+        assertNull(MusicBrainzAuditDiagnostics.shortRetryMs(503,"global",1000,2))
+        assertNull(MusicBrainzAuditDiagnostics.shortRetryMs(503,"ip",1000,0))
+        assertNull(MusicBrainzAuditDiagnostics.shortRetryMs(503,"search",60000,0))
+        assertEquals("other",MusicBrainzAuditDiagnostics.rateLimitZone("private header"))
+    }
     @Test fun sanitizesHeaderValuesAndDistinguishesRequestStages() {
         val line=MusicBrainzAuditDiagnostics.httpLine(MusicBrainzAuditDiagnostics.Stage.SEARCH,503,412,
             "text/html; private-token=secret",60000)

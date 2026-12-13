@@ -14,7 +14,7 @@ internal object TagAuditRemixRules {
         "main","downtempo dance","ultra miami","ultra edc","alternative","6am","handzup",
         "dnb","hardstyle","full","future xl","afro house","summer rave","atlanta with love",
         "jump & run","hands up for","hands up for electro","only 4 chrisi",
-        "underwater","world","rockz ur face","vip","bday","new generation","drum and bass dnb"
+        "underwater","world","rockz ur face","vip","bday","new generation","drum and bass dnb","bambu","ultra miami 2016"
     )
     private val punctuationOnly = Regex("""^[\p{P}\p{S}\s]+$""")
     fun normalize(credit: MetadataTextRules.Credit?, known: (String)->Boolean): MetadataTextRules.Credit? {

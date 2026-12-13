@@ -50,10 +50,10 @@ class TagAuditEighthExportTest {
         assertEquals("Original; Chutneystylez; Wakesun",f.single { it.field=="Artist" }.proposed)
         val sameSong=TagAuditArtistEvidence(listOf(first,first.copy(key="copy")))
         assertEquals(TagAuditConfidence.REVIEW,TagAuditPolicy.inspect(first,sameSong).single { it.field=="Remixer" }.confidence)
-        val a=row("Original","First (Mysto & Pizzi Remix)",key="a")
-        val b=row("Other","Second (Mysto & Pizzi Remix)",key="b")
+        val a=row("Original","First (Unlisted A & Unlisted B Remix)",key="a")
+        val b=row("Other","Second (Unlisted A & Unlisted B Remix)",key="b")
         val unknownDuo=TagAuditPolicy.inspect(a,TagAuditArtistEvidence(listOf(a,b))).single { it.field=="Remixer" }
-        assertEquals("Mysto & Pizzi",unknownDuo.proposed)
+        assertEquals("Unlisted A & Unlisted B",unknownDuo.proposed)
         assertEquals(TagAuditConfidence.REVIEW,unknownDuo.confidence)
     }
 

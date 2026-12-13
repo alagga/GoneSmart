@@ -33,7 +33,22 @@ internal object MusicBrainzAuditDiagnostics {
         else -> "parse-or-client"
     }
 
-    fun httpLine(stage: Stage, status: Int, elapsedMs: Long, contentType: String?, retryAfterMs: Long) =
+    fun rateLimitZone(value: String?) = when(value?.trim()?.lowercase(java.util.Locale.ROOT)) {
+        "search" -> "search"
+        "global" -> "global"
+        "ip", "source-ip" -> "ip"
+        "user-agent", "useragent" -> "user-agent"
+        null, "" -> "not-reported"
+        else -> "other"
+    }
+
+    fun shortRetryMs(status: Int, zone: String, retryAfterMs: Long, attempt: Int): Long? {
+        if (status != 503 || zone !in setOf("search","global","not-reported") ||
+            retryAfterMs !in 0L..10_000L || attempt !in 0..1) return null
+        return maxOf(retryAfterMs,if (attempt == 0) 3_000L else 8_000L)
+    }
+
+    fun httpLine(stage: Stage, status: Int, elapsedMs: Long, contentType: String?, retryAfterMs: Long, zone: String? = null) =
         "MB HTTP | stage="+stage.label+" | status="+status+" | category="+httpCategory(status)+
             " | elapsedMs="+elapsedMs.coerceAtLeast(0)+" | content="+contentCategory(contentType)+
             " | retryAfterMs="+retryAfterMs.coerceAtLeast(0)

@@ -20,6 +20,23 @@ internal object TagAuditCreditRules {
         return parts
     }
 
+    // Structural import recovery: explicit role boundaries can establish
+    // literal text even when an individual name is new to the catalogue.
+    // Unknown '&', comma and other ambiguous compounds still fail closed.
+    private val unsafeLiteral = Regex("""(?i)\b(?:unknown|various artists|upload(?:ed)?|official|free download|remix|bootleg|mix|edit|version|records|recordings|premiere|topic|channel|presents|pres)\b""")
+    fun cleanLiteralNames(value: String, known: (String)->Boolean): List<String>? {
+        val clean = MetadataTextRules.decodeImportEntities(value.trim())
+        val result = explicitFeatureCredits(clean,known) ?: names(clean,known) ?: return null
+        return result.takeIf { parts -> parts.isNotEmpty() && parts.all { part ->
+            part.any(Char::isLetter) && !unsafeLiteral.containsMatchIn(part) &&
+                !TagAuditTextCleanup.hasLink(part) && !MetadataTextRules.channel.containsMatchIn(part) &&
+                !part.contains('_') && part.none { it in "[]()" } &&
+                !part.contains(" - ") && !part.contains(" – ") && !part.contains(" — ") &&
+                !Regex("""\s{2,}""").containsMatchIn(part) &&
+                (known(part) || !ambiguous.containsMatchIn(part))
+        } }
+    }
+
     private val overlapJoin = Regex("""(?i)\s*(?:[,/]|\s+[&+]\s+|\s+(?:and|vs\.?|versus|x|meets|with|feat(?:uring)?\.?|ft\.?)\s+)\s*""")
     /** Detect exact component overlap; never guess that a compound is a set of artists. */
     fun overlapsCompound(a: String, b: String): Boolean {

@@ -49,6 +49,12 @@ class GenreAuditWorker(context: Context, params: WorkerParameters) : Worker(cont
         }
         notifyProgress()
         if (metadata && cooldown.getLong("musicbrainz_until",0L) > System.currentTimeMillis()) {
+            if (runAttemptCount >= 5) {
+                val reason = "MusicBrainz cooldown still active; resume after the service recovers"
+                store.finish(token,"FAILED",reason)
+                notifyProgress()
+                return Result.failure(workDataOf("reason" to reason))
+            }
             store.retryNotice(token,"MusicBrainz requested a cooldown; waiting to retry")
             notifyProgress()
             return Result.retry()
@@ -96,6 +102,7 @@ class GenreAuditWorker(context: Context, params: WorkerParameters) : Worker(cont
                 Log.w("GoneSmart","OnlineAudit | "+label+" failed after "+completed+" queries; "+reason+"; attempt="+runAttemptCount)
                 if (metadata && e is MusicBrainzAuditClient.HttpError && temporary) {
                     val wait = maxOf(60_000L,e.retryAfterMs)
+                    Log.w("GoneSmart","OnlineAudit | MusicBrainz refusal zone="+e.zone+"; cooldownMs="+wait)
                     cooldown.edit().putLong("musicbrainz_until",System.currentTimeMillis()+wait).commit()
                 }
                 if (temporary && runAttemptCount < 5) {

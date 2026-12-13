@@ -6,7 +6,21 @@ import java.util.Locale
 internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList()) {
     private fun key(s: String) = s.trim().lowercase(Locale.ROOT)
     private val counts = mutableMapOf<String, Int>()
+    // Small exact, public artist-name reference set; source ledger in
+    // docs/ID3_TAG_CHECKER.md. Never use as a recording match or fuzzy alias.
+    private val publicNames = listOf("Mysto & Pizzi","Camo & Krooked","GAMPER & DADONI",
+        "Sy & Unknown","Dzeko & Torres","Allen & Envy","Metta & Glyde",
+        "Prince Fatty","Grant Nelson","Oliver Huntemann").associateBy(::key)
+    private val publicVariants = mapOf("pig & dan" to "Pig&Dan","pig&dan" to "Pig&Dan",
+        "mr belt & wezol" to "Mr. Belt & Wezol","mr. belt & wezol" to "Mr. Belt & Wezol")
+    private fun publicName(name: String) = publicNames[key(name)] ?: publicVariants[key(name)]
     private val commaPartners = mutableMapOf<String, MutableSet<String>>()
+    private val compilationPairs = mutableMapOf<String, MutableList<Pair<String,String>>>()
+    private val trustedCompilations = mutableSetOf<String>()
+    private val rolePartners = mutableMapOf<String, MutableMap<String,MutableSet<String>>>()
+    private val explicitJoin = Regex("""(?i)\s+(?:&|\+|and|vs\.?|versus|x|meets)\s+|,\s*""")
+    private val audioFilename = Regex("""(?i).+\.(mp3|wav|flac|m4a|aac|ogg|opus|aiff|wma)""")
+    private val folderMarker = Regex("""(?i)\b(?:vol(?:ume)?\.?\s*\d+|compilation|sampler|collection)\b""")
     private val aliases = mutableMapOf<String, MutableMap<String,String>>()
     private val remixTitles = mutableMapOf<String, MutableSet<String>>()
     private val literalNames = mutableMapOf<String, MutableSet<String>>()
@@ -59,7 +73,22 @@ internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList())
                     }
                 }
                 MetadataTextRules.featuredCredits(sourceTitle).forEach { recordLiteral(it,recording) }
-                if (pair.size == 2) recordLiteral(pair[0].trim(),recording)
+                if (pair.size == 2) {
+                    val primary = pair[0].trim()
+                    recordLiteral(primary,recording)
+                    if (audioFilename.matches(track.filename.trim()) && folderMarker.containsMatchIn(track.album))
+                        compilationPairs.getOrPut(key(track.album)) { mutableListOf() }.add(primary to recording)
+                }
+                // Varying explicit partners on different songs corroborate
+                // a participant, not the individual words of an artist name.
+                if (remix != null) {
+                    val parts = explicitJoin.split(remix.name).map(String::trim)
+                    if (parts.size == 2 && publicName(remix.name) == null && parts.all(::literalName)) {
+                        for (part in parts) for (other in parts.filterNot { literalKey(it)==literalKey(part) })
+                            rolePartners.getOrPut(literalKey(part)) { mutableMapOf() }
+                                .getOrPut(literalKey(other)) { mutableSetOf() }.add(recording)
+                    }
+                }
             }
             for (credit in track.artist.split(';').distinct()) {
                 val parts = credit.split(',').map(::key)
@@ -72,6 +101,27 @@ internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList())
                 counts[it] = (counts[it] ?: 0) + 1
             }
         }
+        // The album's exact literal filename convention must already be
+        // corroborated on several distinct tracks with indexed artists.
+        // This verifies the import structure, never the recording identity.
+        for ((album, rows) in compilationPairs) {
+            val distinct = rows.distinctBy { it.second }
+            val verified = distinct.count { (name,_) ->
+                literalName(name) && (counts[key(name)] ?: 0) > 0
+            }
+            if (distinct.size >= 5 && verified >= 3 && verified * 4 >= distinct.size)
+                trustedCompilations.add(album)
+        }
+    }
+
+    fun trustedLiteralImport(track: TagAuditTrack) = key(track.album) in trustedCompilations &&
+        key(track.artist) in setOf("various artists","various","va") &&
+        audioFilename.matches(track.filename.trim()) &&
+        MetadataTextRules.same(track.title,track.filename)
+
+    fun recurringRoleParticipant(name: String): Boolean {
+        val partners = rolePartners[literalKey(name)] ?: return false
+        return partners.size >= 2 && partners.values.flatten().distinct().size >= 2
     }
 
     // Different partners across independent list-shaped catalogue credits
@@ -81,11 +131,11 @@ internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList())
     /** Exact names first; a unique ampersand spelling variant is allowed.
      * Conflicting variants or absence of other catalogue rows fail closed. */
     fun canonicalName(name: String, track: TagAuditTrack): String? {
-        val entries = aliases[aliasKey(name)] ?: return null
+        val entries = aliases[aliasKey(name)] ?: return publicName(name)
         val exact = entries[key(name)]
         if (exact != null && knownElsewhere(exact,track)) return name
         val variant = entries.values.singleOrNull() ?: return null
-        return variant.takeIf { knownElsewhere(it,track) }
+        return variant.takeIf { knownElsewhere(it,track) } ?: publicName(name)
     }
     fun repeatedLiteralName(name: String): Boolean = (literalNames[literalKey(name)]?.size ?: 0) >= 2
     fun repeatedExplicitCollaboration(name: String): List<String>? =
