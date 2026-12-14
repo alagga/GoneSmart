@@ -69,6 +69,13 @@ class TagAuditCatalogueEvidenceTest {
         assertEquals("Performer; Editor; Partner",f.single { it.field=="Artist" }.proposed)
     }
 
+    @Test fun numberInArtistNameIsNotStripped() {
+        val r=row("2 Unlimited","2 Unlimited - Track (Extended Mix)","2 Unlimited - Track (Extended Mix).mp3")
+        val f=TagAuditPolicy.inspect(r)
+        assertEquals("Track (Extended Mix)",f.single { it.field=="Title" }.proposed)
+        assertFalse(f.any { it.field=="Artist" })
+    }
+
     @Test fun genericStyleAndEditionNeverBecomeInferredArtistNames() {
         val r=row("Primary","Song (Known Artist 6AM Remix)")
         val known=row("Known Artist","Independent",key="2")

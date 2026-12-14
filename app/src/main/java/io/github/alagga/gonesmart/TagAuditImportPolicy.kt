@@ -57,7 +57,15 @@ internal object TagAuditImportPolicy {
         val file = cleanTitle(MetadataTextRules.decodeImportEntities(track.filename))
         fun numbered(value: String) = value.replace(Regex("""^(?:\d{1,2}-\d{1,3}\s+|\d{1,3}(?:[.)]\s+|\s+[-–—]\s+))"""), "")
         val fromTitle = split(numbered(clean))
-        val fromFile = split(numbered(file))
+        val plainFile = split(numbered(file))
+        // A bare track-number prefix is ambiguous (e.g. 2 Unlimited).
+        // Strip it from the filename only when the complete artist prefix
+        // agrees with the indexed title and the unstripped prefix does not.
+        val spacedNumber = Regex("""^\d{1,3}\s+""").find(file)
+        val numberedFile = spacedNumber?.let { split(file.substring(it.range.last+1)) }
+        val fromFile = if (fromTitle != null && numberedFile != null &&
+            same(fromTitle.artist,numberedFile.artist) && !same(fromTitle.artist,plainFile?.artist.orEmpty()))
+            numberedFile else plainFile
         val indexedMissingTitle = missing(track.title) || same(track.title, track.filename) ||
             (fromFile != null && same(clean, file))
         val indexedMissingArtist = missing(track.artist)
