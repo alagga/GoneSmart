@@ -22,6 +22,8 @@
 
 Before working on the ID3 Tag Checker, shared metadata normalization or Date Added Reconstruction, read [the durable implementation contract and open-task checklist](docs/LIBRARY_MAINTENANCE_HANDOFF.md) together with [ID3 Tag Checker](docs/ID3_TAG_CHECKER.md) and [Date Added Reconstruction](docs/DATE_ADDED_RECONSTRUCTION.md). Keep the handoff current when requirements or implementation status change. Preview is not write authority; no Apply without verified native writer and durable undo.
 
+For ID3 name recognition, use the live GMMP artist and album-artist relations plus bounded local recording/credit evidence. Never ship a hardcoded whitelist or alias list of individual performers or groups. Unknown compounds remain review when the catalogue cannot establish their identity. Run the actual production-policy JVM replay against identical private export inputs, inspect changed Safe proposals and regressions before build, and never commit the private catalogue.
+
 ### Mandatory companion UI consistency
 
 - Companion activities are portrait-only (manifest); do not introduce landscape-specific layouts. GMMP itself remains unrestricted. For library scans use exact determinate progress whenever the count is available; preserve the unknown-count fallback. Use explicit bounded result exports, never per-track routine log spam.

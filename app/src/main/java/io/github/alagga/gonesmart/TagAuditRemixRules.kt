@@ -16,13 +16,20 @@ internal object TagAuditRemixRules {
         "jump & run","hands up for","hands up for electro","only 4 chrisi",
         "underwater","world","rockz ur face","vip","bday","new generation","drum and bass dnb","bambu","ultra miami 2016"
     )
+    private val timeEdition = Regex("""(?i)^(?:[1-9]|1[0-2])\s*(?:am|pm)$""")
+    private val genericRole = Regex("""(?i)^(?:drum\s*(?:&|and)\s*bass|dnb|hardstyle|dubstep|house|trance|techno|festival trap)(?:\s+vip)?$""")
+    fun isGenericRole(value: String) = genericRole.matches(value.trim())
+    fun hasEditionTail(value: String): Boolean = value.indices.any { i ->
+        value[i].isWhitespace() && (MetadataTextRules.key(value.substring(i).trim().trim('\'','"','’','“','”','.')) in modifiers ||
+            timeEdition.matches(value.substring(i).trim()))
+    }
     private val punctuationOnly = Regex("""^[\p{P}\p{S}\s]+$""")
     fun normalize(credit: MetadataTextRules.Credit?, known: (String)->Boolean): MetadataTextRules.Credit? {
         val raw = credit?.name?.let(MetadataTextRules::cleanDisplayWhitespace) ?: return null
         if (punctuationOnly.matches(raw) || MetadataTextRules.missing(raw) ||
             raw.endsWith("&") || raw.endsWith("+") || raw.endsWith(",")) return null
+        if (isGenericRole(raw)) return null
         if (known(raw)) return credit.copy(name=raw,clear=true)
-        if (raw.matches(Regex("""(?i)(?:drum\s*(?:&|and)\s*bass|dnb|hardstyle|dubstep|house|trance|techno|festival trap)(?:\s+vip)?"""))) return null
         // Some imports lose a literal ampersand, leaving a doubled space.
         // Restore only a unique split into independently known artists.
         val spaced = credit.name.trim()
@@ -42,7 +49,7 @@ internal object TagAuditRemixRules {
         for (i in boundaries) {
             val prefix = raw.substring(0,i).trim().removeSuffix("'s").removeSuffix("’s").removeSuffix("'").removeSuffix("’").trim()
             val suffix = raw.substring(i).trim().trim('\'','"','’','“','”','.').trim()
-            if (MetadataTextRules.key(suffix) in modifiers && !known(suffix) && proven(prefix))
+            if ((MetadataTextRules.key(suffix) in modifiers || timeEdition.matches(suffix)) && (!known(suffix) || timeEdition.matches(suffix) || MetadataTextRules.key(suffix) in setOf("official","vip","hardstyle","dnb")) && proven(prefix))
                 return MetadataTextRules.Credit(prefix,true)
             // Explicit possessive + recognized edition wording is useful
             // even without a known owner, but not safe identity evidence.
