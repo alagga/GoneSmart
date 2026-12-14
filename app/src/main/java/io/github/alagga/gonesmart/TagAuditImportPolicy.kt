@@ -57,7 +57,29 @@ internal object TagAuditImportPolicy {
         val file = cleanTitle(MetadataTextRules.decodeImportEntities(track.filename))
         fun numbered(value: String) = value.replace(Regex("""^(?:\d{1,2}-\d{1,3}\s+|\d{1,3}(?:[.)]\s+|\s+[-–—]\s+))"""), "")
         val fromTitle = split(numbered(clean))
-        val fromFile = split(numbered(file))
+        val plainFile = split(numbered(file))
+        // A bare track-number prefix is ambiguous (e.g. 2 Unlimited).
+        // Strip it from the filename only when the complete artist prefix
+        // agrees with the indexed title and the unstripped prefix does not.
+        val spacedNumber = Regex("""^\d{1,3}\s+""").find(file)
+        val numberedFile = spacedNumber?.let { split(file.substring(it.range.last+1)) }
+        fun indexedName(name: String) = track.artist.split(';').any { same(it,name) } ||
+            evidence.canonicalName(name,track) != null
+        val numberNames = numberedFile?.let {
+            TagAuditCreditRules.explicitFeatureCredits(it.artist,::indexedName) ?: TagAuditCreditRules.names(it.artist,::indexedName)
+        }.orEmpty()
+        val numberPrimaryKnown = numberNames.isNotEmpty() && numberNames.all(::indexedName)
+        val currentNumberPrimary = numberNames.any { name -> track.artist.split(';').any { same(it,name) } }
+        val numberRole = fromTitle?.let { TagAuditRemixRules.fromTitle(it.title,::indexedName) }
+        val currentNumberRole = numberRole != null && track.artist.split(';').all {
+            same(it,numberRole.name) || TagAuditCreditRules.overlapsCompound(it,numberRole.name)
+        }
+        val numberPlaceholder = key(track.artist) in setOf("various artists","various","va")
+        val numberCorroborated = (numberPrimaryKnown && (numberPlaceholder || currentNumberPrimary || currentNumberRole)) ||
+            (numberPlaceholder && evidence.trustedLiteralImport(track))
+        val fromFile = if (fromTitle != null && numberedFile != null && numberCorroborated &&
+            same(fromTitle.artist,numberedFile.artist) && !same(fromTitle.artist,plainFile?.artist.orEmpty()))
+            numberedFile else plainFile
         val indexedMissingTitle = missing(track.title) || same(track.title, track.filename) ||
             (fromFile != null && same(clean, file))
         val indexedMissingArtist = missing(track.artist)
@@ -91,6 +113,8 @@ internal object TagAuditImportPolicy {
             }
         } == true
         val embeddedKnown = embeddedCredits != null && embeddedCredits.all(::known)
+        val peerConfirmed = corroborated && fromTitle != null && embeddedCredits != null &&
+            evidence.matchesIndexedRecording(track,fromTitle.title,embeddedCredits)
         val primaryInPrefix = embeddedCredits != null && currentCredits.any { current ->
             embeddedCredits.any { sameCredit(it,current) }
         }
@@ -101,18 +125,31 @@ internal object TagAuditImportPolicy {
             (embeddedKnown || TagAuditCreditRules.explicitFeatureCredits(fromTitle.artist,::known) != null)
         val fileHasPrefix = fromTitle != null && fromFile != null &&
             sameCredit(fromTitle.artist,fromFile.artist)
+        val fileTitlePrefix = fileHasPrefix && fromFile != null && fromTitle != null &&
+            key(fromFile.title).length >= 12 && key(fromTitle.title).startsWith(key(fromFile.title)) &&
+            key(fromFile.title) != key(fromTitle.title)
         val fileIsTitleOnly = fromTitle != null &&
             same(numbered(file),fromTitle.title)
         val literalFilename = same(track.title,track.filename) &&
             track.title.trim().matches(Regex("""(?i).+\.(mp3|wav|flac|m4a|aac|ogg|opus|aiff|wma)"""))
         val trustedPrefix = (artistMatches || explicitPrefix) && (corroborated || fileHasPrefix || fileIsTitleOnly)
+        val roleNames = explicitRemix?.let { TagAuditCreditRules.names(it.name,::known) }.orEmpty()
+        val explicitlyNamedCurrentRemixer = explicitRemix != null && currentCredits.isNotEmpty() &&
+            currentCredits.all { current -> roleNames.any { same(it,current) } ||
+                TagAuditCreditRules.overlapsCompound(explicitRemix.name,current) }
+        val truncatedRoleImport = embeddedKnown && fileTitlePrefix && explicitlyNamedCurrentRemixer
         val versionMatchesCurrent = remixMatches && corroborated && explicitRemix?.clear == true
         // Explicit named edits are role evidence, not automatically a TPE4
         // remix. Retain the indexed editor and full title in the proposal.
         val currentEditor = fromTitle != null && corroborated &&
             currentCredits.size == 1 && Regex("""(?i)[(\[]\s*${Regex.escape(currentCredits.single())}\s+edit\s*[)\]]""")
                 .containsMatchIn(fromTitle.title)
-        val exactLiteralTitle = literalFilename && corroborated && embeddedKnown &&
+        val literalRoleImport = literalFilename && corroborated && (versionMatchesCurrent || currentEditor) &&
+            fromTitle != null && TagAuditCreditRules.cleanLiteralNames(fromTitle.artist,::known) != null &&
+            fromTitle.title.isNotBlank()
+        val platformImport = corroborated && embeddedKnown &&
+            Regex("""(?i)(?:_+\d{7,15}_soundcloud|_+[A-Za-z0-9_-]{11}_youtube)\.(?:mp3|wav|flac|m4a|aac|ogg|opus)$""").containsMatchIn(track.filename)
+        val exactLiteralTitle = (literalFilename || platformImport) && corroborated && embeddedKnown &&
             fromTitle != null && !MetadataTextRules.channel.containsMatchIn(fromTitle.artist) &&
             !TagAuditTextCleanup.hasLink(fromTitle.artist)
         val placeholderCredit = key(track.artist) in setOf("various artists","various","va")
@@ -170,7 +207,7 @@ internal object TagAuditImportPolicy {
             numberedTitleOnly -> null
             reversed || possibleReversal -> PairCandidate(fromTitle!!.title,fromTitle.artist)
             reversedShape -> null
-            fromTitle != null && (artistMatches || explicitPrefix || corroborated || channelLike || indexedMissingArtist) -> fromTitle
+            fromTitle != null && (artistMatches || explicitPrefix || corroborated || truncatedRoleImport || channelLike || indexedMissingArtist) -> fromTitle
             indexedMissingTitle -> fromFile
             else -> null
         }
@@ -185,10 +222,10 @@ internal object TagAuditImportPolicy {
             val polluted = currentCredits.filter(::isPollutedOldCredit)
             finding("Title", track.title, paired.title,
                 "Embedded artist/title or filename fallback; preserve recording version",
-                if (!possibleReversal && (trustedPrefix || versionMatchesCurrent || exactLiteralTitle || currentEditor || uploaderAlias || ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder || filenameTitle || reversed || polluted.isNotEmpty()) && corroborated)) && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
+                if (!possibleReversal && (trustedPrefix || peerConfirmed || truncatedRoleImport || versionMatchesCurrent || exactLiteralTitle || currentEditor || uploaderAlias || ((artistMatches || (remixMatches && embeddedKnown) || verifiedPlaceholder || filenameTitle || reversed || polluted.isNotEmpty()) && corroborated)) && !MetadataTextRules.looseMarker.containsMatchIn(paired.title) &&
                     !TagAuditTextCleanup.hasLink(paired.title)) TagAuditConfidence.CLEAR_TEXT
                 else TagAuditConfidence.REVIEW)
-            if (indexedMissingArtist || !artistMatches && (corroborated || explicitPrefix && (fileHasPrefix || fileIsTitleOnly) || channelLike || indexedMissingTitle)) {
+            if (indexedMissingArtist || !artistMatches && (corroborated || truncatedRoleImport || explicitPrefix && (fileHasPrefix || fileIsTitleOnly) || channelLike || indexedMissingTitle)) {
                 // Never propose replacing multiple existing credits or a compound inferred name.
                 val candidate = creditsOf(paired.artist)?.takeUnless {
                     MetadataTextRules.channel.containsMatchIn(paired.artist)
@@ -196,7 +233,11 @@ internal object TagAuditImportPolicy {
                     val remix = TagAuditRemixRules.fromTitle(paired.title, ::known)?.name
                     val generic = indexedMissingArtist || channelLike || uploaderAlias ||
                         key(track.artist) in setOf("various artists", "various", "va")
-                    val existing = if (generic) emptyList() else currentCredits.filterNot { it in polluted }
+                    // A matching full recording is strong evidence for the
+                    // literal primary credit, not proof an extra old credit is
+                    // wrong. Offer the clean peer credit for manual review.
+                    val peerConflict = peerConfirmed && !artistMatches && !explicitPrefix && !remixMatches && !currentEditor && !truncatedRoleImport
+                    val existing = if (generic || peerConflict) emptyList() else currentCredits.filterNot { it in polluted }
                     // A legacy uploader may be the actual remixer. Preserve it
                     // and all current non-placeholder credits in the proposal.
                     (names + existing.filterNot { old -> names.any { sameCredit(it,old) } } +
@@ -204,8 +245,10 @@ internal object TagAuditImportPolicy {
                         .distinctBy(::key).joinToString("; ")
                 }
                 finding("Artist", track.artist, candidate,
-                    "Possible uploader or missing artist; preserve explicit recording credits",
-                    if (!possibleReversal && candidate != null && ((explicitPrefix && (fileHasPrefix || fileIsTitleOnly)) || (embeddedKnown && (currentEditor || versionMatchesCurrent || uploaderAlias)) || (corroborated && ((remixMatches && embeddedKnown) || verifiedPlaceholder || reversed || polluted.isNotEmpty()))) &&
+                    if (peerConfirmed && !artistMatches && !explicitPrefix && !remixMatches && !currentEditor && !truncatedRoleImport)
+                        "Exact indexed artist and full recording title agree with filename; verify conflicting original artist credit"
+                    else "Possible uploader or missing artist; preserve explicit recording credits",
+                    if (!possibleReversal && candidate != null && ((explicitPrefix && (fileHasPrefix || fileIsTitleOnly)) || literalRoleImport || (truncatedRoleImport && remixMatches && explicitRemix?.clear == true) || (embeddedKnown && (currentEditor || versionMatchesCurrent || uploaderAlias)) || (corroborated && ((remixMatches && embeddedKnown) || verifiedPlaceholder || reversed || polluted.isNotEmpty()))) &&
                         !TagAuditTextCleanup.hasLink(paired.title) &&
                         !MetadataTextRules.looseMarker.containsMatchIn(paired.title)) TagAuditConfidence.CLEAR_TEXT
                     else TagAuditConfidence.REVIEW)
@@ -230,7 +273,10 @@ internal object TagAuditImportPolicy {
                     else TagAuditConfidence.REVIEW)
             }
             else if (clean.isNotBlank() && clean != track.title) {
-                val onlyExplicit = clean == TagAuditTextCleanup.safeTitle(track.title) &&
+                val qualityWithFilename = fromFile != null && same(fromFile.title,clean) &&
+                    creditsOf(fromFile.artist)?.all { name -> currentCredits.any { sameCredit(it,name) } } == true &&
+                    Regex("""(?i)[(\[]\s*(?:hq|hd|4k|1080p|720p|official)\s*[)\]]\s*$""").containsMatchIn(track.title)
+                val onlyExplicit = (clean == TagAuditTextCleanup.safeTitle(track.title) || qualityWithFilename) &&
                     !MetadataTextRules.looseMarker.containsMatchIn(clean) && !TagAuditTextCleanup.hasLink(clean)
                 finding("Title", track.title, clean, "Possible download or formatting suffix",
                     if (onlyExplicit) TagAuditConfidence.CLEAR_TEXT else TagAuditConfidence.REVIEW)

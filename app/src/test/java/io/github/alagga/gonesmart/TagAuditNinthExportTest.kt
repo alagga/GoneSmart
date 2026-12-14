@@ -24,7 +24,11 @@ class TagAuditNinthExportTest {
         val a=row("Other","One (Fresh Name & Partner A Remix)",key="a")
         val b=row("Other","Two (Fresh Name & Partner B Remix)",key="b")
         val c=row("Partner C","Independent",key="pc")
-        val evidence=TagAuditArtistEvidence(listOf(r,a,b,c))
+        // Unverified ampersand fragments alone do not establish identity.
+        val ambiguous=TagAuditPolicy.inspect(r,TagAuditArtistEvidence(listOf(r,a,b,c))).single { it.field=="Remixer" }
+        assertEquals("Fresh Name & Partner C",ambiguous.proposed)
+        assertEquals(TagAuditConfidence.REVIEW,ambiguous.confidence)
+        val evidence=TagAuditArtistEvidence(listOf(r,a,b,c,row("Partner A","Independent A",key="pa"),row("Partner B","Independent B",key="pb")))
         val f=TagAuditPolicy.inspect(r,evidence).single { it.field=="Remixer" }
         assertEquals("Fresh Name; Partner C",f.proposed)
         assertEquals(TagAuditConfidence.CLEAR_TEXT,f.confidence)
@@ -38,12 +42,16 @@ class TagAuditNinthExportTest {
         val ambiguous=row("Original","Song (Known Artist & New Artist Remix)")
         assertEquals(TagAuditConfidence.REVIEW,TagAuditPolicy.inspect(ambiguous,TagAuditArtistEvidence(listOf(ambiguous,known))).single { it.field=="Remixer" }.confidence)
     }
-    @Test fun publicDuoNamesStayWholeEvenWithOtherPartners() {
-        val a=row("Original","Song (Mysto & Pizzi Remix)",key="a")
-        val b=row("Another","Other (Mysto & Pizzi, Moiez Remix)",key="b")
-        val c=row("Moiez","Different recording",key="c")
-        val f=TagAuditPolicy.inspect(a,TagAuditArtistEvidence(listOf(a,b,c))).single { it.field=="Remixer" }
-        assertEquals("Mysto & Pizzi",f.proposed)
+    @Test fun catalogueDuoNamesStayWholeEvenWithOtherPartners() {
+        val a=row("Original","Song (Fiction A & Fiction B Remix)",key="a")
+        val b=row("Another","Other (Fiction A & Fiction B, Third Artist Remix)",key="b")
+        val c=row("Third Artist","Different recording",key="c")
+        val unindexed=TagAuditPolicy.inspect(a,TagAuditArtistEvidence(listOf(a,b,c))).single { it.field=="Remixer" }
+        assertEquals("Fiction A & Fiction B",unindexed.proposed)
+        assertEquals(TagAuditConfidence.REVIEW,unindexed.confidence)
+        val indexed=row("Fiction A & Fiction B","Independent recording",key="d")
+        val f=TagAuditPolicy.inspect(a,TagAuditArtistEvidence(listOf(a,b,c,indexed))).single { it.field=="Remixer" }
+        assertEquals("Fiction A & Fiction B",f.proposed)
         assertEquals(TagAuditConfidence.CLEAR_TEXT,f.confidence)
     }
     @Test fun literalEditorDoesNotGetDiscarded() {

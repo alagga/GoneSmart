@@ -9,12 +9,12 @@ internal object TagAuditCreditRules {
     private val roleOrEdition = Regex("""(?i)\b(?:remix|bootleg|mix|edit|version|official|festival|hardstyle|dnb|unknown|pres(?:ents)?|feat(?:uring)?|ft)\b""")
     /** Explicit collaboration syntax only; '&' is not proof of two artists.
      * Callers must also require independent, repeated complete credit evidence. */
-    fun explicitCollaborationParts(value: String): List<String>? {
+    fun explicitCollaborationParts(value: String, known: (String)->Boolean = { false }): List<String>? {
         val parts = explicitCollaboration.split(value.trim()).map(String::trim)
         if (parts.size !in 2..4 || parts.any { part ->
             !part.any(Char::isLetter) || MetadataTextRules.missing(part) ||
                 TagAuditTextCleanup.hasLink(part) || roleOrEdition.containsMatchIn(part) ||
-                ambiguous.containsMatchIn(part) || part.any { it in "[]()" } ||
+                (ambiguous.containsMatchIn(part) && !known(part)) || part.any { it in "[]()" } ||
                 part.contains(" - ") || part.contains(" – ") || part.contains(" — ")
         } || parts.distinctBy(MetadataTextRules::key).size != parts.size) return null
         return parts
