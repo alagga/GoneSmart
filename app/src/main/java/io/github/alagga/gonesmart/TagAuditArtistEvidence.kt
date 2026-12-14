@@ -12,6 +12,7 @@ internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList())
     private val explicitJoin = Regex("""(?i)\s+(?:vs\.?|versus|x|meets)\s+""")
     private val pairJoin = Regex("""(?i)\s+(?:&|\+|and|vs\.?|versus|x|meets)\s+""")
     private val volume = Regex("""(?i)^(.+?)\s+vol(?:ume)?\.?\s*\d{1,4}(?:\s+cd\s*\d+)?$""")
+    private val bareTrackNumber = Regex("""^\d{1,3}\s+""")
     private val audioFilename = Regex("""(?i).+\.(mp3|wav|flac|m4a|aac|ogg|opus|aiff|wma)""")
     private val folderMarker = Regex("""(?i)\b(?:vol(?:ume)?\.?\s*\d+|compilation|sampler|collection)\b""")
     private val aliases = mutableMapOf<String, MutableMap<String,String>>()
@@ -50,6 +51,9 @@ internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList())
     private fun indexedCredits(track: TagAuditTrack) = (track.artist.split(';') + track.albumArtist.split(';'))
         .map(String::trim).filter { !MetadataTextRules.missing(it) && key(it) !in setOf("various artists","various","va") &&
             !TagAuditTextCleanup.hasLink(it) && !MetadataTextRules.channel.containsMatchIn(it) }.distinctBy(::key)
+    private fun literalFilenameMatches(track: TagAuditTrack, title: String, file: String): Boolean =
+        MetadataTextRules.same(title,file) || (folderMarker.containsMatchIn(track.album) &&
+            bareTrackNumber.find(file)?.let { MetadataTextRules.same(title,file.substring(it.range.last+1)) } == true)
     private fun titleStem(track: TagAuditTrack): String {
         val clean = TagAuditTextCleanup.title(track.title)
         // Remove a literal import prefix only when the complete filename
@@ -85,7 +89,7 @@ internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList())
             // counting independent occurrences. Never use an ambiguous '&'
             // compound to manufacture evidence for its individual words.
             val literalImport = key(track.artist) in setOf("various artists","various","va") &&
-                audioFilename.matches(track.filename.trim()) && MetadataTextRules.same(title,TagAuditTextCleanup.title(track.filename))
+                audioFilename.matches(track.filename.trim()) && literalFilenameMatches(track,title,TagAuditTextCleanup.title(track.filename))
             val pair = if (literalImport) pairSeparator.split(title,limit=3) else emptyList()
             val sourceTitle = if (pair.size == 2) pair[1] else title
             val recording = literalKey(sourceTitle.substringBefore('(').substringBefore('[').trim())
@@ -177,7 +181,7 @@ internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList())
     fun trustedLiteralImport(track: TagAuditTrack) = key(track.album) in trustedCompilations &&
         key(track.artist) in setOf("various artists","various","va") &&
         audioFilename.matches(track.filename.trim()) &&
-        MetadataTextRules.same(TagAuditTextCleanup.title(track.title),TagAuditTextCleanup.title(track.filename))
+        literalFilenameMatches(track,TagAuditTextCleanup.title(track.title),TagAuditTextCleanup.title(track.filename))
 
     fun recurringRoleParticipant(name: String): Boolean {
         val partners = rolePartners[literalKey(name)] ?: return false

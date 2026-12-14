@@ -63,7 +63,21 @@ internal object TagAuditImportPolicy {
         // agrees with the indexed title and the unstripped prefix does not.
         val spacedNumber = Regex("""^\d{1,3}\s+""").find(file)
         val numberedFile = spacedNumber?.let { split(file.substring(it.range.last+1)) }
-        val fromFile = if (fromTitle != null && numberedFile != null &&
+        fun indexedName(name: String) = track.artist.split(';').any { same(it,name) } ||
+            evidence.canonicalName(name,track) != null
+        val numberNames = numberedFile?.let {
+            TagAuditCreditRules.explicitFeatureCredits(it.artist,::indexedName) ?: TagAuditCreditRules.names(it.artist,::indexedName)
+        }.orEmpty()
+        val numberPrimaryKnown = numberNames.isNotEmpty() && numberNames.all(::indexedName)
+        val currentNumberPrimary = numberNames.any { name -> track.artist.split(';').any { same(it,name) } }
+        val numberRole = fromTitle?.let { TagAuditRemixRules.fromTitle(it.title,::indexedName) }
+        val currentNumberRole = numberRole != null && track.artist.split(';').all {
+            same(it,numberRole.name) || TagAuditCreditRules.overlapsCompound(it,numberRole.name)
+        }
+        val numberPlaceholder = key(track.artist) in setOf("various artists","various","va")
+        val numberCorroborated = (numberPrimaryKnown && (numberPlaceholder || currentNumberPrimary || currentNumberRole)) ||
+            (numberPlaceholder && evidence.trustedLiteralImport(track))
+        val fromFile = if (fromTitle != null && numberedFile != null && numberCorroborated &&
             same(fromTitle.artist,numberedFile.artist) && !same(fromTitle.artist,plainFile?.artist.orEmpty()))
             numberedFile else plainFile
         val indexedMissingTitle = missing(track.title) || same(track.title, track.filename) ||

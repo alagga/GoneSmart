@@ -76,6 +76,26 @@ class TagAuditCatalogueEvidenceTest {
         assertFalse(f.any { it.field=="Artist" })
     }
 
+    @Test fun numberedAlbumTitleWithInternalDashIsNotAnArtistPair() {
+        val r=row("Band","First Song - (Remix)","03 First Song - (Remix).mp3")
+        assertFalse(TagAuditPolicy.inspect(r).any { it.field=="Artist" || it.field=="Title" })
+    }
+
+    @Test fun numberedCompilationUsesProvenImportStructure() {
+        fun imported(name:String,title:String,key:String)=row("VA","$name - $title",
+            "01 $name - $title.mp3","Collection Vol. 12",key)
+        val established=(1..4).flatMap { i -> listOf(imported("Performer $i","Track $i","i$i"),
+            row("Performer $i","Independent $i",key="k$i")) }
+        val fresh=imported("Fresh Performer","Fresh Track","new")
+        val e=TagAuditArtistEvidence(established+fresh)
+        assertTrue(e.trustedLiteralImport(fresh))
+        val f=TagAuditPolicy.inspect(fresh,e)
+        assertEquals("Fresh Performer",f.single { it.field=="Artist" }.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT,f.single { it.field=="Artist" }.confidence)
+        assertEquals("Fresh Track",f.single { it.field=="Title" }.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT,f.single { it.field=="Title" }.confidence)
+    }
+
     @Test fun genericStyleAndEditionNeverBecomeInferredArtistNames() {
         val r=row("Primary","Song (Known Artist 6AM Remix)")
         val known=row("Known Artist","Independent",key="2")
