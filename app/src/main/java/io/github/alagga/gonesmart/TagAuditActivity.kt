@@ -144,6 +144,10 @@ class TagAuditActivity : AppCompatActivity() {
             else aiImport.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
             true
         }
+        if (BuildConfig.DEBUG && !genreMode) {
+            toolbar.menu.add("Test write and undo").setOnMenuItemClickListener { showWriteTest(false); true }
+            toolbar.menu.add("Recover test copies").setOnMenuItemClickListener { showWriteTest(true); true }
+        }
         controls.addView(skin.text(if (genreMode) "Check local genres first. Then compare with Last.fm in the background."
             else "Check local metadata first. Then compare with MusicBrainz in the background. Only exact recording identities are used."))
         controls.addView(skin.text("Online comparisons are review-only. Unambiguous local cleanup is used as a temporary comparison baseline; nothing is written."))
@@ -466,6 +470,32 @@ class TagAuditActivity : AppCompatActivity() {
             if (value == null && item.key in aiNotes) text.append(" · AI review (no replacement)")
         }
         return text
+    }
+
+    private fun showWriteTest(recover: Boolean) {
+        if (busy) return
+        AlertDialog.Builder(this).setTitle(if (recover) "Recover test copies" else "Test write and undo")
+            .setMessage(if (recover) "Restore unfinished GoneSmart test copies from the durable original backup. External edits are never overwritten."
+                else "Only run with up to two disposable indexed MP3s in the Tests folder. Clear them from GMMP's queue. The test writes title, artist, album, album artist, composer, genre, year and remixer, verifies the file and GMMP index, then restores the original bytes. Do not edit or play these files during the test.")
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton(if (recover) "Recover" else "Run test") { _, _ ->
+                setBusy(true)
+                status.text = if (recover) "Recovering test copies…" else "Testing write and undo…"
+                // This host operation has its own durable recovery; cancellation of
+                // the screen cannot be interpreted as cancellation of a disk commit.
+                cancel.visibility = View.GONE
+                worker.execute {
+                    val result = runCatching { TagAuditLiveLibrary.requestWriteTest(applicationContext,recover) }
+                        .getOrElse { it.message ?: "Test failed. Check the log." }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            setBusy(false)
+                            status.text = result
+                            AlertDialog.Builder(this).setTitle("Test result").setMessage(result).setPositiveButton("OK",null).show()
+                        }
+                    }
+                }
+            }.show()
     }
 
     private fun prepareSetTags() {

@@ -16,7 +16,8 @@ internal data class TagAuditTrack(
     val dateAdded: Long? = null,
     val folder: String = "",
     val fileModified: Long? = null,
-    val yearIndexed: Boolean = false
+    val yearIndexed: Boolean = false,
+    val rawRemixer: String? = null
 )
 
 internal enum class TagAuditConfidence { CLEAR_TEXT, REVIEW }
@@ -120,7 +121,8 @@ internal object TagAuditPolicy {
         // Safe denotes the extracted identity, not permission to overwrite an
         // unknown raw TPE4. The eventual writer must read/compare raw frames.
         if (hasRemix && !track.title.contains(Regex("""(?i)\bmashup\b"""))) {
-            add(TagAuditFinding("Remixer", "", remixNames?.joinToString("; ") ?: remix?.name ?: filenameRemix?.name,
+            val proposal = remixNames?.joinToString("; ") ?: remix?.name ?: filenameRemix?.name
+            if (track.rawRemixer == null || proposal != track.rawRemixer) add(TagAuditFinding("Remixer", track.rawRemixer.orEmpty(), proposal,
                 if (filenameRemix != null) "Filename suggests a different recording version; verify title and raw remixer tag"
                 else if (remix == null) "Remixer identity unresolved; raw remixer tag not read"
                 else "Explicit version credit; raw TPE4 must be checked before writing",

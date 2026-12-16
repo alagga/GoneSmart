@@ -272,3 +272,7 @@ The new external AI exchange is an explicit offline file roundtrip (no AI API), 
 ### Follow-up: combined diagnostic
 
 On the exact reference APK, TagLib supports TPE4 internally but GMMP's Java/native bridge has no exposed remixer field or generic frame writer. The debug-only marker-based native edit probe now supports two disposable MP3 copies per host process, raw ID3v2.3/v2.4 frame/tail comparisons, a read-only indexed postcondition, and a private-clone TPE4 add/replace/remove plus native factory seven-field round trip. See ID3_TAG_CHECKER.md for the precise device run. The normal tagger remains preview-only, no native production Apply or permanent undo, no library-file mutation by the probe. The user manually edits only copies, and device results and full exact-head CI remain separate gates.
+
+## Debug transactional test-copy round trip (2026-12-16)
+
+See ID3_TAG_CHECKER.md. Exact original/candidate hashes, a durable GMMP-private backup (experimental; companion-owned production journal still pending), strict native staging and raw TPE4, unrelated frame preservation, explicit authenticated roundtrip/recovery sessions, atomic replace only and conflict-aware exact undo. Normal Set tags remains blocked pending actual device write/refresh/undo and playlist identity verification; do not broaden to real music library on CI-only evidence. Date-added write remains separate.
