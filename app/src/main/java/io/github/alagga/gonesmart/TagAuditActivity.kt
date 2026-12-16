@@ -475,8 +475,8 @@ class TagAuditActivity : AppCompatActivity() {
     private fun showWriteTest(recover: Boolean) {
         if (busy) return
         AlertDialog.Builder(this).setTitle(if (recover) "Recover test copies" else "Test write and undo")
-            .setMessage(if (recover) "Restore unfinished GoneSmart test copies from the durable original backup. External edits are never overwritten."
-                else "Only run with up to two disposable indexed MP3s in the Tests folder. Clear them from GMMP's queue. The test writes title, artist, album, album artist, composer, genre, year and remixer, verifies the file and GMMP index, then restores the original bytes. Do not edit or play these files during the test.")
+            .setMessage(if (recover) "Restore unfinished GoneSmart test copies from the durable original backup. Open a test track’s native GMMP tag editor first, without saving, then switch here. External edits are never overwritten."
+                else "Only run with up to two disposable indexed MP3s in the Tests folder. Clear them from GMMP's queue. Open one test track's native GMMP tag editor without saving, leave it open and switch here. The test writes title, artist, album, album artist, composer, genre, year and remixer, verifies the file and GMMP index, then restores the original bytes. Do not edit or play these files during the test.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton(if (recover) "Recover" else "Run test") { _, _ ->
                 setBusy(true)
