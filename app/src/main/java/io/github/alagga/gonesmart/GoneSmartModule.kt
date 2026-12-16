@@ -4881,6 +4881,71 @@ class GoneSmartModule : XposedModule() {
         )
     }
 
+    // Debug-only, first natural tag-edit job per GMMP process. No edit is
+    // requested or modified by GoneSmart. Remove this probe when runtime
+    // evidence has been collected and the writer contract is established.
+    private val tagWriteObservationInstalled = AtomicBoolean(false)
+    private fun installTagWriteObservation(context: Context) {
+        if (!BuildConfig.DEBUG || !tagWriteObservationInstalled.compareAndSet(false, true)) return
+        val revision = BuildConfig.GIT_REVISION
+        runCatching {
+            @Suppress("DEPRECATION")
+            val version = context.packageManager.getPackageInfo(GMMP_PACKAGE, 0)
+            if (version.versionName != GmmpCompatibilityPolicy.TESTED_VERSION || version.versionCode != 95618) return
+            val loader = context.classLoader
+            val worker = Class.forName("gonemad.gmmp.work.tag.TagEditWorker", false, loader)
+            val boundary = TagWriteObservation.resolve(worker) ?: error("Unknown native editor shape")
+            // Both concrete implementations are evidenced by the reference
+            // APK. Validate interface ownership; no name-only writer invocation.
+            val saveMethods = listOf("gonemad.gmmp.audioengine.Tag", "w91").map { name ->
+                val type = Class.forName(name, false, loader)
+                check(boundary.tagType.isAssignableFrom(type))
+                TagWriteObservation.save(type)?.takeIf { it.declaringClass == type }
+                    ?: error("Unknown native save shape")
+            }
+            val claimed = AtomicBoolean(false)
+            val session = ThreadLocal<TagWriteObservation.Session>()
+            // Install child observers before the outer boundary. If any hook
+            // fails, no session is ever opened and native calls pass through.
+            hook(boundary.file).intercept { chain ->
+                session.get()?.file()
+                chain.proceed()
+            }
+            hook(boundary.field).intercept { chain ->
+                session.get()?.field(chain.getArg(1) as? String, chain.getArg(0)?.javaClass)
+                chain.proceed()
+            }
+            saveMethods.forEach { method ->
+                hook(method).intercept { chain ->
+                    val result = chain.proceed()
+                    session.get()?.saved(result)
+                    result
+                }
+            }
+            hook(boundary.work).intercept { chain ->
+                if (!claimed.compareAndSet(false, true)) return@intercept chain.proceed()
+                val observed = TagWriteObservation.Session()
+                session.set(observed)
+                var returned = false
+                try {
+                    val result = chain.proceed()
+                    returned = true
+                    result
+                } finally {
+                    session.remove()
+                    runCatching {
+                        Log.i(TAG, "TagWriteObservation | revision=$revision | returned=$returned | ${observed.summary()}")
+                        runtimeReporter.reportEvent(GoneSmartRuntimeContract.CATEGORY_SYSTEM,
+                            "Native tag edit observed; post-write verification still required.")
+                    }
+                }
+            }
+            Log.i(TAG, "TagWriteObservation | revision=$revision | ready for one native test edit")
+        }.onFailure {
+            Log.w(TAG, "TagWriteObservation | revision=$revision | unavailable: " + it.javaClass.simpleName)
+        }
+    }
+
     private fun installGmmpApplicationContextHook() {
         val attach = Application::class.java.getDeclaredMethod(
             "attach", Context::class.java
@@ -4894,6 +4959,7 @@ class GoneSmartModule : XposedModule() {
                 // applicationContext can still be null at this lifecycle step.
                 gmmpAppContext = base
                 ensureWrappedRequestReceiver(base)
+                installTagWriteObservation(base)
                 Log.i(TAG, "GMMP APP CONTEXT | source=Application.attach" +
                     " | available=true")
             }
