@@ -4881,13 +4881,36 @@ class GoneSmartModule : XposedModule() {
         )
     }
 
-    // Debug-only, first natural tag-edit job per GMMP process. No edit is
-    // requested or modified by GoneSmart. Remove this probe when runtime
-    // evidence has been collected and the writer contract is established.
+    // Explicit, debug-only disposable-copy diagnostic. No production Apply or
+    // write to an original path by the module. Native UI owns the requested edit.
     private val tagWriteObservationInstalled = AtomicBoolean(false)
+    private data class TagTestFile(
+        val file: File,
+        val before: TagDiagnosticId3.Snapshot?,
+        val mtime: Long,
+        val indexBefore: TagTestIndex?,
+        var optedIn: Boolean = false,
+        var factory: TagDiagnosticProbe.Factory? = null
+    )
+    private data class TagTestIndex(val id: Long, val titleMarker: Boolean, val rating: Long,
+        val played: Long, val skipped: Long, val added: Long)
+
+    private fun tagTestIndex(file: File): TagTestIndex? = runCatching {
+        val owner = trackMixAutoDj?.get() ?: return null
+        // The direct 4.2.1 read-only carrier supports parameter-free SQL only.
+        val path = file.path.replace("'", "''")
+        GmmpReadOnlySql.query(owner, "SELECT song_id, track_name, song_rating, playcount, skipcount, track_date_added FROM tracks WHERE track_placeholder=0 AND track_uri='$path'") { c ->
+            if (!c.moveToFirst()) return@query null
+            val row = TagTestIndex(c.getLong(0), c.getString(1) == TagDiagnosticId3.MARKER,
+                c.getLong(2), c.getLong(3), c.getLong(4), c.getLong(5))
+            if (c.moveToNext()) null else row
+        }
+    }.getOrNull()
+
     private fun installTagWriteObservation(context: Context) {
         if (!BuildConfig.DEBUG || !tagWriteObservationInstalled.compareAndSet(false, true)) return
         val revision = BuildConfig.GIT_REVISION
+        fun log(message: String) = Log.i(TAG, "TagWriteDiagnostic | revision=$revision | $message")
         runCatching {
             @Suppress("DEPRECATION")
             val version = context.packageManager.getPackageInfo(GMMP_PACKAGE, 0)
@@ -4895,36 +4918,56 @@ class GoneSmartModule : XposedModule() {
             val loader = context.classLoader
             val worker = Class.forName("gonemad.gmmp.work.tag.TagEditWorker", false, loader)
             val boundary = TagWriteObservation.resolve(worker) ?: error("Unknown native editor shape")
-            // Both concrete implementations are evidenced by the reference
-            // APK. Validate interface ownership; no name-only writer invocation.
+            val factoryType = Class.forName("gonemad.gmmp.audioengine.GmaeTagFactory", false, loader)
+            val factoryMethod = factoryType.declaredMethods.singleOrNull { m ->
+                m.name == "createWriteableTag" && !Modifier.isStatic(m.modifiers) &&
+                    m.parameterTypes.contentEquals(arrayOf<Class<*>>(Int::class.javaPrimitiveType!!, String::class.java, Boolean::class.javaPrimitiveType!!)) &&
+                    m.returnType == boundary.tagType
+            } ?: error("Unknown factory shape")
             val saveMethods = listOf("gonemad.gmmp.audioengine.Tag", "w91").map { name ->
                 val type = Class.forName(name, false, loader)
                 check(boundary.tagType.isAssignableFrom(type))
                 TagWriteObservation.save(type)?.takeIf { it.declaringClass == type }
                     ?: error("Unknown native save shape")
             }
-            val claimed = AtomicBoolean(false)
+            val current = ThreadLocal<TagTestFile>()
             val session = ThreadLocal<TagWriteObservation.Session>()
-            // Install child observers before the outer boundary. If any hook
-            // fails, no session is ever opened and native calls pass through.
-            hook(boundary.file).intercept { chain ->
-                session.get()?.file()
-                chain.proceed()
+            val claimedPaths = mutableSetOf<String>()
+            // Capture the exact native factory receiver and parameters during a real save.
+            hook(factoryMethod).intercept { chain ->
+                val result = chain.proceed()
+                val file = current.get()
+                if (file != null && result != null && boundary.tagType.isInstance(result)) runCatching {
+                    val receiver = chain.getThisObject() ?: return@runCatching
+                    val type = chain.getArg(1) as? String ?: return@runCatching
+                    val flag = chain.getArg(2) as? Boolean ?: return@runCatching
+                    file.factory = TagDiagnosticProbe.Factory(receiver, factoryMethod, type, flag)
+                }
+                result
             }
             hook(boundary.field).intercept { chain ->
-                session.get()?.field(chain.getArg(1) as? String, chain.getArg(0)?.javaClass)
+                if (current.get() != null) {
+                    val key = chain.getArg(1) as? String
+                    session.get()?.field(key, chain.getArg(0)?.javaClass)
+                    if (key == "trackname" && chain.getArg(2) == TagDiagnosticId3.MARKER) current.get()?.optedIn = true
+                }
                 chain.proceed()
             }
             saveMethods.forEach { method ->
                 hook(method).intercept { chain ->
                     val result = chain.proceed()
-                    session.get()?.saved(result)
+                    if (current.get() != null) session.get()?.saved(result)
                     result
                 }
             }
-            hook(boundary.work).intercept { chain ->
-                if (!claimed.compareAndSet(false, true)) return@intercept chain.proceed()
-                val observed = TagWriteObservation.Session()
+            hook(boundary.file).intercept { chain ->
+                val file = TagDiagnosticId3.eligible(chain.getArg(0) as? String)
+                    ?: return@intercept chain.proceed()
+                if (synchronized(claimedPaths) { claimedPaths.size >= 2 || file.path in claimedPaths }) return@intercept chain.proceed()
+                val before = runCatching { TagDiagnosticId3.read(file) }.getOrNull()
+                val test = TagTestFile(file, before, file.lastModified(), tagTestIndex(file))
+                val observed = TagWriteObservation.Session().apply { file() }
+                current.set(test)
                 session.set(observed)
                 var returned = false
                 try {
@@ -4932,17 +4975,38 @@ class GoneSmartModule : XposedModule() {
                     returned = true
                     result
                 } finally {
+                    current.remove()
                     session.remove()
-                    runCatching {
-                        Log.i(TAG, "TagWriteObservation | revision=$revision | returned=$returned | ${observed.summary()}")
-                        runtimeReporter.reportEvent(GoneSmartRuntimeContract.CATEGORY_SYSTEM,
-                            "Native tag edit observed; post-write verification still required.")
-                    }
+                    if (test.optedIn && synchronized(claimedPaths) { claimedPaths.size < 2 && claimedPaths.add(file.path) }) runCatching {
+                        val number = synchronized(claimedPaths) { claimedPaths.size }
+                        log("copy=$number | native manual edit returned=$returned | ${observed.summary()} | factoryObserved=${test.factory != null}")
+                        val after = runCatching { TagDiagnosticId3.read(file) }.getOrNull()
+                        if (before == null || after == null) log("copy=$number | raw comparison unavailable (unsupported ID3 structure or access)")
+                        else log("copy=$number | manual raw titleMarker=${after.text("TIT2") == TagDiagnosticId3.MARKER} | version=${before.version}->${after.version} | tailSame=${before.unchangedTail(after)} | changedFrames=${before.changedFrames(after)} | mtimeSame=${test.mtime == file.lastModified()}")
+                        // The caller's native work must not wait for additional tests or index refresh.
+                        tagAuditExecutor.execute {
+                            if (before != null) runCatching {
+                                TagDiagnosticProbe.run(context, before, test.factory, boundary.tagType) { log("copy=$number | $it") }
+                            }.onFailure { log("copy=$number | isolated probe failed: ${it.javaClass.simpleName}") }
+                            else log("copy=$number | isolated probe skipped: raw baseline unavailable")
+                            log("copy=$number | indexBefore=${test.indexBefore != null}")
+                            for (attempt in 1..3) {
+                                try { Thread.sleep(2000L) } catch (_: InterruptedException) { break }
+                                val now = tagTestIndex(file)
+                                val old = test.indexBefore
+                                log("copy=$number | indexAttempt=$attempt | found=${now != null} | titleMarker=${now?.titleMarker} | idSame=${old?.let { now?.id == it.id }} | ratingSame=${old?.let { now?.rating == it.rating }} | playcountSame=${old?.let { now?.played == it.played }} | skipcountSame=${old?.let { now?.skipped == it.skipped }} | addedSame=${old?.let { now?.added == it.added }}")
+                                if (now?.titleMarker == true) break
+                            }
+                            log("copy=$number | diagnostic complete")
+                            runCatching { runtimeReporter.reportEvent(GoneSmartRuntimeContract.CATEGORY_SYSTEM,
+                                "Native test-copy diagnostic complete. Export the diagnostic log.") }
+                        }
+                    }.onFailure { log("diagnostic scheduling failed: ${it.javaClass.simpleName}") }
                 }
             }
-            Log.i(TAG, "TagWriteObservation | revision=$revision | ready for one native test edit")
+            log("ready | edit title to '${TagDiagnosticId3.MARKER}' in Tests folder (max two MP3s)")
         }.onFailure {
-            Log.w(TAG, "TagWriteObservation | revision=$revision | unavailable: " + it.javaClass.simpleName)
+            Log.w(TAG, "TagWriteDiagnostic | revision=$revision | unavailable: " + it.javaClass.simpleName)
         }
     }
 
