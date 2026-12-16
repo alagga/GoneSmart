@@ -137,9 +137,9 @@ internal class TagNativeIndexWorker(context: Context) {
     }
     fun cleanup(log:(String)->Unit) {
         // Exact synchronous native TagDbCleanupWorker.doWork transaction:
-        // Room.r(re(gr0(GMDatabase, 1), 4)). No SQL or reconstructed DAO writes.
+        // Room.r(re(gr0(GMDatabase, 0), 4)). No SQL or reconstructed DAO writes.
         check(libraryDb.getField("l").get(null)===database)
-        val runnable=cleanupRunnable.newInstance(database,1)
+        val runnable=cleanupRunnable.newInstance(database,0)
         check(runnable is Runnable)
         val callback=cleanupCallback.newInstance(runnable,4)
         transaction.invoke(database,callback)
