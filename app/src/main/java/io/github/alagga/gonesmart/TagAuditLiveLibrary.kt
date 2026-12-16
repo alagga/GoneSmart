@@ -32,7 +32,7 @@ internal object TagAuditLiveLibrary {
     private const val MAX_CHUNKS = 10_000
     private const val MAX_CHARS = 100_000
 
-    private class Session(val nonce: String, val progress: (String, Int, Int) -> Unit) {
+    private class Session(val nonce: String, val progress: (String, Int, Int) -> Unit, val command: String? = null) {
         val acknowledged = CountDownLatch(1)
         var reportedRows = 0
         var announcedRows: Int? = null
@@ -43,6 +43,7 @@ internal object TagAuditLiveLibrary {
         var expectedChunks: Int? = null
         var expectedRows: Int? = null
         var error: String? = null
+        var writeReport: String? = null
     }
 
     private var active: Session? = null
@@ -82,6 +83,21 @@ internal object TagAuditLiveLibrary {
         }
     }
 
+    /** An explicit separate session, never an implicit side effect of a read. */
+    fun requestWriteTest(context: Context, recover: Boolean): String {
+        check(BuildConfig.DEBUG)
+        val command = if (recover) "recover-test" else "roundtrip-test"
+        val session = Session(UUID.randomUUID().toString(), { _, _, _ -> }, command)
+        synchronized(this) { check(active == null) { "Another library operation is active" }; active = session }
+        try {
+            context.applicationContext.sendBroadcast(Intent(REQUEST).setPackage(GMMP)
+                .putExtra("nonce",session.nonce).putExtra("command",command))
+            check(session.acknowledged.await(12,TimeUnit.SECONDS)) { "No GMMP response. Restart GMMP and retry." }
+            check(session.done.await(180,TimeUnit.SECONDS)) { "No final response. Check log or recover test copies before rerunning." }
+            return synchronized(this) { session.error?.let { error(it) }; session.writeReport ?: error("No test result") }
+        } finally { synchronized(this) { if(active===session) active=null } }
+    }
+
     @Synchronized
     fun receive(intent: Intent): Boolean {
         val session = active ?: return false
@@ -89,7 +105,7 @@ internal object TagAuditLiveLibrary {
             || session.done.count == 0L) return false
         try {
             if (intent.getBooleanExtra("ack", false)) {
-                if (session.claimed) return false
+                if (session.claimed || intent.getStringExtra("command") != session.command) return false
                 session.claimed = true
                 session.acknowledged.countDown()
                 session.progress("Connected to GMMP · reading library…", 0, 0)
@@ -99,6 +115,13 @@ internal object TagAuditLiveLibrary {
             val error = intent.getStringExtra("error")
             if (error != null) {
                 session.error = error
+                session.done.countDown()
+                return true
+            }
+            if (session.command != null) {
+                val report = intent.getStringExtra("writeReport") ?: return false
+                check(report.length <= 4096)
+                session.writeReport = report
                 session.done.countDown()
                 return true
             }
@@ -131,7 +154,8 @@ internal object TagAuditLiveLibrary {
                         row.getString("genre"), row.getString("albumArtist"), row.getString("composer"),
                         row.optInt("year"), row.optLong("added").takeIf { it > 0 },
                         if (row.has("added")) path.substringBeforeLast('/', "") else "",
-                        row.optLong("modified").takeIf { it > 0 }, row.has("year"))
+                        row.optLong("modified").takeIf { it > 0 }, row.has("year"),
+                        if(row.has("rawRemixer")) row.getString("rawRemixer") else null)
                 }
                 session.rows += batch.size
                 check(session.rows <= MAX_ROWS && session.rows <= (session.announcedRows ?: MAX_ROWS))
@@ -184,11 +208,15 @@ internal object TagAuditLiveLibrary {
         if (!done.await(8, TimeUnit.SECONDS) || !accepted) throw TransferClosed()
     }
 
-    fun dispatch(context: Context, intent: Intent, owner: Any?, executor: java.util.concurrent.Executor) {
+    fun dispatch(context: Context, intent: Intent, owner: Any?, executor: java.util.concurrent.Executor, queue: () -> QueueContext? = { null }) {
         val nonce = intent.getStringExtra("nonce")?.takeIf(TagAuditTransferPolicy::validNonce) ?: return
         if (!hostBusy.compareAndSet(false, true)) {
             Log.i("GoneSmart", "TagAudit | scan already running")
             return
+        }
+        val command = intent.getStringExtra("command")
+        if (command != null && (!BuildConfig.DEBUG || command !in setOf("roundtrip-test","recover-test"))) {
+            hostBusy.set(false); return
         }
         val chronology = intent.getBooleanExtra("chronology", false)
         val app = context.applicationContext ?: context
@@ -197,10 +225,19 @@ internal object TagAuditLiveLibrary {
         fun fail(message: String) { runCatching { send(Intent().putExtra("error", message)) } }
         executor.execute {
             try {
-                send(Intent().putExtra("ack", true))
+                send(Intent().putExtra("ack", true).apply { if (command != null) putExtra("command",command) })
                 Log.i("GoneSmart", "TagAudit | companion acknowledged scan")
                 if (owner == null) {
                     fail("GMMP library is not ready. Open GMMP and retry.")
+                    return@execute
+                }
+                if (command != null) {
+                    val report = try { TagWriteTestHost.run(app,owner,queue,command=="recover-test") }
+                    catch (e: Exception) {
+                        Log.w("GoneSmart","TagWriteTest | stopped: "+e.javaClass.simpleName)
+                        "Test stopped: "+(e.message?.takeIf { e is IllegalStateException || e is IllegalArgumentException } ?: e.javaClass.simpleName)
+                    }
+                    send(Intent().putExtra("writeReport",report))
                     return@execute
                 }
                 var count = 0
@@ -232,6 +269,14 @@ internal object TagAuditLiveLibrary {
                         listOf("id", "path", "title", "artist", "album", "genre", "albumArtist", "composer")
                             .forEachIndexed { i, name -> row.put(name, cursor.getString(fields[i]).orEmpty()) }
                         row.put("year", cursor.getInt(year))
+                        // Raw getter is initially limited to the explicit, bounded test-copy scope.
+                        if (BuildConfig.DEBUG && !chronology) {
+                            val file = TagDiagnosticId3.eligible(row.getString("path"))
+                            if (file != null) runCatching {
+                                val snapshot=TagDiagnosticId3.read(file)
+                                TagDiagnosticId3.remixer(snapshot)?.joinToString("; ")?.let { row.put("rawRemixer",it) }
+                            }
+                        }
                         if (chronology) {
                             row.put("added", cursor.getLong(added))
                             // Optional, read-only timestamp from an accessible local file.

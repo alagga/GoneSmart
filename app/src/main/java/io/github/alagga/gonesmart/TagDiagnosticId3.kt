@@ -92,6 +92,49 @@ internal object TagDiagnosticId3 {
         source.bytes.copyInto(result, tagSize + 10, source.end)
         return result
     }
+    /** Keep the original frame order and bytes, replacing only explicitly requested fields. */
+    fun mergeNative(source: Snapshot, native: Snapshot, selected: Set<String>): ByteArray {
+        require(source.version == 4 && native.version == 4)
+        require(selected.isNotEmpty())
+        fun v1Start(s: Snapshot): Int = s.bytes.size.let { n ->
+            if (n >= s.end + 128 && s.bytes.copyOfRange(n-128,n-125).contentEquals("TAG".toByteArray())) n-128 else n
+        }
+        val a = v1Start(source); val b = v1Start(native)
+        require(source.bytes.copyOfRange(source.end,a).contentEquals(native.bytes.copyOfRange(native.end,b))) { "Audio changed" }
+        // If a legacy tag exists, copy only the native-produced bytes for requested fields.
+        // Never introduce a new ID3v1 tag on a source that did not have one.
+        val legacy = source.bytes.copyOfRange(a,source.bytes.size)
+        if (legacy.isNotEmpty()) {
+            require(b < native.bytes.size) { "Legacy tag disappeared" }
+            val ranges = mapOf("TIT2" to (3 until 33), "TPE1" to (33 until 63),
+                "TALB" to (63 until 93), "TDRC" to (93 until 97), "TCON" to (127 until 128))
+            for (id in selected) ranges[id]?.forEach { legacy[it] = native.bytes[b+it] }
+        }
+        val frames = mutableListOf<ByteArray>()
+        val used = mutableSetOf<String>()
+        for (frame in source.frames) {
+            if (frame.id !in selected) frames.add(frame.raw)
+            else if (used.add(frame.id)) native.frames.filter { it.id == frame.id }.forEach { frames.add(it.raw) }
+        }
+        for (id in selected - used) native.frames.filter { it.id == id }.forEach { frames.add(it.raw) }
+        val length = maxOf(source.end-10,frames.sumOf { it.size })
+        require(length <= MAX_TAG && length+10L+a-source.end+legacy.size <= MAX_FILE)
+        val out = ByteArray(length+10+a-source.end+legacy.size)
+        source.bytes.copyInto(out,0,0,6); encodeSize(length,true).copyInto(out,6)
+        var pos=10
+        for (frame in frames) { frame.copyInto(out,pos);pos+=frame.size }
+        source.bytes.copyInto(out,length+10,source.end,a)
+        legacy.copyInto(out,length+10+a-source.end)
+        return out
+    }
+
+    /** Null means unsupported or ambiguous; empty list means no frame. */
+    fun remixer(source: Snapshot): List<String>? {
+        if (source.count("TPE4") == 0) return emptyList()
+        val value = source.text("TPE4") ?: return null
+        return value.split(if (source.version == 4) '\u0000' else '/').map(String::trim).filter(String::isNotEmpty)
+    }
+
     private fun size(data: ByteArray, offset: Int, sync: Boolean): Int {
         var value = 0L
         for (i in 0..3) {
