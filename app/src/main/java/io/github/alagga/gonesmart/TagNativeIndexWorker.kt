@@ -1,8 +1,8 @@
 package io.github.alagga.gonesmart
 
 import android.content.Context
-import android.os.SystemClock
-import java.lang.ref.WeakReference
+import android.os.Bundle
+import java.util.concurrent.ConcurrentHashMap
 import java.io.File
 import java.util.UUID
 import java.util.LinkedHashMap
@@ -11,7 +11,7 @@ import java.util.LinkedHashMap
  * Enqueue only GMMP's one-track DB-update worker; reuse its native cleanup transaction.
  * Never enqueue TagEditWorker: the file has already been safely staged/written.
  * Poll the native WorkSpec state, not the enqueue acknowledgement. */
-internal class TagNativeIndexWorker(context: Context) {
+internal class TagNativeIndexWorker(private val context: Context) {
     private val loader=context.classLoader
     private fun type(name:String)=Class.forName(name,false,loader)
     private val dbWorker=type("gonemad.gmmp.work.tag.TagTrackDbUpdateWorker")
@@ -36,25 +36,31 @@ internal class TagNativeIndexWorker(context: Context) {
     private val cleanupCallback=type("re").getConstructor(Any::class.java,Int::class.javaPrimitiveType!!)
     private val transaction=libraryDb.getMethod("r",type("tq1"))
     private var presenter:Any?=null
-    companion object {
-        @Volatile private var observed:Pair<WeakReference<Any>,Long>?=null
-        /** Capture only a real, fully constructed native single-track editor. */
-        fun observePresenter(value:Any?) {
-            if(value?.javaClass?.name!="l35") return
-            val state=value.javaClass.getField("w").get(value)
-            if(state?.javaClass?.name=="p35" && state.javaClass.getField("n").getInt(state)==4)
-                observed=WeakReference(value) to SystemClock.elapsedRealtime()
-        }
-    }
+    companion object { private val processSession=UUID.randomUUID().toString() }
     fun requirePresenter() {
         if(presenter==null) {
-            val capture=observed
-            presenter=capture?.takeIf { SystemClock.elapsedRealtime()-it.second<300_000 }?.first?.get()
+            // The real native constructor creates an empty mode-4 track presenter
+            // when no o35 sticky editor selection exists. It removes that sticky
+            // entry, so use the same event-map monitor as native fc1.c/dc1.e and
+            // refuse to consume any actual editor selection.
+            val busType=type("fc1")
+            val bus=busType.getMethod("b").invoke(null)
+            val sticky=busType.getField("c").get(bus)
+            check(sticky is ConcurrentHashMap<*,*>)
+            val editorEvent=type("o35")
+            synchronized(sticky) {
+                check(!sticky.containsKey(editorEvent)) { "Close the GMMP tag editor and retry" }
+                val args=Bundle().apply { putInt("tagEditorMode",4) }
+                val value=presenterType.getConstructor(Context::class.java,Bundle::class.java)
+                    .newInstance(context.applicationContext,args)
+                val state=modeField.get(value)
+                check(mode.getInt(state)==4 && listOf("o","p","q").all {
+                    (modeType.getField(it).get(state) as? List<*>)?.isEmpty()==true
+                } && !sticky.containsKey(editorEvent)) { "Native track request factory unavailable" }
+                presenter=value
+            }
         }
-        val value=presenter
-        check(value!=null && presenterType.isInstance(value) && mode.getInt(modeField.get(value))==4) {
-            "Open the native GMMP tag editor for one test track, leave it open and switch to GoneSmart"
-        }
+        check(presenterType.isInstance(presenter) && mode.getInt(modeField.get(presenter))==4)
     }
     private val managerType=type("gs5")
     private val workDbType=type("androidx.work.impl.WorkDatabase")
@@ -94,13 +100,23 @@ internal class TagNativeIndexWorker(context: Context) {
         for(file in journal.dir.listFiles().orEmpty().filter { it.name.startsWith("job-") }) {
             val id=file.name.removePrefix("job-")
             check(UUID.fromString(id).toString()==id)
-            terminal(id,log) // failed/cancelled is terminal too; independent readback is still required.
+            val record=file.readLines()
+            check(record.isNotEmpty())
+            // The async native enqueue writes WorkSpec on this process's executor.
+            // If that process is gone and the durable DB has no row, there is no
+            // pending enqueue left (or the finished row was pruned).
+            if(record.size==2 && record[1]!=processSession && state(id)==null) {
+                check(UUID.fromString(record[1]).toString()==record[1])
+                log("native recorded job absent after process restart")
+                continue
+            }
+            check(terminal(id,log)!="CANCELLED") { "Native job cancelled; retained backup for safe recovery" }
         }
     }
 
     private fun request(journalId:Long,values:Map<String,String>):Any {
         requirePresenter()
-        check(journalId>0 && values.keys==setOf("trackname","artist","album","albumArtist","composer","genre","year"))
+        check(journalId>0 && values.isNotEmpty() && values.keys.all { it in setOf("trackname","artist","album","albumArtist","composer","genre","year") })
         check(values.values.all { it.length<=4096 && '\u0000' !in it })
         val dataBuilderObject=dataBuilder.getConstructor().newInstance()
         @Suppress("UNCHECKED_CAST")
@@ -127,7 +143,7 @@ internal class TagNativeIndexWorker(context: Context) {
         val id=(getId.get(request) as UUID).toString()
         // Record the exact work id before the asynchronous enqueue. Recovery must
         // never overtake a job that may still write the candidate index values.
-        TagTestTransaction.writeSynced(File(journal.dir,"job-$id"),phase.toByteArray(Charsets.UTF_8))
+        TagTestTransaction.writeSynced(File(journal.dir,"job-$id"),("$phase\n$processSession").toByteArray(Charsets.UTF_8))
         log("native $phase job submitted")
         enqueue.invoke(manager,listOf(request))
         check(terminal(id,log)=="SUCCEEDED") { "Native $phase job failed" }

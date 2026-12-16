@@ -26,13 +26,15 @@ internal object TagWriteTestHost {
     )
     private data class Index(val id: Long,val path: String,val values: List<String>,val stats: List<Long>,
         val albumId:Long,val albumYear:Long,val albumArt:String)
-    private data class Baseline(val index:Index,val candidate:List<String>,val peers:String)
+    private data class Baseline(val index:Index,val candidate:List<String>,val peers:String,
+        val nativeKeys:Set<String> = fields.map { it.key }.toSet())
     private fun valuesJson(values:List<*>)=JSONArray(values)
     private fun writeBaseline(j:TagTestTransaction.Journal,b:Baseline) {
         val i=b.index
         val data=JSONObject().put("id",i.id).put("path",i.path).put("values",valuesJson(i.values))
             .put("stats",valuesJson(i.stats)).put("albumId",i.albumId).put("albumYear",i.albumYear)
             .put("albumArt",i.albumArt).put("candidate",valuesJson(b.candidate)).put("peers",b.peers)
+            .put("nativeKeys",valuesJson(b.nativeKeys.toList()))
         TagTestTransaction.writeSynced(File(j.dir,"index-baseline.json"),data.toString().toByteArray(Charsets.UTF_8))
     }
     private fun readBaseline(j:TagTestTransaction.Journal):Baseline {
@@ -43,7 +45,9 @@ internal object TagWriteTestHost {
             json.getLong("albumId"),json.getLong("albumYear"),json.getString("albumArt"))
         val candidate=strings("candidate")
         check(i.id==j.id && i.path==j.target.path && i.values.size==fields.size && candidate.size==fields.size)
-        return Baseline(i,candidate,json.getString("peers"))
+        val keys=if(json.has("nativeKeys")) strings("nativeKeys").toSet() else fields.map { it.key }.toSet()
+        check(keys.all { key -> fields.any { it.key==key } })
+        return Baseline(i,candidate,json.getString("peers"),keys)
     }
     private fun candidateValues():List<String> {
         val token=UUID.randomUUID().toString().take(8)
@@ -52,9 +56,9 @@ internal object TagWriteTestHost {
     }
     private fun norm(f:Field,v:String)=if(f.multi) v.split(';').map(String::trim).filter(String::isNotEmpty).sorted().joinToString(";") else v
     private fun matches(a:List<String>,b:List<String>)=fields.indices.all { norm(fields[it],a[it])==norm(fields[it],b[it]) }
-    private fun workerValues(values:List<String>)=fields.mapIndexed { i,f ->
+    private fun workerValues(values:List<String>,keys:Set<String> = fields.map { it.key }.toSet())=fields.mapIndexed { i,f ->
         f.key to if(f.multi) values[i].split(';').map(String::trim).filter(String::isNotEmpty).joinToString(";") else values[i]
-    }.toMap()
+    }.toMap().filterKeys { it in keys }
     private fun peerHash(owner:Any,index:Index):String {
         val rows=GmmpReadOnlySql.query(owner,"SELECT * FROM ("+GmmpLibraryReader.TAG_AUDIT_LIBRARY_QUERY.trimIndent()+
             ") WHERE album_id="+index.albumId+" AND song_id<>"+index.id+" ORDER BY song_id") { c ->
@@ -129,37 +133,51 @@ internal object TagWriteTestHost {
                 check(tag.isInstance(t))
                 try { check(valid.invoke(t)==true); action(t) } finally { close.invoke(t) }
             }
-        fun candidate(context:Context, original:TagDiagnosticId3.Snapshot, values:List<String>):ByteArray {
+        fun candidate(context:Context, original:TagDiagnosticId3.Snapshot, values:Map<String,String>, remix:List<String>?):ByteArray {
             check(original.version==4) { "Only verified plain ID3v2.4 is enabled" }
-            // Duplicate or unsupported selected frames are ambiguous, not an overwrite authorization.
-            for (f in fields) check(original.count(f.frame)<=1 && (original.count(f.frame)==0 || original.text(f.frame)!=null))
-            check(original.count("TYER")==0) { "Ambiguous legacy year" }
-            check(TagDiagnosticId3.remixer(original)!=null) { "Ambiguous remixer" }
+            val chosen=fields.filter { it.key in values }
+            check(chosen.size==values.size && (chosen.isNotEmpty() || remix!=null))
+            for (f in chosen) check(original.count(f.frame)<=1 && (original.count(f.frame)==0 || original.text(f.frame)!=null))
+            if("year" in values) check(original.count("TYER")==0) { "Ambiguous legacy year" }
+            if(remix!=null) check(TagDiagnosticId3.remixer(original)!=null) { "Ambiguous remixer" }
             val tmp=File.createTempFile("gonesmart-stage-",".mp3",context.cacheDir)
             try {
-                tmp.writeBytes(original.bytes)
-                open(tmp) { t ->
-                    for ((i,f) in fields.withIndex()) {
-                        val arg:Any=if(f.method=="Year") values[i].toInt() else values[i]
-                        tag.getMethod("set"+f.method,if(arg is Int) Int::class.javaPrimitiveType!! else String::class.java).invoke(t,arg)
+                var merged=original
+                val ids=chosen.map { it.frame }.toSet()
+                if(chosen.isNotEmpty()) {
+                    tmp.writeBytes(original.bytes)
+                    open(tmp) { t ->
+                        for(f in chosen) {
+                            val value=values.getValue(f.key)
+                            val arg:Any=if(f.method=="Year") value.toInt() else value
+                            tag.getMethod("set"+f.method,if(arg is Int) Int::class.javaPrimitiveType!! else String::class.java).invoke(t,arg)
+                        }
+                        check(save.invoke(t)==true) { "Native save failed" }
                     }
-                    check(save.invoke(t)==true) { "Native save failed" }
+                    val native=TagDiagnosticId3.read(tmp)
+                    for(f in chosen) {
+                        val value=values.getValue(f.key)
+                        check(if(value.isEmpty()) native.count(f.frame)==0 else native.text(f.frame)==value) {
+                            "Native raw verification: "+f.frame
+                        }
+                    }
+                    merged=TagDiagnosticId3.parse(TagDiagnosticId3.mergeNative(original,native,ids))
                 }
-                val native=TagDiagnosticId3.read(tmp)
-                for ((i,f) in fields.withIndex()) check(native.text(f.frame)==values[i]) { "Native raw verification: "+f.frame }
-                // Restore every unrelated frame from original, even if the native writer
-                // rearranged or duplicated TSOP. Preserve artwork, POPM, lyrics, etc.
-                val ids=fields.map { it.frame }.toSet()
-                val merged=TagDiagnosticId3.parse(TagDiagnosticId3.mergeNative(original,native,ids))
                 check(original.changedFrames(merged).all { it in ids })
-                val remix=listOf("GS Rémi","GS 第二")
-                val result=TagDiagnosticId3.setRemixer(merged,remix)
+                val result=if(remix!=null) TagDiagnosticId3.setRemixer(merged,remix) else merged.bytes
                 val parsed=TagDiagnosticId3.parse(result)
-                check(TagDiagnosticId3.remixer(parsed)==remix && parsed.unchangedTail(merged))
-                check(original.changedFrames(parsed).all { it in ids+"TPE4" })
-                tmp.writeBytes(result)
-                open(tmp) { t -> for((i,f) in fields.withIndex()) check(tag.getMethod("get"+f.method).invoke(t).toString()==values[i]) }
-                check(tmp.readBytes().contentEquals(result)) { "Read-back changed file" }
+                if(remix!=null) check(TagDiagnosticId3.remixer(parsed)==remix && parsed.unchangedTail(merged))
+                check(original.changedFrames(parsed).all { it in ids || (remix!=null && it=="TPE4") })
+                if(chosen.isNotEmpty()) {
+                    tmp.writeBytes(result)
+                    open(tmp) { t ->
+                        for(f in chosen) {
+                            val reopened=tag.getMethod("get"+f.method).invoke(t)?.toString().orEmpty()
+                            check(reopened==values.getValue(f.key)) { "Native reopen verification: "+f.frame }
+                        }
+                    }
+                    check(tmp.readBytes().contentEquals(result)) { "Read-back changed file" }
+                }
                 return result
             } finally { tmp.delete() }
         }
@@ -186,7 +204,8 @@ internal object TagWriteTestHost {
         return false
     }
 
-    fun run(context:Context,owner:Any,queue:()->QueueContext?,recoverOnly:Boolean):String {
+    fun run(context:Context,owner:Any,queue:()->QueueContext?,command:String,
+            edits:List<TagApplyPolicy.Edit> = emptyList(), progress:(Int,Int)->Unit = {_,_->}):String {
         val native=binding(context)
         val root=File(context.filesDir,"gonesmart-tag-test-journal")
         val jobs=TagNativeIndexWorker(context)
@@ -210,39 +229,79 @@ internal object TagWriteTestHost {
             }) { "Index conflict: external metadata edit" }
             j.restore()
             if(!matches(current.values,before.values) || current.albumId!=before.albumId) {
-                jobs.update(j,workerValues(before.values),"undo",::log)
+                check(b.nativeKeys.isNotEmpty()) { "Unexpected index modification; no metadata overwritten" }
+                jobs.update(j,workerValues(before.values,b.nativeKeys),"undo",::log)
             }
             native.refresh(j.target)
             check(awaitIndex(owner,j.target,before,before.values,true,::log)) { "Original index not verified; retained recovery journal" }
             // Native editor normally cleans unreferenced album/artist/genre
             // relations after the edit. Defer until original album is in use again.
-            if(j.dir.listFiles().orEmpty().any { it.name.startsWith("job-") }) {
+            if(TagTestTransaction.pending(root).none { it.dir!=j.dir } &&
+                (j.dir.listFiles().orEmpty().any { it.name.startsWith("job-") } ||
+                    root.listFiles().orEmpty().any { File(it,"cleanup-deferred").exists() })) {
                 jobs.cleanup(::log)
                 check(awaitIndex(owner,j.target,before,before.values,true,::log)) { "Index changed after native cleanup" }
+                root.listFiles().orEmpty().forEach { File(it,"cleanup-deferred").delete() }
+            } else if(j.dir.listFiles().orEmpty().any { it.name.startsWith("job-") }) {
+                TagTestTransaction.writeSynced(File(j.dir,"cleanup-deferred"),byteArrayOf(1))
             }
             check(peerHash(owner,before)==b.peers) { "Shared album peers changed; retained recovery journal" }
             check(TagTestTransaction.hash(j.target.readBytes())==j.originalHash)
             j.complete()
             log("byte-exact undo=PASS | index, album identity, shared peers restored=PASS")
         }
+        if(command=="test-history") {
+            val history=root.listFiles().orEmpty().filter { it.isDirectory && File(it,"manifest").isFile }
+                .sortedByDescending { File(it,"manifest").lastModified() }.take(8)
+            val lines=history.map { dir ->
+                val name=File(File(dir,"manifest").readLines().first()).name.take(180)
+                val state=when {
+                    File(dir,"restored").exists() -> "Restored"
+                    File(dir,"applied").exists() -> "Applied · can undo"
+                    else -> "Recovery required"
+                }
+                "$state — $name"
+            }
+            return lines.joinToString("\n").ifBlank { "No recorded test changes." }
+        }
         val pending=TagTestTransaction.pending(root)
-        if(recoverOnly) {
+        if(command=="recover-test" || command=="undo-test") {
+            val undo=command=="undo-test"
+            val batch=pending.filter { it.applied()==undo }
             var n=0
-            for(j in pending) {
+            for(j in batch) {
+                progress(n,batch.size.coerceAtLeast(1))
                 if(File(j.dir,"index-baseline.json").isFile) restore(j,readBaseline(j))
                 else {
-                    // Older test revision did not invoke a persistent DB worker.
-                    check(j.dir.listFiles().orEmpty().none { it.name.startsWith("job-") })
+                    check(!undo && j.dir.listFiles().orEmpty().none { it.name.startsWith("job-") })
                     val before=index(owner,j.target);check(before.id==j.id)
                     safe(j.id,j.target);j.restore();native.refresh(j.target);j.complete()
                 }
                 n++
+                progress(n,batch.size.coerceAtLeast(1))
             }
-            return "Recovered $n test copies. Older test journals may require a GMMP rescan."
+            return if(undo) "Undid $n applied test copies." else "Recovered $n unfinished test copies."
         }
-        check(pending.isEmpty()) { "Unfinished test: use Recover test copies first" }
+        check(pending.isEmpty()) { if(pending.any { it.applied() }) "Undo the previous test batch first" else "Unfinished test: use Recover test copies first" }
+        val apply=command=="apply-test"
+        check(apply || command=="roundtrip-test")
         jobs.requirePresenter()
-        val candidates=GmmpReadOnlySql.query(owner,"SELECT track_uri FROM tracks WHERE track_placeholder=0 AND track_uri LIKE '%/Tests/%.mp3' ORDER BY track_uri") { c ->
+        log("automatic native track request factory ready")
+        val candidates=if(apply) {
+            TagApplyPolicy.checked(edits).map { e ->
+                val path=GmmpReadOnlySql.query(owner,"SELECT track_uri FROM tracks WHERE track_placeholder=0 AND song_id="+e.id) { c ->
+                    check(c.moveToFirst());val value=c.getString(0);check(!c.moveToNext());value
+                }
+                val file=TagDiagnosticId3.eligible(path) ?: error("Only disposable indexed MP3s in Tests are writable")
+                check(file.name==e.filename) { "Test file identity changed; rescan first" }
+                val before=index(owner,file)
+                safe(before.id,file);preflight(owner,before)
+                check(matches(before.values,e.indexed) && TagApplyPolicy.proof(file.path,file.readBytes())==e.digest) { "Test file or metadata changed; rescan first" }
+                file
+            }.also { copies ->
+                check(copies.map { index(owner,it).albumId }.distinct().size==copies.size) { "Test one copy at a time when both share an album" }
+            }
+        } else GmmpReadOnlySql.query(owner,"SELECT track_uri FROM tracks WHERE track_placeholder=0 AND track_uri LIKE '%/Tests/%.mp3' ORDER BY track_uri") { c ->
             val list=mutableListOf<File>()
             while(c.moveToNext()) {
                 val file=TagDiagnosticId3.eligible(c.getString(0)) ?: continue
@@ -253,17 +312,44 @@ internal object TagWriteTestHost {
         check(candidates.isNotEmpty()) { "No indexed MP3 copies in Tests" }
         val summaries=mutableListOf<String>()
         for((i,file) in candidates.withIndex()) {
+            progress(i,candidates.size)
             val label="Copy "+(i+1)
             var journal:TagTestTransaction.Journal?=null
             var baseline:Baseline?=null
             try {
                 val before=index(owner,file);safe(before.id,file);preflight(owner,before)
-                val values=candidateValues()
-                jobs.preflight(before.id,workerValues(values))
-                jobs.preflight(before.id,workerValues(before.values))
-                val b=Baseline(before,values,peerHash(owner,before))
                 val original=TagDiagnosticId3.read(file)
-                val result=native.candidate(context,original,values)
+                val edit=if(apply) edits[i] else null
+                if(edit!=null) check(before.id==edit.id && matches(before.values,edit.indexed) &&
+                    TagApplyPolicy.proof(file.path,original.bytes)==edit.digest) { "Test file or metadata changed; rescan first" }
+                val values=if(edit==null) candidateValues() else fields.mapIndexed { n,f ->
+                    edit.replacements[TagApplyPolicy.indexedFields[n]] ?: before.values[n]
+                }
+                val rawKeys=if(edit==null) fields.map { it.key }.toSet() else fields.mapIndexedNotNull { n,f ->
+                    f.key.takeIf { TagApplyPolicy.indexedFields[n] in edit.replacements }
+                }.toSet()
+                val nativeKeys=if(rawKeys.any { it=="album" || it=="albumArtist" }) rawKeys+setOf("album","albumArtist") else rawKeys
+                if(apply && rawKeys.any { it=="album" || it=="albumArtist" }) {
+                    val peers=GmmpReadOnlySql.query(owner,"SELECT COUNT(*) FROM tracks WHERE track_placeholder=0 AND album_id="+before.albumId+" AND song_id<>"+before.id) { c ->
+                        check(c.moveToFirst());c.getLong(0)
+                    }
+                    check(peers>0) { "Album changes need another indexed track in the original album to preserve undo identity" }
+                    val album="'"+values[2].replace("'","''")+"'"
+                    val artist="'"+values[3].replace("'","''")+"'"
+                    val existing=GmmpReadOnlySql.query(owner,"SELECT DISTINCT album_id FROM ("+
+                        GmmpLibraryReader.TAG_AUDIT_LIBRARY_QUERY.trimIndent()+") WHERE album COLLATE NOCASE=$album AND albumartist COLLATE NOCASE=$artist AND album_id<>"+before.albumId) { c -> c.moveToFirst() }
+                    check(!existing) { "Use a new test album or album artist; merging existing albums is not yet enabled" }
+                }
+                val remix=if(edit==null) listOf("GS Rémi","GS 第二") else edit.replacements["Remixer"]?.let {
+                    if(it.isEmpty()) emptyList() else it.split(';').map(String::trim)
+                }
+                if(nativeKeys.isNotEmpty()) {
+                    jobs.preflight(before.id,workerValues(values,nativeKeys))
+                    jobs.preflight(before.id,workerValues(before.values,nativeKeys))
+                }
+                val b=Baseline(before,values,peerHash(owner,before),nativeKeys)
+                val result=native.candidate(context,original,fields.mapIndexed { n,f -> f.key to values[n] }
+                    .toMap().filterKeys { it in rawKeys },remix)
                 check(!original.bytes.contentEquals(result))
                 log("$label | stage=PASS | unrelated frames and audio preserved")
                 val j=TagTestTransaction.prepare(root,file,before.id,original.bytes,result)
@@ -273,13 +359,23 @@ internal object TagWriteTestHost {
                 check(index(owner,file)==before && peerHash(owner,before)==b.peers) { "Index changed before commit" }
                 TagTestTransaction.replace(file,j.originalHash,result)
                 log("$label | durable backup and exact atomic write=PASS")
-                jobs.update(j,workerValues(values),"apply",::log)
+                if(nativeKeys.isNotEmpty()) jobs.update(j,workerValues(values,nativeKeys),"apply",::log)
                 native.refresh(file)
                 val updated=awaitIndex(owner,file,before,values,false,::log)
                 log("$label | indexed postcondition="+updated+" | shared peers unchanged="+(peerHash(owner,before)==b.peers))
                 check(peerHash(owner,before)==b.peers) { "Shared album peers changed" }
-                restore(j,b)
-                summaries.add("$label: file write and exact undo PASS; index "+if(updated) "PASS" else "not verified")
+                check(updated) { "Index postcondition failed" }
+                if(apply) {
+                    // Retain original album/artist relations until explicit undo.
+                    // No global orphan cleanup while an applied backup is active.
+                    j.markApplied()
+                    log("$label | applied=PASS | durable undo available")
+                    summaries.add("$label: applied and verified; undo available")
+                } else {
+                    restore(j,b)
+                    summaries.add("$label: file write, index and exact undo PASS")
+                }
+                progress(i+1,candidates.size)
             } catch(e:Exception) {
                 log("$label | stopped: "+e.javaClass.simpleName)
                 val j=journal

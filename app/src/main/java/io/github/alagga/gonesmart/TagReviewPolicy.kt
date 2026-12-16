@@ -5,7 +5,7 @@ package io.github.alagga.gonesmart
 internal object TagReviewPolicy {
     enum class Category(val label: String) {
         SAFE("Safe changes"), REVIEW("Needs review"), REMOVABLE("Removable tags"), MISSING("No suggestion"),
-        OPTIONAL("Not requested"), SELECTED("Selected changes"), IGNORED("Ignored")
+        OPTIONAL("Not requested"), SELECTED("Selected changes"), IGNORED("Ignored"), TEST("Test copies")
     }
     data class Key(val track: String, val field: String)
     data class Item(val key: Key, val finding: TagAuditFinding, val category: Category)

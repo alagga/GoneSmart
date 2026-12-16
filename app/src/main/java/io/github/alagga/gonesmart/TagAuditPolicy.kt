@@ -17,7 +17,8 @@ internal data class TagAuditTrack(
     val folder: String = "",
     val fileModified: Long? = null,
     val yearIndexed: Boolean = false,
-    val rawRemixer: String? = null
+    val rawRemixer: String? = null,
+    val testWriteProof: String? = null
 )
 
 internal enum class TagAuditConfidence { CLEAR_TEXT, REVIEW }
