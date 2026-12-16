@@ -44,6 +44,8 @@ internal object TagTestTransaction {
             check(target.lastModified() == timestamp) { "Timestamp not restored" }
             return true
         }
+        fun applied():Boolean = File(dir,"applied").isFile && !File(dir,"restored").exists()
+        fun markApplied() { check(!File(dir,"restored").exists()); writeSynced(File(dir,"applied"),byteArrayOf(1)) }
         fun complete() { writeSynced(File(dir,"restored"),byteArrayOf(1)) }
     }
 

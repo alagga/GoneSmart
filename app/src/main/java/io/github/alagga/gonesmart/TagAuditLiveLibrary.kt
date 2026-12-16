@@ -32,7 +32,7 @@ internal object TagAuditLiveLibrary {
     private const val MAX_CHUNKS = 10_000
     private const val MAX_CHARS = 100_000
 
-    private class Session(val nonce: String, val progress: (String, Int, Int) -> Unit, val command: String? = null) {
+    private class Session(val nonce: String, val progress: (String, Int, Int) -> Unit, val command: String? = null, val payloadHash:String? = null) {
         val acknowledged = CountDownLatch(1)
         var reportedRows = 0
         var announcedRows: Int? = null
@@ -49,7 +49,7 @@ internal object TagAuditLiveLibrary {
     private var active: Session? = null
     private val hostBusy = AtomicBoolean(false)
 
-    fun request(context: Context, chronology: Boolean = false,
+    fun request(context: Context, chronology: Boolean = false, testOnly:Boolean = false,
                 progress: (String, Int, Int) -> Unit = { _, _, _ -> }): List<TagAuditTrack> {
         val app = context.applicationContext
         val session = Session(UUID.randomUUID().toString(), progress)
@@ -62,7 +62,7 @@ internal object TagAuditLiveLibrary {
             progress("Waiting for GMMP…", 0, 0)
             app.sendBroadcast(Intent(REQUEST).setPackage(GMMP)
                 .putExtra("nonce", session.nonce).putExtra("chronology", chronology)
-                .putExtra("countProgress", true))
+                .putExtra("countProgress", true).putExtra("testOnly",testOnly))
             check(session.acknowledged.await(12, TimeUnit.SECONDS)) {
                 "No response from GMMP. Open GMMP from the toolbar menu, restart it after a module update, then retry."
             }
@@ -84,16 +84,18 @@ internal object TagAuditLiveLibrary {
     }
 
     /** An explicit separate session, never an implicit side effect of a read. */
-    fun requestWriteTest(context: Context, recover: Boolean): String {
-        check(BuildConfig.DEBUG)
-        val command = if (recover) "recover-test" else "roundtrip-test"
-        val session = Session(UUID.randomUUID().toString(), { _, _, _ -> }, command)
+    fun requestWrite(context: Context, command:String, edits:List<TagApplyPolicy.Edit> = emptyList(),
+                     progress:(String,Int,Int)->Unit = {_,_,_->}): String {
+        check(BuildConfig.DEBUG && command in setOf("roundtrip-test","recover-test","apply-test","undo-test","test-history"))
+        val raw=if(command=="apply-test") TagApplyJson.encode(edits) else ""
+        val hash=TagTestTransaction.hash(raw.toByteArray(Charsets.UTF_8))
+        val session = Session(UUID.randomUUID().toString(), progress, command,hash)
         synchronized(this) { check(active == null) { "Another library operation is active" }; active = session }
         try {
             context.applicationContext.sendBroadcast(Intent(REQUEST).setPackage(GMMP)
-                .putExtra("nonce",session.nonce).putExtra("command",command))
+                .putExtra("nonce",session.nonce).putExtra("command",command).putExtra("writePayload",raw))
             check(session.acknowledged.await(12,TimeUnit.SECONDS)) { "No GMMP response. Restart GMMP and retry." }
-            check(session.done.await(180,TimeUnit.SECONDS)) { "No final response. Check log or recover test copies before rerunning." }
+            check(session.done.await(180,TimeUnit.SECONDS)) { "No final response. Check Undo history or Recover test copies before rerunning." }
             return synchronized(this) { session.error?.let { error(it) }; session.writeReport ?: error("No test result") }
         } finally { synchronized(this) { if(active===session) active=null } }
     }
@@ -105,7 +107,8 @@ internal object TagAuditLiveLibrary {
             || session.done.count == 0L) return false
         try {
             if (intent.getBooleanExtra("ack", false)) {
-                if (session.claimed || intent.getStringExtra("command") != session.command) return false
+                if (session.claimed || intent.getStringExtra("command") != session.command ||
+                    intent.getStringExtra("payloadHash") != session.payloadHash) return false
                 session.claimed = true
                 session.acknowledged.countDown()
                 session.progress("Connected to GMMP · reading library…", 0, 0)
@@ -119,6 +122,13 @@ internal object TagAuditLiveLibrary {
                 return true
             }
             if (session.command != null) {
+                if(intent.hasExtra("writeProgressDone")) {
+                    val done=intent.getIntExtra("writeProgressDone",-1)
+                    val total=intent.getIntExtra("writeProgressTotal",-1)
+                    check(total in 1..TagApplyPolicy.MAX_TRACKS && done in 0..total)
+                    session.progress("Test copies · $done / $total",done,total)
+                    return true
+                }
                 val report = intent.getStringExtra("writeReport") ?: return false
                 check(report.length <= 4096)
                 session.writeReport = report
@@ -155,7 +165,8 @@ internal object TagAuditLiveLibrary {
                         row.optInt("year"), row.optLong("added").takeIf { it > 0 },
                         if (row.has("added")) path.substringBeforeLast('/', "") else "",
                         row.optLong("modified").takeIf { it > 0 }, row.has("year"),
-                        if(row.has("rawRemixer")) row.getString("rawRemixer") else null)
+                        if(row.has("rawRemixer")) row.getString("rawRemixer") else null,
+                        row.optString("testWriteProof").takeIf { it.isNotBlank() })
                 }
                 session.rows += batch.size
                 check(session.rows <= MAX_ROWS && session.rows <= (session.announcedRows ?: MAX_ROWS))
@@ -215,24 +226,36 @@ internal object TagAuditLiveLibrary {
             return
         }
         val command = intent.getStringExtra("command")
-        if (command != null && (!BuildConfig.DEBUG || command !in setOf("roundtrip-test","recover-test"))) {
+        if (command != null && (!BuildConfig.DEBUG || command !in setOf("roundtrip-test","recover-test","apply-test","undo-test","test-history"))) {
             hostBusy.set(false); return
         }
         val chronology = intent.getBooleanExtra("chronology", false)
+        val testOnly=BuildConfig.DEBUG && !chronology && intent.getBooleanExtra("testOnly",false)
+        val raw=intent.getStringExtra("writePayload").orEmpty()
+        if(raw.length>TagApplyPolicy.MAX_PAYLOAD || (command==null && raw.isNotEmpty())) { hostBusy.set(false); return }
         val app = context.applicationContext ?: context
         Log.i("GoneSmart", "TagAudit | request received | revision=" + BuildConfig.GIT_REVISION + " | owner=" + (owner != null))
         fun send(data: Intent) = send(app, nonce, data)
         fun fail(message: String) { runCatching { send(Intent().putExtra("error", message)) } }
         executor.execute {
             try {
-                send(Intent().putExtra("ack", true).apply { if (command != null) putExtra("command",command) })
+                send(Intent().putExtra("ack", true).apply { if (command != null) {
+                    putExtra("command",command)
+                    putExtra("payloadHash",TagTestTransaction.hash(raw.toByteArray(Charsets.UTF_8)))
+                } })
                 Log.i("GoneSmart", "TagAudit | companion acknowledged scan")
                 if (owner == null) {
                     fail("GMMP library is not ready. Open GMMP and retry.")
                     return@execute
                 }
                 if (command != null) {
-                    val report = try { TagWriteTestHost.run(app,owner,queue,command=="recover-test") }
+                    val report = try {
+                        val edits=if(command=="apply-test") TagApplyJson.decode(raw) else { check(raw.isEmpty());emptyList() }
+                        TagWriteTestHost.run(app,owner,queue,command,edits) { done,total ->
+                            // Host recovery cannot depend on the activity remaining alive.
+                            runCatching { send(Intent().putExtra("writeProgressDone",done).putExtra("writeProgressTotal",total)) }
+                        }
+                    }
                     catch (e: Exception) {
                         Log.w("GoneSmart","TagWriteTest | stopped: "+e.javaClass.simpleName)
                         "Test stopped: "+(e.message?.takeIf { e is IllegalStateException || e is IllegalArgumentException } ?: e.javaClass.simpleName)
@@ -251,11 +274,14 @@ internal object TagAuditLiveLibrary {
                     batch = JSONArray()
                     chars = 2
                 }
-                GmmpReadOnlySql.query(owner, GmmpLibraryReader.TAG_AUDIT_LIBRARY_QUERY.trimIndent()) { cursor ->
+                val sql=GmmpLibraryReader.TAG_AUDIT_LIBRARY_QUERY.trimIndent() +
+                    if(testOnly) " AND t.track_uri LIKE '%/Tests/%.mp3'" else ""
+                GmmpReadOnlySql.query(owner, sql) { cursor ->
                     // Same cursor, no additional SQL round trip. Send its exact
                     // filtered count before any per-file timestamp work.
                     val totalRows = cursor.count
                     check(totalRows in 0..MAX_ROWS)
+                    if(testOnly) check(totalRows in 1..TagApplyPolicy.MAX_TRACKS) { "Keep one or two indexed MP3 copies in Tests" }
                     if (intent.getBooleanExtra("countProgress", false)) {
                         send(Intent().putExtra("expectedRows", totalRows))
                     }
@@ -274,7 +300,10 @@ internal object TagAuditLiveLibrary {
                             val file = TagDiagnosticId3.eligible(row.getString("path"))
                             if (file != null) runCatching {
                                 val snapshot=TagDiagnosticId3.read(file)
-                                TagDiagnosticId3.remixer(snapshot)?.joinToString("; ")?.let { row.put("rawRemixer",it) }
+                                TagDiagnosticId3.remixer(snapshot)?.joinToString("; ")?.let {
+                                    row.put("rawRemixer",it)
+                                    if(testOnly && snapshot.version==4) row.put("testWriteProof",TagApplyPolicy.proof(file.path,snapshot.bytes))
+                                }
                             }
                         }
                         if (chronology) {

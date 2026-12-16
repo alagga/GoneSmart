@@ -4918,15 +4918,6 @@ class GoneSmartModule : XposedModule() {
             val version = context.packageManager.getPackageInfo(GMMP_PACKAGE, 0)
             if (version.versionName != GmmpCompatibilityPolicy.TESTED_VERSION || version.versionCode != 95618) return
             val loader = context.classLoader
-            runCatching {
-                val presenter = Class.forName("l35", false, loader)
-                val ctor = presenter.getConstructor(Context::class.java, android.os.Bundle::class.java)
-                hook(ctor).intercept { chain ->
-                    val result = chain.proceed()
-                    runCatching { TagNativeIndexWorker.observePresenter(chain.getThisObject()) }
-                    result
-                }
-            }.onFailure { log("Native track editor capture unavailable: "+it.javaClass.simpleName) }
             val worker = Class.forName("gonemad.gmmp.work.tag.TagEditWorker", false, loader)
             val boundary = TagWriteObservation.resolve(worker) ?: error("Unknown native editor shape")
             val factoryType = Class.forName("gonemad.gmmp.audioengine.GmaeTagFactory", false, loader)

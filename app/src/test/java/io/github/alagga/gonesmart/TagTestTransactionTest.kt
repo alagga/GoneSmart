@@ -52,6 +52,9 @@ class TagTestTransactionTest {
             assertEquals(1,TagTestTransaction.pending(backups).size)
             TagTestTransaction.replace(target,j.originalHash,next)
             assertArrayEquals(next,target.readBytes())
+            assertFalse(TagTestTransaction.pending(backups).single().applied())
+            j.markApplied()
+            assertTrue(TagTestTransaction.pending(backups).single().applied())
             target.writeBytes(old+1.toByte())
             assertThrows(IllegalStateException::class.java) { j.restore() }
             assertArrayEquals(old+1.toByte(),target.readBytes())
