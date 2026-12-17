@@ -314,3 +314,7 @@ Device test path: normal metadata scan → Edit a track → search for the Tests
 ### 2026-12-17 · Streaming ID3 edits and queue eligibility
 
 Maintainer explicitly supersedes the restriction on current and upcoming songs. Check identity and observe state around confirmed writes and undo, never control playback. Library review, staging, commit, undo and recovery no longer use whole-file arrays. Mp3Stream preserves untouched byte ranges with version-specific text frames and layout patches. Inactivity timeout uses session-bound progress for long requests. Test mixed legacy tags, untagged files, v2.2/v2.3/v2.4, unsynchronisation, footer, old history, partial undo, concurrent edits and files above the former size cap. Revision-bearing Logcat and existing companion results, English companion wording only. Verify native staging and playback on removable storage before broader rollout.
+
+### Direct GMMP writer decision (2026-12-17)
+
+Retain staged native encoding, selected-frame streaming and exact undo. Two isolated native saves changed unrelated TSOP despite successful readback. Debug Set tags → Check GMMP compares a full private copy using the reviewed selection (see ID3_TAG_CHECKER.md). JVM regression covers the added sort frame and the protected merge. The new comparison still needs an Android run. Never infer live worker or playback safety from a successful private comparison.

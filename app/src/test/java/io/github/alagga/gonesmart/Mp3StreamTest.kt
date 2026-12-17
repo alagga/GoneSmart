@@ -130,4 +130,32 @@ class Mp3StreamTest {
         assertThrows(IllegalStateException::class.java) { next.replace(expected,target,file.lastModified()) }
         assertArrayEquals(fixture(3)+byteArrayOf(7),file.readBytes())
     }
+
+    @Test fun directSaveCanBreakUndoEvenWithExactTitleAndAudio()=testFile { file ->
+        val original=fixture(4)+legacy("Old",true)
+        file.writeBytes(original)
+        val old=Mp3Stream.open(file)
+        val hash=Mp3Stream.hash(file)
+        val copy=file.resolveSibling("copy.mp3")
+        val title=setOf("TIT2")
+        val art=frame(4,"APIC","image")
+        val year=frame(4,"TDRC","1990")
+        fun inspect(rest:ByteArray,sound:ByteArray=audio,tail:ByteArray=legacy("New",true)):Mp3Stream.NativeDiff {
+            val body=frame(4,"TIT2","New")+rest+ByteArray(36)
+            copy.writeBytes(header(4,body.size)+body+sound+tail)
+            return old.compareNative(Mp3Stream.open(copy),title,hash)
+        }
+        assertEquals(Mp3Stream.NativeDiff(emptyList(),false,true,true,true),inspect(art+year))
+        val sort=inspect(art+year+frame(4,"TSOP",""))
+        assertEquals(Mp3Stream.NativeDiff(listOf("TSOP"),false,true,true,false),sort)
+        val filtered=old.apply(TagDiagnosticId3.parse(copy.readBytes()),title)
+        assertEquals("New",filtered.text("TIT2"))
+        assertNull(filtered.text("TSOP"))
+        assertEquals(hash,filtered.restore(title,old.patch(title),hash).hash())
+        assertTrue(inspect(year+art).reordered)
+        assertEquals(listOf("APIC"),inspect(art+art+year).changed)
+        assertFalse(inspect(art+year,audio.clone().apply { this[100]=0 }).audioSame)
+        assertFalse(inspect(art+year,tail=legacy("New",true).apply { this[126]=6 }).legacySafe)
+        assertArrayEquals(original,file.readBytes())
+    }
 }

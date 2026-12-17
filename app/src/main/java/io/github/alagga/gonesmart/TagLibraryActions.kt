@@ -109,12 +109,31 @@ internal class TagLibraryActions(
         }) { (ready,skipped) ->
             val excluded=if(skipped.isEmpty()) "" else "\n\nSkipped\n"+skipped.joinToString("\n")
             if(ready.isEmpty()) info("No changes available","No files were written.$excluded")
-            else dialog("Write tags to ${ready.size} of ${plans.size} files?")
+            else {
+                val hint=if(BuildConfig.DEBUG) "Check GMMP tests the native writer on private copies only. It needs space for one full file at a time.\n\n" else ""
+                dialog("Write tags to ${ready.size} of ${plans.size} files?")
                 .setMessage("This changes your MP3 files and GMMP library, including playing or queued tracks. Files without ID3v2 gain a v2.4 tag. Each track is backed up separately before writing. Close the GMMP tag editor. Keep GoneSmart open.\n\n"+
-                    ready.joinToString("\n\n") { it.label }+excluded)
+                    hint+ready.joinToString("\n\n") { it.label }+excluded)
                 .setNegativeButton("Cancel",null)
+                .apply { if(BuildConfig.DEBUG) setNeutralButton("Check GMMP") { _,_->checkCopies(ready) } }
                 .setPositiveButton("Write tags") { _,_->execute("library-apply",ready) }.show()
+            }
         }
+    }
+
+    private fun checkCopies(work:List<Work>) {
+        task("Checking private copies", {
+            val messages=mutableListOf<String>()
+            for((i,w) in work.withIndex()) {
+                if(activity.isDestroyed) break
+                post { progress("Checking private copies",i+1,work.size) }
+                val result=try { call("library-native-check",w.payload) }
+                    catch(e:Exception) { "Check stopped · "+(e.message ?: "No result") }
+                messages.add(w.label.substringBefore('\n')+"\n"+result)
+                if(result.contains("No GMMP response")) break
+            }
+            messages.joinToString("\n\n")
+        }) { info("GMMP · Private copies",it) }
     }
 
     private fun execute(command:String,work:List<Work>) {

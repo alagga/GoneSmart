@@ -143,7 +143,8 @@ internal class TagLibraryHost(
             stamp=base.getLong("stamp")
             if("album" in keys(fields)) returnTo=original
         } else {
-            check(command=="library-review" || command=="library-apply")
+            val checkCopy=BuildConfig.DEBUG && command=="library-native-check"
+            check(command=="library-review" || command=="library-apply" || checkCopy)
             val edit=TagApplyJson.decode(request.getString("edit")).single()
             check(edit.id==song && edit.filename==file.name && Host.matches(before.values,edit.indexed)) {
                 "Indexed values changed. Rescan before writing."
@@ -168,6 +169,14 @@ internal class TagLibraryHost(
             check(request.getString("proof")==proof) { "File changed after confirmation" }
             val rawFields=indexed.mapIndexedNotNull { i,name -> edit.replacements[name]?.let { Host.fields[i].key to it } }.toMap()
             val remix=edit.replacements["Remixer"]?.let { if(it.isEmpty()) emptyList() else it.split(';').map(String::trim) }
+            if(checkCopy) {
+                val note=if(remix!=null) "Remixer (TPE4) has no native setter. Excluded from check." else ""
+                val result=if(rawFields.isEmpty()) "No native fields selected."
+                    else native.checkCopy(context,file,old,hash,rawFields)
+                return listOf(result,note).filter { it.isNotEmpty() }.joinToString("\n").also {
+                    log("Native copy check | "+it.replace("\n"," | "))
+                }
+            }
             val nativeFrames=TagDiagnosticId3.parse(native.candidate(context,old.sample(),rawFields,remix))
             after=old.apply(nativeFrames,frames(fields))
             source=op
