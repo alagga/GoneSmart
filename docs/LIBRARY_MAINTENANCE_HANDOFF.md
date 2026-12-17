@@ -326,3 +326,7 @@ The private copy comparison confirmed unrelated TSOP changes, reordering and fai
 ### Review continuity · 2026-12-17
 
 Regular four-track apply and undo passed on device. New device checks should cover reopening a saved review, ZIP decision import, on-demand Remixer editing and online controls from both dialog and notification, including stale notification actions. Supersedes earlier test-menu guidance. See ID3_TAG_CHECKER.md.
+
+### Batch timing follow-up
+
+Preview reads are grouped and concurrent, commits remain ordered. See ID3_TAG_CHECKER.md. Compare preview totals and library-apply phase timings on the same files, including undo and a queued track. Avoid extrapolating SQL-only tests to sustained storage throughput.

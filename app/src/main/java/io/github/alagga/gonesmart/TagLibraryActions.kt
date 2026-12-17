@@ -81,22 +81,66 @@ internal class TagLibraryActions(
         }.show()
     }
 
+    private data class Check(val plan:Plan,val edit:TagApplyPolicy.Edit,val request:JSONObject)
+    private fun previews(checks:List<Check>):List<JSONObject> {
+        if(checks.isEmpty()) return emptyList()
+        val payload=JSONObject().put("checks",JSONArray(checks.map { it.request }))
+        if(payload.toString().length<=TagApplyPolicy.MAX_PAYLOAD) {
+            val result=JSONArray(call("library-previews",payload))
+            if(result.length()==checks.size) return List(result.length()) { result.getJSONObject(it) }
+            check(result.length()==0)
+        }
+        // Large tags can exceed the IPC limit as a group. Split only reads.
+        if(checks.size==1) return listOf(JSONObject(call("library-review",checks.single().request)))
+        val split=checks.size/2
+        return previews(checks.take(split))+previews(checks.drop(split))
+    }
+
+    private fun timedProgress(label:String,start:Long,done:Int,total:Int) {
+        val elapsed=android.os.SystemClock.elapsedRealtime()-start
+        val eta=if(done>=3 && done<total && elapsed>=1000L) {
+            val sec=elapsed*(total-done)/done/1000L
+            when {
+                sec>=3600 -> " · ~${sec/3600} h ${sec/60%60} min left"
+                sec>=60 -> " · ~${sec/60} min left"
+                else -> " · ~${sec+1} s left"
+            }
+        } else ""
+        post { progress(label+eta,done,total) }
+    }
+
     fun review(plans:List<Plan>) {
         val batch=uuid()
         task("Checking selected files…",{
             val ready=mutableListOf<Work>()
             val skipped=mutableListOf<String>()
-            for((i,plan) in plans.withIndex()) {
+            var done=0
+            val start=android.os.SystemClock.elapsedRealtime()
+            for(group in plans.chunked(TagApplyPolicy.PREVIEW_BATCH)) {
                 if(activity.isDestroyed || stopRequested) break
-                val track=plan.track
-                post { progress("Checking files",i+1,plans.size) }
-                try {
-                    val edit=TagApplyPolicy.Edit(track.key.toLong(),track.filename,
-                        track.testWriteProof ?: error("Only indexed MP3s are supported. Rescan if needed."),
-                        TagApplyPolicy.baseline(track),plan.values)
-                    val request=JSONObject().put("song",edit.id).put("batch",batch).put("op",uuid())
-                        .put("edit",TagApplyJson.encode(listOf(edit))).put("origin",JSONObject(plan.origins).toString())
-                    val verified=JSONObject(call("library-review",request))
+                val checks=group.mapNotNull { plan ->
+                    val track=plan.track
+                    try {
+                        val edit=TagApplyPolicy.Edit(track.key.toLong(),track.filename,
+                            track.testWriteProof ?: error("Only indexed MP3s are supported. Rescan if needed."),
+                            TagApplyPolicy.baseline(track),plan.values)
+                        val request=JSONObject().put("song",edit.id).put("batch",batch).put("op",uuid())
+                            .put("edit",TagApplyJson.encode(listOf(edit))).put("origin",JSONObject(plan.origins).toString())
+                        Check(plan,edit,request)
+                    } catch(e:Exception) {
+                        skipped.add(track.filename+" · "+(e.message ?: "Cannot verify file"))
+                        null
+                    }
+                }
+                val results=previews(checks)
+                for((index,check) in checks.withIndex()) {
+                    val (plan,edit,request)=check
+                    val track=plan.track
+                    val verified=results[index]
+                    if(verified.has("error")) {
+                        skipped.add(track.filename+" · "+verified.getString("error"))
+                        continue
+                    }
                     request.put("proof",verified.getString("proof"))
                     val raw=verified.getJSONObject("raw")
                     val summary=plan.values.entries.joinToString("\n") { (field,value) ->
@@ -107,11 +151,11 @@ internal class TagLibraryActions(
                         "$field · ${plan.origins[field]}\n${previous.ifBlank { "empty" }}$difference → ${value.ifEmpty { "remove" }}"
                     }
                     ready.add(Work(track.filename+" · "+verified.getString("format")+"\n"+track.folder+"\n"+summary,request))
-                } catch(e:Exception) {
-                    skipped.add(track.filename+" · "+(e.message ?: "Cannot verify file"))
-                    if(e.message?.contains("No GMMP response")==true) throw e
                 }
+                done+=group.size
+                timedProgress("Checking files",start,done,plans.size)
             }
+            android.util.Log.i("GoneSmart","TagLibrary | preview count=$done ms=${android.os.SystemClock.elapsedRealtime()-start}")
             ready to skipped
         }) { (ready,skipped) ->
             if(stopRequested) info("Check stopped","No files were written. Your selection is kept.")
@@ -157,23 +201,25 @@ internal class TagLibraryActions(
         executor.execute {
             val changed=mutableSetOf<String>()
             val messages=mutableListOf<String>()
+            val start=android.os.SystemClock.elapsedRealtime()
             var completed=0
             for((i,w) in work.withIndex()) {
                 if(activity.isDestroyed || stopRequested) break
-                post { progress(label,i,work.size) }
+                if(i==0) post { progress(label,0,work.size) }
                 try {
                     val state=call(command,w.payload)
                     check(state=="verified" || state=="reverted")
                     changed.add(w.payload.getLong("song").toString())
                     messages.add(w.label.substringBefore('\n')+" · "+state)
                     completed++
-                    post { progress(label,i+1,work.size) }
+                    timedProgress(label,start,i+1,work.size)
                 } catch(e:Exception) {
                     messages.add(w.label.substringBefore('\n')+" · "+(e.message ?: "Check Undo history"))
                     break
                 }
             }
-            val summary="$label · $completed of ${work.size} completed"
+            val elapsed=android.os.SystemClock.elapsedRealtime()-start
+            val summary="$label · $completed of ${work.size} completed in ${elapsed/1000}.${elapsed/100%10} s"
             post {
                 finish(summary,changed)
                 val hint=if(stopRequested && completed<work.size && messages.size==completed) "Stopped between files. Completed changes remain in Undo history."

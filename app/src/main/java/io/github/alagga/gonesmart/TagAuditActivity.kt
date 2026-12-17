@@ -224,7 +224,7 @@ class TagAuditActivity : AppCompatActivity() {
             writeBusy=true
             begin(label)
             if(label in setOf("Writing tags","Undoing changes","Recovering files","Checking selected files…")) {
-                cancel.text="Stop after current file"
+                cancel.text=if(label=="Checking selected files…") "Stop checking" else "Stop after current file"
                 cancel.visibility=View.VISIBLE
             }
         },{ label,done,total ->

@@ -2,6 +2,7 @@ package io.github.alagga.gonesmart
 
 /** Evidence-bound requests for test batches and single-song library operations. No path or unselected proposal is write authority. */
 internal object TagApplyPolicy {
+    const val PREVIEW_BATCH = 6
     const val MAX_TRACKS = 2
     const val MAX_PAYLOAD = 100_000
     val indexedFields = listOf("Title","Artist","Album","Album artist","Composer","Genre","Year")
