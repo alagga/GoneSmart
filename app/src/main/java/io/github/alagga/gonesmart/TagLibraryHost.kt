@@ -81,6 +81,11 @@ internal class TagLibraryHost(
         }
         val song=request.getLong("song")
         require(song>0)
+        if(command=="library-remixer") {
+            val source=target(song)
+            check(TagTestTransaction.hash(source.path.toByteArray())==request.getString("identity"))
+            return Mp3Stream.open(source).display("TPE4").also { check(it.length<=4096) }
+        }
         val root=File(TagLedger.root(context),song.toString())
         val op=TagLedger.id(request.getString("op"))
         val entries=TagLedger.entries(root).map { TagLedger.read(root,it.nameWithoutExtension) }

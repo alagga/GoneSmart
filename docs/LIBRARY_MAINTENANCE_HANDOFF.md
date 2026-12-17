@@ -322,3 +322,7 @@ Retain staged native encoding, selected-frame streaming and exact undo. Two isol
 ### Device decision and integration · 2026-12-17
 
 The private copy comparison confirmed unrelated TSOP changes, reordering and failed exact reconstruction. The protected test undo succeeded. Keep the staged native writer and verified streamed merge. The normal scan is the entry point for writes. Debug offers legacy recovery only. See ID3_TAG_CHECKER.md for the simplified review and provider retry behavior. The full regular-library workflow still needs device acceptance including a representative batch and undo.
+
+### Review continuity · 2026-12-17
+
+Regular four-track apply and undo passed on device. New device checks should cover reopening a saved review, ZIP decision import, on-demand Remixer editing and online controls from both dialog and notification, including stale notification actions. Supersedes earlier test-menu guidance. See ID3_TAG_CHECKER.md.

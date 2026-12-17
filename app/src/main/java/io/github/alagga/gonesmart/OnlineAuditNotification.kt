@@ -19,10 +19,10 @@ internal object OnlineAuditNotification {
         (Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED) &&
             context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
-    fun clear(context: Context, metadata: Boolean) {
+    @Synchronized fun clear(context: Context, metadata: Boolean) {
         context.getSystemService(NotificationManager::class.java).cancel(if (metadata) 2411 else 2412)
     }
-    fun update(context: Context, metadata: Boolean, activeOnly: Boolean = false) {
+    @Synchronized fun update(context: Context, metadata: Boolean, activeOnly: Boolean = false) {
         try {
             val state = GenreAuditStore.get(context,metadata).state() ?: return
             if (activeOnly && state.status != "RUNNING") return
@@ -48,6 +48,20 @@ internal object OnlineAuditNotification {
                 else -> state.status
             }
             val short = state.done.toString()+" / "+state.total+" · "+status
+            fun control(label:String):Notification.Action {
+                val command=Intent(context,OnlineCheckControl::class.java)
+                    .setAction(label)
+                    .setData(android.net.Uri.parse("gonesmart://check/$id/${state.token}"))
+                    .putExtra("metadata",metadata)
+                val pending=PendingIntent.getBroadcast(context,id,command,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                val icon=when(label) {
+                    "Resume" -> android.R.drawable.ic_media_play
+                    "Pause" -> android.R.drawable.ic_media_pause
+                    else -> android.R.drawable.ic_menu_close_clear_cancel
+                }
+                return Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(context,icon),label,pending).build()
+            }
             val notification = Notification.Builder(context,CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle(provider+" "+if (metadata) "metadata check" else "genre check")
@@ -59,11 +73,27 @@ internal object OnlineAuditNotification {
                 .setOngoing(state.status=="RUNNING")
                 .setAutoCancel(state.status=="COMPLETE" || state.status=="FAILED")
                 .apply { if (state.status=="RUNNING" && state.total>0) setProgress(state.total,state.done,false) }
-                .build()
+                .apply {
+                    for(label in OnlineAuditStatusPolicy.controls(state.status)) addAction(control(label))
+                }.build()
             manager.notify(id,notification)
         } catch (e: Exception) {
             // Notification denial/system failure is not provider or queue failure.
             Log.w("GoneSmart","OnlineAudit | notification unavailable ("+e.javaClass.simpleName+")")
         }
+    }
+}
+
+/** Immutable actions target a specific provider and queue generation. */
+class OnlineCheckControl:android.content.BroadcastReceiver() {
+    override fun onReceive(context:Context,intent:Intent) {
+        val token=intent.data?.lastPathSegment ?: return
+        val command=intent.action ?: return
+        val metadata=intent.getBooleanExtra("metadata",false)
+        val pending=goAsync()
+        Thread({
+            try { GenreAuditWorker.control(context.applicationContext,metadata,token,command) }
+            finally { pending.finish() }
+        },"OnlineCheckControl").start()
     }
 }
