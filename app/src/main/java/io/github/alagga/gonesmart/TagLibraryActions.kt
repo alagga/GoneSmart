@@ -64,15 +64,19 @@ internal class TagLibraryActions(
 
     fun archive() {
         if(busy()) return
-        dialog("Tag history backups").setItems(arrayOf("Export private backup","Import backup","Restore history from GMMP")) { _,i ->
+        dialog("Tag history backups").setItems(arrayOf("Export private backup","Import backup","Retrieve missing undo records")) { _,i ->
             when(i) {
                 0 -> dialog("Export history?").setMessage("Includes private file paths and original tag data. Keep the backup private. Undo also requires the matching GMMP records.")
                     .setPositiveButton("Export") { _,_->save.launch("GoneSmart-tags-${System.currentTimeMillis()}.gsbackup") }
                     .setNegativeButton("Cancel",null).show()
                 1 -> load.launch(arrayOf("*/*"))
-                else -> task("Reading GMMP history…",{ call("library-sync",JSONObject()) }) {
-                    info("History checked","$it records checked. No music changed.")
-                }
+                else -> dialog("Retrieve undo records?")
+                    .setMessage("After reinstalling GoneSmart, copy its saved undo records from GMMP back into this app. This does not restore songs or undo any edits.")
+                    .setNegativeButton("Cancel",null).setPositiveButton("Retrieve") { _,_ ->
+                        task("Reading GMMP history…",{ call("library-sync",JSONObject()) }) {
+                            info("History checked","$it records checked. No music changed.")
+                        }
+                    }.show()
             }
         }.show()
     }
@@ -191,7 +195,7 @@ internal class TagLibraryActions(
                 History(base,last)
             }.sortedByDescending { it.base.getLong("time") }.groupBy { it.base.getString("batch") }.values.toList()
         }) { batches ->
-            if(batches.isEmpty()) info("Undo history","No changes recorded here. After reinstalling GoneSmart, use Tag history backups to restore history from GMMP.")
+            if(batches.isEmpty()) info("Undo history","No changes recorded here. After reinstalling GoneSmart, use Tag backups to retrieve missing undo records.")
             else {
                 val titles=batches.map { batch ->
                     val date=DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(batch.last().base.getLong("time")))

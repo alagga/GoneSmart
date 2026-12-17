@@ -98,7 +98,7 @@ internal object TagAuditLiveLibrary {
             Thread(task,"GoneSmart-TagProgress").apply { isDaemon=true }
         }.apply { removeOnCancelPolicy=true }
     }
-    private val libraryCommands=setOf("library-review","library-apply","library-undo","library-recover","library-sync")
+    private val libraryCommands=setOf("library-remixer","library-review","library-apply","library-undo","library-recover","library-sync")
     fun library(context:Context,command:String,request:JSONObject):String {
         require(command in libraryCommands)
         val raw=request.toString()
@@ -151,7 +151,7 @@ internal object TagAuditLiveLibrary {
                 session.lastContact=android.os.SystemClock.elapsedRealtime()
                 if(intent.getBooleanExtra("libraryActive",false)) return session.command in libraryCommands
                 if(intent.hasExtra("ledger")) {
-                    check(session.command in libraryCommands && session.command!="library-review")
+                    check(session.command in libraryCommands && session.command!="library-review" && session.command!="library-remixer")
                     TagLedger.save(TagLedger.root(context),checkNotNull(intent.getByteArrayExtra("ledger")))
                     return true
                 }

@@ -149,3 +149,13 @@ Supersedes the experimental direct-save and test-copy UI above. The device compa
 Review categories support one select/clear toggle scoped to shown tags, contextual AI actions, track search and a selection-only bottom action row. For more than ten review entries, tap filenames in the scrollable preview to inspect changes before confirming. Stop requests take effect between files. A scan is read-only. Check several representative files and undo before scaling up. Keep GoneSmart open during review and writes.
 
 MusicBrainz queries share a bounded budget across transient 503 and transport retries. Request spacing increases under load. A worker that committed progress can defer its remaining queue with fresh backoff. Consecutive failures without progress remain bounded. Pause and resume preserve progress. Rechecking bypasses only the selected cache keys. Load results explicitly to bring suggestions into a current scan.
+
+### Resumable review and online controls · 2026-12-17
+
+The regular device log shows four verified writes and four successful undos. The queue remained stable. MusicBrainz returned search and global 503s, followed by a scheduled cooldown.
+
+Each checker saves its own last completed review in private, non-backed-up storage. Reopen to resume the filter, scroll position, manual and AI drafts, ignored items and selections. Rescan to refresh GMMP data. Uninstalling or clearing companion storage removes snapshots. Do not treat restored values as permission to write. Preflight still verifies the song, path, index and current file before explicit confirmation.
+
+Review reports imports the exported tag-review ZIP against an existing review. Apply decisions only after matching the mode, track identity, field, original value and proposal. Reports do not supply write targets or replace scan data. Earlier reports lack path identity. Ignore unmatched records and reject malformed or duplicate entries. The separate undo backup retrieves GoneSmart records mirrored inside GMMP. Legacy test menu actions have been removed.
+
+Find track and All tags expose all eight fields in the metadata checker. Remixer is read from the indexed MP3 on demand. The separate genre checker retains its single-field scope. Online notifications expose queue-specific pause/resume and cancel actions. Cancel removes pending work and progress while preserving the cache.

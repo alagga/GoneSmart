@@ -1,0 +1,175 @@
+package io.github.alagga.gonesmart
+
+import io.github.alagga.gonesmart.TagReviewPolicy.Key
+import io.github.alagga.gonesmart.TagReviewPolicy.Category
+import java.io.*
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.zip.*
+import org.json.JSONObject
+
+/** The local snapshot is private. External JSONL reports only supply decisions
+ * for matching findings and never provide paths, write proofs or online queries. */
+internal object TagReviewSession {
+    data class Row(val track:TagAuditTrack,val findings:List<TagAuditFinding>,val query:TagAuditLookupPolicy.Query?,
+                   val manualFields:List<TagReviewPolicy.Item> = emptyList()) {
+        val canLookup get()=query!=null
+        val items=TagReviewPolicy.withManualFields(TagReviewPolicy.items(track,findings,TagApplyPolicy.fields.toSet()),manualFields)
+    }
+    data class Snapshot(val rows:List<Row>,val base:List<Row>,val chosen:Set<String>,val category:Category,
+        val position:Int,val offset:Int,val selected:Set<Key>,val ignored:Set<Key>,val manual:Map<Key,String>,
+        val ai:Map<Key,TagAiReviewPolicy.Draft>,val outcomes:Map<String,String>,val summary:String)
+
+    private fun DataOutputStream.str(value:String?) {
+        if(value==null) { writeInt(-1); return }
+        val bytes=value.toByteArray()
+        writeInt(bytes.size)
+        write(bytes)
+    }
+    private fun DataInputStream.str():String? {
+        val n=readInt()
+        if(n == -1) return null
+        require(n in 0..4_194_304)
+        return String(ByteArray(n).also { readFully(it) },Charsets.UTF_8)
+    }
+    private fun DataInputStream.value()=requireNotNull(str())
+    private fun DataInputStream.count(max:Int=100000)=readInt().also { require(it in 0..max) }
+    private fun DataOutputStream.findings(items:List<TagAuditFinding>) {
+        writeInt(items.size)
+        for(f in items) {
+            str(f.field); str(f.before); str(f.proposed); str(f.reason)
+            writeBoolean(f.confidence==TagAuditConfidence.REVIEW); writeBoolean(f.remove)
+        }
+    }
+    private fun DataInputStream.findings()=List(count(512)) {
+        TagAuditFinding(value(),value(),str(),value(),if(readBoolean()) TagAuditConfidence.REVIEW else TagAuditConfidence.CLEAR_TEXT,readBoolean())
+    }
+    fun save(file:File,s:Snapshot) {
+        val tmp=File.createTempFile("review-",".tmp",file.parentFile)
+        try {
+            DataOutputStream(BufferedOutputStream(GZIPOutputStream(tmp.outputStream().buffered()))).use { o ->
+                o.writeInt(1)
+                o.str(s.category.name); o.writeInt(s.position); o.writeInt(s.offset); o.str(s.summary)
+                o.writeInt(s.chosen.size); s.chosen.forEach { o.str(it) }
+                val base=s.base.associateBy { it.track.key }
+                o.writeInt(s.rows.size)
+                for(r in s.rows) {
+                    val t=r.track
+                    with(o) {
+                        str(t.key); str(t.filename); str(t.title); str(t.artist); str(t.album); str(t.genre)
+                        str(t.albumArtist); str(t.composer); writeInt(t.year); str(t.folder); writeBoolean(t.yearIndexed)
+                        str(t.rawRemixer); str(t.testWriteProof); str(t.dateAdded?.toString()); str(t.fileModified?.toString())
+                        str(r.query?.artist); r.query?.let { str(it.title); str(it.evidence) }
+                        str(s.outcomes[t.key])
+                        findings(r.findings)
+                        val original=base[t.key]?.findings
+                        writeBoolean(original!=null && original!=r.findings)
+                        if(original!=null && original!=r.findings) findings(original)
+                    }
+                }
+                val keys=s.selected+s.ignored+s.manual.keys+s.ai.keys
+                o.writeInt(keys.size)
+                for(k in keys) {
+                    o.str(k.track); o.str(k.field); o.writeBoolean(k in s.selected); o.writeBoolean(k in s.ignored)
+                    o.str(s.manual[k]); o.str(s.ai[k]?.note); o.writeBoolean(s.ai[k]?.solved==true)
+                }
+            }
+            Files.move(tmp.toPath(),file.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
+        } finally { tmp.delete() }
+    }
+    fun load(file:File):Snapshot=DataInputStream(BufferedInputStream(GZIPInputStream(file.inputStream().buffered()))).use { input ->
+        with(input) {
+            require(readInt()==1)
+            val category=Category.valueOf(value())
+            val position=readInt(); val offset=readInt(); val summary=value()
+            val fields=List(count(8)) { value() }.toSet()
+            val outcomes=mutableMapOf<String,String>()
+            val base=mutableListOf<Row>()
+            val rows=List(count()) {
+                val t=TagAuditTrack(value(),value(),value(),value(),value(),value(),value(),value(),readInt(),
+                    folder=value(),yearIndexed=readBoolean(),rawRemixer=str(),testWriteProof=str(),
+                    dateAdded=str()?.toLong(),fileModified=str()?.toLong())
+                val query=str()?.let { TagAuditLookupPolicy.Query(it,value(),value()) }
+                str()?.let { outcomes[t.key]=it }
+                val row=Row(t,findings(),query)
+                base.add(if(readBoolean()) row.copy(findings=findings()) else row)
+                row
+            }
+            val selected=mutableSetOf<Key>(); val ignored=mutableSetOf<Key>()
+            val drafts=mutableMapOf<Key,String>(); val ai=mutableMapOf<Key,TagAiReviewPolicy.Draft>()
+            repeat(count(800000)) {
+                val k=Key(value(),value())
+                if(readBoolean()) selected.add(k)
+                if(readBoolean()) ignored.add(k)
+                val draft=str()
+                if(draft!=null) drafts[k]=draft
+                val note=str(); val solved=readBoolean()
+                if(note!=null) ai[k]=TagAiReviewPolicy.Draft(k,draft,note,solved)
+            }
+            require(read()==-1)
+            Snapshot(withDrafts(rows,drafts),base,fields,category,position,offset,selected,ignored,drafts,ai,outcomes,summary)
+        }
+    }
+    fun withDrafts(rows:List<Row>,drafts:Map<Key,String>):List<Row> {
+        val byTrack=drafts.keys.groupBy { it.track }
+        return rows.map { r ->
+            val extras=byTrack[r.track.key].orEmpty().filter { key -> r.items.none { it.key==key && !it.manualOnly } }
+            if(extras.isEmpty() && r.manualFields.isEmpty()) r
+            else r.copy(manualFields=extras.map { TagApplyPolicy.manualField(r.track,it.field) })
+        }
+    }
+
+    data class Import(val snapshot:Snapshot,val matched:Int,val skipped:Int)
+    fun importZip(input:InputStream,s:Snapshot,genre:Boolean):Import {
+        val byId=s.rows.associateBy { it.track.key }
+        val selected=s.selected.toMutableSet(); val ignored=s.ignored.toMutableSet()
+        val drafts=s.manual.toMutableMap(); val ai=s.ai.toMutableMap()
+        val seen=hashSetOf<Key>()
+        var matched=0; var skipped=0
+        ZipInputStream(input.buffered()).use { zip ->
+            require(zip.nextEntry?.name=="tag-review.jsonl")
+            val reader=zip.bufferedReader()
+            val line=StringBuilder()
+            var total=0
+            fun next():JSONObject? {
+                line.setLength(0)
+                while(true) {
+                    val c=reader.read()
+                    if(c<0 || c==10) break
+                    require(++total<=128*1024*1024 && line.length<262144)
+                    line.append(c.toChar())
+                }
+                return if(line.isEmpty()) null else JSONObject(line.toString())
+            }
+            val header=requireNotNull(next())
+            require(header.getBoolean("genreMode")==genre && header.has("revision") && header.has("requested"))
+            while(true) {
+                val j=next() ?: break
+                if(!j.has("field") && j.optString("type").endsWith("_checked_without_finding")) continue
+                val k=Key(j.getString("id"),j.getString("field"))
+                require(seen.size<800000 && seen.add(k) && k.field in TagApplyPolicy.fields && (!genre || k.field=="Genre"))
+                val r=byId[k.track]
+                val t=r?.track
+                if(r==null || t==null || t.filename!=j.getString("filename") || t.title!=j.getString("title") ||
+                    t.artist!=j.getString("artist") || t.album!=j.getString("album") ||
+                    (!j.isNull("identity") && j.getString("identity")!=t.testWriteProof)) { skipped++; continue }
+                val item=r.items.firstOrNull { it.key==k } ?: TagApplyPolicy.manualField(t,k.field)
+                val proposal=if(j.isNull("proposed")) null else j.getString("proposed")
+                if(item.finding.before!=j.getString("before") || item.finding.proposed!=proposal) { skipped++; continue }
+                val value=if(j.isNull("manual")) null else j.getString("manual")
+                if(value!=null) require((value.isEmpty() && k.field in setOf("Remixer","Genre")) ||
+                    (TagReviewPolicy.manualValue(k.field,value)==value && value!=item.finding.before))
+                if(item.manualOnly && value==null) { skipped++; continue }
+                val category=Category.valueOf(j.getString("category"))
+                val note=if(j.isNull("aiReviewNote")) null else j.getString("aiReviewNote").also { require(it.length<=4096) }
+                if(value!=null) drafts[k]=value else drafts.remove(k)
+                if(note!=null) ai[k]=TagAiReviewPolicy.Draft(k,value,note,category==Category.AI_SOLVED) else ai.remove(k)
+                if(category==Category.IGNORED) ignored.add(k) else ignored.remove(k)
+                if(j.getBoolean("selected") && k !in ignored && (note==null || value!=null)) selected.add(k) else selected.remove(k)
+                matched++
+            }
+            require(reader.read()==-1 && zip.nextEntry==null && matched>0)
+        }
+        return Import(s.copy(rows=withDrafts(s.rows,drafts),manual=drafts,ai=ai,ignored=ignored,selected=selected),matched,skipped)
+    }
+}

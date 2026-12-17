@@ -30,10 +30,25 @@ class GenreAuditWorker(context: Context, params: WorkerParameters) : Worker(cont
             OnlineAuditNotification.update(context,metadata)
             return result
         }
-        internal fun pause(context: Context, metadata: Boolean = false) {
-            GenreAuditStore.get(context,metadata).pause()
-            WorkManager.getInstance(context).cancelUniqueWork(name(metadata))
-            OnlineAuditNotification.update(context,metadata)
+        internal fun control(context:Context,metadata:Boolean,token:String,command:String) {
+            val store=GenreAuditStore.get(context,metadata)
+            synchronized(store) {
+                val current=store.state() ?: return
+                if(current.token!=token || command !in OnlineAuditStatusPolicy.controls(current.status)) return
+                when(command) {
+                    "Resume" -> {
+                        val next=store.resume() ?: return
+                        WorkManager.getInstance(context).enqueueUniqueWork(name(metadata),ExistingWorkPolicy.REPLACE,request(next,metadata))
+                    }
+                    "Pause","Cancel" -> {
+                        store.pause()
+                        if(command=="Cancel") store.discardInactive()
+                        WorkManager.getInstance(context).cancelUniqueWork(name(metadata))
+                    }
+                }
+            }
+            if(store.state()==null) OnlineAuditNotification.clear(context,metadata)
+            else OnlineAuditNotification.update(context,metadata)
         }
     }
     override fun doWork(): Result {
