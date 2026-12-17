@@ -1,0 +1,130 @@
+package io.github.alagga.gonesmart
+
+import java.io.*
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import org.json.JSONObject
+
+/** A write-ahead record is immutable except for a single transition to a terminal state.
+ * Transfers and archives have bounded, length-prefixed records with independent checksums. */
+internal object TagLedger {
+    const val LIMIT = 150000
+    fun root(context: android.content.Context) = File(context.noBackupFilesDir,"tag-history-v1")
+    fun id(value:String) = value.also { require(TagAuditTransferPolicy.validNonce(it)) }
+    fun file(dir:File,key:String) = File(dir,id(key)+".entry")
+    fun atomic(target:File,bytes:ByteArray) {
+        val dir=checkNotNull(target.parentFile)
+        check(dir.isDirectory || dir.mkdirs())
+        val tmp=File.createTempFile("record-", ".tmp",dir)
+        try {
+            TagTestTransaction.writeSynced(tmp,bytes)
+            Files.move(tmp.toPath(),target.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
+            check(target.readBytes().contentEquals(bytes))
+        } finally { tmp.delete() }
+    }
+
+    private fun canonical(value:Any):String = when(value) {
+        is JSONObject -> value.keys().asSequence().toList().sorted().joinToString(",", "{", "}") {
+            JSONObject.quote(it)+":"+canonical(value.get(it))
+        }
+        is org.json.JSONArray -> (0 until value.length()).joinToString(",", "[", "]") { canonical(value.get(it)) }
+        is String -> JSONObject.quote(value)
+        else -> value.toString()
+    }
+    fun encode(record:JSONObject):ByteArray {
+        val data=canonical(record).toByteArray()
+        require(data.size in 1..LIMIT)
+        return TagTestTransaction.hash(data).toByteArray()+data
+    }
+    fun decode(bytes:ByteArray):JSONObject {
+        require(bytes.size in 65..LIMIT+64)
+        val data=bytes.copyOfRange(64,bytes.size)
+        check(TagTestTransaction.hash(data)==String(bytes,0,64,Charsets.US_ASCII)) { "Damaged backup" }
+        val record=JSONObject(data.toString(Charsets.UTF_8))
+        require(record.getInt("version")==1)
+        listOf("op","source","batch").forEach { id(record.getString(it)) }
+        require(record.getString("state") in setOf("pending","verified","reverted"))
+        require(record.getLong("song")>0 && record.getString("filename").length in 1..512)
+        val fields=record.namesOf("fields")
+        require(fields.isNotEmpty())
+        record.namesOf("remaining")
+        require(record.getLong("time")>0 && record.getInt("step") in 0..TagApplyPolicy.fields.size)
+        val path=record.getString("path")
+        require(path.startsWith("/storage/") && File(path).name==record.getString("filename") && path.none(Char::isISOControl))
+        for(key in listOf("beforeHash","afterHash","peers")) require(record.getString(key).matches(Regex("[a-f0-9]{64}")))
+        for(key in listOf("rawBefore","rawAfter")) require(record.getJSONObject(key).keys().asSequence().toSet()==fields)
+        for(key in listOf("before","after")) require(record.getJSONArray(key).length()==TagApplyPolicy.indexedFields.size)
+        require(record.getJSONArray("stats").length()==TagPlaybackPolicy.columns.size)
+        require(java.util.Base64.getDecoder().decode(record.getString("patch")).size in 13..61000)
+        return record
+    }
+    fun JSONObject.namesOf(name:String):Set<String> {
+        val array=getJSONArray(name)
+        require(array.length()<=TagApplyPolicy.fields.size)
+        return (0 until array.length()).map { array.getString(it) }.toSet().also {
+            require(it.size==array.length() && TagApplyPolicy.fields.containsAll(it))
+        }
+    }
+    fun read(dir:File,key:String) = decode(file(dir,key).readBytes()).also { check(it.getString("op")==key) }
+    fun entries(dir:File):List<File> {
+        if(!dir.exists()) return emptyList()
+        return checkNotNull(dir.listFiles()).filter { it.extension=="entry" }
+    }
+    @Synchronized fun save(dir:File,bytes:ByteArray) {
+        val r=decode(bytes)
+        val key=r.getString("op")
+        val target=file(dir,key)
+        if(target.exists()) {
+            if(target.readBytes().contentEquals(bytes)) return
+            val old=read(dir,key)
+            check(old.getString("state")=="pending" && r.getString("state")!="pending")
+            check(canonical(old.put("state",r.getString("state")))==canonical(r)) { "History conflict" }
+        }
+        atomic(target,bytes)
+    }
+
+    @Synchronized fun export(dir:File,output:OutputStream) {
+        val entries=entries(dir)
+        DataOutputStream(output.buffered()).use { stream ->
+            stream.writeUTF("GoneSmart-tags-1")
+            stream.writeInt(entries.size)
+            for(file in entries) {
+                val bytes=file.readBytes()
+                decode(bytes)
+                stream.writeInt(bytes.size)
+                stream.write(bytes)
+            }
+            stream.writeUTF("end")
+        }
+    }
+
+    // Imported history is never authority to mutate a file. The host independently
+    // verifies its own immutable record before undo or interrupted-operation recovery.
+    @Synchronized fun importHistory(dir:File,input:InputStream):Int {
+        check(dir.isDirectory || dir.mkdirs())
+        val stage=Files.createTempDirectory(dir.toPath(),"import-").toFile()
+        try {
+            DataInputStream(input.buffered()).use { stream ->
+                require(stream.readUTF()=="GoneSmart-tags-1")
+                val count=stream.readInt()
+                require(count in 0..100000)
+                var total=0L
+                repeat(count) {
+                    val size=stream.readInt()
+                    total+=size
+                    require(size in 65..LIMIT+64 && total<=1024L*1024*1024)
+                    val bytes=ByteArray(size)
+                    stream.readFully(bytes)
+                    val key=decode(bytes).getString("op")
+                    val dest=file(dir,key)
+                    if(!dest.exists()) save(stage,bytes)
+                    else check(dest.readBytes().contentEquals(bytes)) { "Backup conflicts with newer history" }
+                }
+                require(stream.readUTF()=="end" && stream.read()==-1)
+            }
+            val files=entries(stage)
+            files.forEach { save(dir,it.readBytes()) }
+            return files.size
+        } finally { stage.deleteRecursively() }
+    }
+}

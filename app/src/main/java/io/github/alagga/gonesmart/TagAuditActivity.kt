@@ -19,7 +19,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
-/** Read-only review, with field-scoped decisions and draft values. */
+/** Field-scoped review. Only the separate verified confirmation can start a library change. */
 class TagAuditActivity : AppCompatActivity() {
     private companion object {
         val METADATA = listOf("Title", "Artist", "Album", "Album artist", "Composer", "Remixer", "Year")
@@ -35,6 +35,7 @@ class TagAuditActivity : AppCompatActivity() {
     private var generation = 0
     private var busy = false
     private var writeBusy = false
+    private lateinit var libraryActions:TagLibraryActions
     private var testMode = false
     private var rows = emptyList<Row>()
     private var visible = emptyList<ReviewRow>()
@@ -132,6 +133,30 @@ class TagAuditActivity : AppCompatActivity() {
         controls.addView(cancel)
         openResults = skin.button(if (genreMode) "Open genre results" else "Open metadata results", primary = true) { showResults() }
         controls.addView(openResults)
+        libraryActions=TagLibraryActions(this,worker,{ busy },{ label ->
+            writeBusy=true
+            begin(label)
+            cancel.visibility=View.GONE
+        },{ label,done,total ->
+            status.text="$label · $done / $total"
+            skin.progress(progress,done,total)
+        },{ label,changed ->
+            writeBusy=false
+            if(changed.isNotEmpty()) {
+                rows=rows.filterNot { it.track.key in changed }
+                genreBaseRows=genreBaseRows.filterNot { it.track.key in changed }
+                selected.removeAll { it.track in changed }
+                manual.keys.removeAll { it.track in changed }
+                ignored.removeAll { it.track in changed }
+                aiDrafts.keys.removeAll { it.track in changed }
+            }
+            if("completed" in label) report("Tag library · $label")
+            status.text=if("completed" in label) label else "Ready"
+            setBusy(false)
+            if(rows.isNotEmpty()) showResults()
+        })
+        toolbar.menu.add("Undo history").setOnMenuItemClickListener { libraryActions.history(); true }
+        toolbar.menu.add("Tag history backups").setOnMenuItemClickListener { libraryActions.archive(); true }
         toolbar.menu.add("Export review report").setOnMenuItemClickListener {
             if (rows.isEmpty() || busy) Toast.makeText(this, "Complete a scan first.", Toast.LENGTH_SHORT).show()
             else exportReview()
@@ -149,13 +174,13 @@ class TagAuditActivity : AppCompatActivity() {
         }
         if (BuildConfig.DEBUG && !genreMode) {
             toolbar.menu.add("Edit test copies").setOnMenuItemClickListener { confirmScan(false,true); true }
-            toolbar.menu.add("Undo history").setOnMenuItemClickListener { runWriteCommand("test-history"); true }
+            toolbar.menu.add("Test undo history").setOnMenuItemClickListener { runWriteCommand("test-history"); true }
             toolbar.menu.add("Test write and undo").setOnMenuItemClickListener { showWriteTest(false); true }
             toolbar.menu.add("Recover test copies").setOnMenuItemClickListener { showWriteTest(true); true }
         }
         controls.addView(skin.text(if (genreMode) "Check local genres first. Then compare with Last.fm in the background."
             else "Check local metadata first. Then compare with MusicBrainz in the background. Only exact recording identities are used."))
-        controls.addView(skin.text("Online comparisons are review-only. Unambiguous local cleanup is used as a temporary comparison baseline; nothing is written."))
+        controls.addView(skin.text("Scanning never changes your files. Select tags and use Set tags to check the actual MP3 values before confirming. Undo history is in the menu."))
         setup = ScrollView(this).apply { isFillViewport = false; addView(controls) }
         body.addView(setup, LinearLayout.LayoutParams(-1, -1))
 
@@ -245,7 +270,7 @@ class TagAuditActivity : AppCompatActivity() {
     }
 
     private fun navigateBack() {
-        if(writeBusy) { Toast.makeText(this,"Wait for the test operation to finish.",Toast.LENGTH_SHORT).show(); return }
+        if(writeBusy) { Toast.makeText(this,"Wait for the current operation to finish.",Toast.LENGTH_SHORT).show(); return }
         when {
             detail != null -> closeDetails()
             results.visibility == View.VISIBLE -> showSetup()
@@ -255,7 +280,7 @@ class TagAuditActivity : AppCompatActivity() {
                 .setPositiveButton("Leave") { _, _ -> cancelWork(); finish() }.show()
             selected.isNotEmpty() || manual.isNotEmpty() || ignored.isNotEmpty() || aiDrafts.isNotEmpty() ->
                 AlertDialog.Builder(this).setTitle("Leave review?")
-                    .setMessage("This session's selected changes, manual drafts and ignored findings will be discarded. Applied test changes remain available in Undo history.")
+                    .setMessage("This session's selected changes, manual drafts and ignored findings will be discarded. Previously written changes remain in history.")
                     .setNegativeButton("Stay", null).setPositiveButton("Leave") { _, _ -> finish() }.show()
             else -> finish()
         }
@@ -297,7 +322,7 @@ class TagAuditActivity : AppCompatActivity() {
         if (busy) return
         if (selected.isNotEmpty() || manual.isNotEmpty() || ignored.isNotEmpty() || aiDrafts.isNotEmpty()) {
             AlertDialog.Builder(this).setTitle("Start a new check?")
-                .setMessage("The current review selections and drafts will be discarded. Applied test changes remain available in Undo history.")
+                .setMessage("The current review selections and drafts will be discarded. Previously written changes remain in history.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Start check") { _, _ -> startScan(genresOnly,tests) }.show()
         } else startScan(genresOnly,tests)
@@ -369,7 +394,7 @@ class TagAuditActivity : AppCompatActivity() {
 
     private fun isRemoval(item: TagReviewPolicy.Item) =
         proposed(item)=="" && ((item.finding.remove && item.key !in manual) ||
-            (testMode && item.key in manual && item.key.field in setOf("Album","Genre","Remixer")))
+            (item.key in manual && (item.key.field in setOf("Genre","Remixer") || testMode && item.key.field=="Album")))
     private fun displayProposal(item: TagReviewPolicy.Item): String =
         if (isRemoval(item)) "(remove tag)" else proposed(item) ?: aiLabel(item)
 
@@ -476,7 +501,7 @@ class TagAuditActivity : AppCompatActivity() {
     private fun updateSelection() {
         genres.isEnabled = !busy
         selection.text = visible.size.toString() + " tracks · " + selected.size +
-            (if(testMode) " tags selected · test copies only" else " tags selected · preview only")
+            (if(testMode) " tags selected · test copies only" else " tags selected · review before writing")
         reviewSelected.text = "Review selected (" + selected.size + ")"
         reviewSelected.isEnabled = selected.isNotEmpty()
         setTags.isEnabled = selected.isNotEmpty()
@@ -513,7 +538,7 @@ class TagAuditActivity : AppCompatActivity() {
     private fun showWriteTest(recover: Boolean) {
         if(busy) return
         AlertDialog.Builder(this).setTitle(if(recover) "Recover unfinished test copies" else "Test write and undo")
-            .setMessage(if(recover) "Restore interrupted test operations only. Successfully applied changes can be undone through Undo history."
+            .setMessage(if(recover) "Restore interrupted test operations only. Successfully applied changes can be undone through Test undo history."
                 else "Use one or two disposable MP3s from Tests in your GMMP library. To check playback, play one copy and queue the other next. Close the tag editor and let playback continue without skipping. The test writes eight tags, checks the queue and restores the original files and indexed tags.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton(if(recover) "Recover" else "Run test") { _,_->runWriteCommand(if(recover) "recover-test" else "roundtrip-test") }.show()
@@ -547,7 +572,7 @@ class TagAuditActivity : AppCompatActivity() {
                     }
                     setBusy(false)
                     status.text=result
-                    val dialog=AlertDialog.Builder(this).setTitle(if(command=="test-history") "Undo history" else "Test result")
+                    val dialog=AlertDialog.Builder(this).setTitle(if(command=="test-history") "Test undo history" else "Test result")
                         .setMessage(result).setNegativeButton("Close",null)
                     if(command=="test-history") dialog.setPositiveButton("Undo test batch") { _,_->
                         AlertDialog.Builder(this).setTitle("Undo applied test changes?")
@@ -576,10 +601,18 @@ class TagAuditActivity : AppCompatActivity() {
                 }.show()
             return
         }
-        if(!BuildConfig.DEBUG || !testMode) {
-            AlertDialog.Builder(this).setTitle("Selected tags ready")
-                .setMessage(items.size.toString() + " selected changes are ready. Writing the regular library is not enabled yet. Use Edit test copies to verify the apply and undo flow. Nothing has changed.")
-                .setPositiveButton("OK",null).show()
+        if(!testMode) {
+            val tracks=rows.associateBy { it.track.key }
+            val plans=items.groupBy { it.key.track }.map { (key,changes) ->
+                TagLibraryActions.Plan(tracks.getValue(key).track,
+                    changes.associate { it.key.field to checkNotNull(proposed(it)) },
+                    changes.associate { item -> item.key.field to when {
+                        item.key in aiDrafts -> "AI"
+                        item.key in manual -> "Manual"
+                        else -> item.category.label
+                    } })
+            }
+            libraryActions.review(plans)
             return
         }
         val edits=runCatching {
@@ -594,7 +627,7 @@ class TagAuditActivity : AppCompatActivity() {
             return
         }
         AlertDialog.Builder(this).setTitle("Apply selected test tags?")
-            .setMessage(items.size.toString()+" tags in "+edits.size+" disposable test copies. Original bytes are backed up. File names and paths stay unchanged. Playback can continue. Close the GMMP tag editor and avoid other edits until you undo the batch in Undo history.")
+            .setMessage(items.size.toString()+" tags in "+edits.size+" disposable test copies. Original bytes are backed up. File names and paths stay unchanged. Playback can continue. Close the GMMP tag editor and avoid other edits until you undo the batch in Test undo history.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Set tags") { _,_->runWriteCommand("apply-test",edits) }.show()
     }
@@ -729,7 +762,7 @@ class TagAuditActivity : AppCompatActivity() {
             row.track.title.ifBlank { row.track.filename }, 18f, LibraryToolUi.TEXT, true))
         content.addView(skin.text(row.track.filename, 12f))
         content.addView(skin.text(if(testMode) "Test copy only. Drafts are written after you confirm Set tags."
-            else "Preview only. Values are from GMMP, not verified raw file tags."))
+            else "These values come from GMMP. Set tags checks the files before you confirm."))
         for (item in row.items) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -760,7 +793,7 @@ class TagAuditActivity : AppCompatActivity() {
                             refreshDetails(row)
                         }
                     ))
-                    if(testMode && item.key.field in setOf("Album","Genre","Remixer") && item.finding.before.isNotBlank())
+                    if((item.key.field in setOf("Genre","Remixer") || testMode && item.key.field=="Album") && item.finding.before.isNotBlank())
                         card.addView(skin.button("Remove tag") {
                             manual[item.key]="";aiDrafts.remove(item.key);selected.add(item.key);refreshDetails(row)
                         })

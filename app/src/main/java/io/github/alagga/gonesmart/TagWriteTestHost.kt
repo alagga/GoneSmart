@@ -14,8 +14,8 @@ import java.util.UUID
  */
 internal object TagWriteTestHost {
     private const val LOG = "GoneSmart"
-    private data class Field(val column: String, val frame: String, val method: String, val key: String, val value: String, val multi: Boolean = false)
-    private val fields = listOf(
+    internal data class Field(val column: String, val frame: String, val method: String, val key: String, val value: String, val multi: Boolean = false)
+    internal val fields = listOf(
         Field("track_name","TIT2","TrackName","trackname","GS Test Title"),
         Field("artist","TPE1","Artist","artist","GS Alpha; GS Beta",true),
         Field("album","TALB","Album","album","GS Test Album"),
@@ -24,7 +24,7 @@ internal object TagWriteTestHost {
         Field("genre","TCON","Genre","genre","GS House; GS Trance",true),
         Field("track_year","TDRC","Year","year","2024")
     )
-    private data class Index(val id: Long,val path: String,val values: List<String>,val stats: List<Long>,
+    internal data class Index(val id: Long,val path: String,val values: List<String>,val stats: List<Long>,
         val albumId:Long,val albumYear:Long,val albumArt:String)
     private data class Baseline(val index:Index,val candidate:List<String>,val peers:String,
         val nativeKeys:Set<String> = fields.map { it.key }.toSet())
@@ -55,11 +55,11 @@ internal object TagWriteTestHost {
             f.value.split(';').joinToString("; ") { it.trim()+" "+token } }
     }
     private fun norm(f:Field,v:String)=if(f.multi) v.split(';').map(String::trim).filter(String::isNotEmpty).sorted().joinToString(";") else v
-    private fun matches(a:List<String>,b:List<String>)=fields.indices.all { norm(fields[it],a[it])==norm(fields[it],b[it]) }
-    private fun workerValues(values:List<String>,keys:Set<String> = fields.map { it.key }.toSet())=fields.mapIndexed { i,f ->
+    internal fun matches(a:List<String>,b:List<String>)=fields.indices.all { norm(fields[it],a[it])==norm(fields[it],b[it]) }
+    internal fun workerValues(values:List<String>,keys:Set<String> = fields.map { it.key }.toSet())=fields.mapIndexed { i,f ->
         f.key to if(f.multi) values[i].split(';').map(String::trim).filter(String::isNotEmpty).joinToString(";") else values[i]
     }.toMap().filterKeys { it in keys }
-    private fun peerHash(owner:Any,index:Index):String {
+    internal fun peerHash(owner:Any,index:Index):String {
         val rows=GmmpReadOnlySql.query(owner,"SELECT * FROM ("+GmmpLibraryReader.TAG_AUDIT_LIBRARY_QUERY.trimIndent()+
             ") WHERE album_id="+index.albumId+" AND song_id<>"+index.id+" ORDER BY song_id") { c ->
             val rows=JSONArray()
@@ -74,7 +74,7 @@ internal object TagWriteTestHost {
         }
         return TagTestTransaction.hash(rows.toByteArray(Charsets.UTF_8))
     }
-    private fun preflight(owner:Any,i:Index) {
+    internal fun preflight(owner:Any,i:Index) {
         check(i.albumId>0 && i.albumArt.isNotBlank() && i.values[2].isNotBlank() &&
             i.values[3].isNotBlank() && !i.values[3].contains(';') && i.values[6].toIntOrNull()!=null) {
             "Album identity/art or indexed year is ambiguous; no test write"
@@ -89,7 +89,7 @@ internal object TagWriteTestHost {
         }
         check(ids==listOf(i.albumId)) { "Original album lookup is ambiguous; no test write" }
     }
-    private fun index(owner: Any, file: File): Index {
+    internal fun index(owner: Any, file: File): Index {
         val path = file.path.replace("'","''")
         val sql = "SELECT * FROM ("+GmmpLibraryReader.TAG_AUDIT_LIBRARY_QUERY.trimIndent()+") WHERE track_uri='$path'"
         return GmmpReadOnlySql.query(owner,sql) { c ->
@@ -104,15 +104,14 @@ internal object TagWriteTestHost {
         }
     }
 
-    private fun binding(context: Context): Native {
-        check(BuildConfig.DEBUG)
+    internal fun binding(context: Context): Native {
         @Suppress("DEPRECATION")
         val version=context.packageManager.getPackageInfo("gonemad.gmmp",0)
         check(version.versionName == GmmpCompatibilityPolicy.TESTED_VERSION && version.versionCode==95618) { "Unsupported GMMP version" }
         return Native(context.classLoader)
     }
 
-    private class Native(private val loader: ClassLoader) {
+    internal class Native(private val loader: ClassLoader) {
         private fun type(s:String)=Class.forName(s,false,loader)
         private val tag=type("v32")
         private val factory=type("gonemad.gmmp.audioengine.GmaeTagFactory")
@@ -184,13 +183,13 @@ internal object TagWriteTestHost {
         fun refresh(file:File) { post.invoke(getBus.invoke(null),event.newInstance(file.path,true)) }
     }
 
-    private fun verifyStats(j:TagTestTransaction.Journal, before:Index, current:Index, log:(String)->Unit) {
+    internal fun verifyStats(j:TagTestTransaction.Journal, before:Index, current:Index, log:(String)->Unit) {
         check(current.id==before.id && current.id==j.id && current.path==j.target.path) { "Test copy identity changed" }
         val advanced=TagPlaybackPolicy.observeStats(j.dir,before.stats,current.stats)
         if(advanced.isNotEmpty()) log("playback advanced="+advanced.joinToString(",")+" | retained")
     }
 
-    private fun awaitIndex(owner:Any,j:TagTestTransaction.Journal,before:Index,values:List<String>,restore:Boolean,log:(String)->Unit):Boolean {
+    internal fun awaitIndex(owner:Any,j:TagTestTransaction.Journal,before:Index,values:List<String>,restore:Boolean,log:(String)->Unit):Boolean {
         var last:Index?=null
         repeat(8) {
             val current=runCatching { index(owner,j.target) }.getOrNull()
@@ -213,6 +212,7 @@ internal object TagWriteTestHost {
 
     fun run(context:Context,owner:Any,queue:()->QueueContext?,command:String,
             edits:List<TagApplyPolicy.Edit> = emptyList(), observation:(String)->Unit = {}, progress:(Int,Int)->Unit = {_,_->}):String {
+        check(BuildConfig.DEBUG)
         val native=binding(context)
         val root=File(context.filesDir,"gonesmart-tag-test-journal")
         val jobs=TagNativeIndexWorker(context)

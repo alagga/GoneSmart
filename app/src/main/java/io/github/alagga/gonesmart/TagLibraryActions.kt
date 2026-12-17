@@ -1,0 +1,240 @@
+package io.github.alagga.gonesmart
+
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import io.github.alagga.gonesmart.TagLedger.namesOf
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.DateFormat
+import java.util.Date
+import java.util.UUID
+import java.util.concurrent.ExecutorService
+
+/** Companion UI owns approval and the durable mirror. Only the GMMP process touches music. */
+internal class TagLibraryActions(
+    private val activity:AppCompatActivity, private val executor:ExecutorService,
+    private val busy:()->Boolean, private val start:(String)->Unit,
+    private val progress:(String,Int,Int)->Unit, private val finish:(String,Set<String>)->Unit
+) {
+    data class Plan(val track:TagAuditTrack,val values:Map<String,String>,val origins:Map<String,String>)
+    private data class Work(val label:String,val payload:JSONObject)
+    private data class History(val base:JSONObject,val last:JSONObject) {
+        val fields get()=last.namesOf("remaining")
+        val pending get()=last.getString("state")=="pending"
+        val label get()=base.getString("filename")
+    }
+    private val root=TagLedger.root(activity)
+    private fun uuid()=UUID.randomUUID().toString()
+    private fun dialog(title:String)=AlertDialog.Builder(activity).setTitle(title)
+    private fun info(title:String,message:String) {
+        dialog(title).setMessage(message).setPositiveButton("OK",null).show()
+    }
+    private fun post(action:()->Unit) = activity.runOnUiThread {
+        if(!activity.isFinishing && !activity.isDestroyed) action()
+    }
+    private fun <T> task(label:String, action:()->T, done:(T)->Unit) {
+        if(busy()) return
+        start(label)
+        executor.execute {
+            val result=runCatching(action)
+            post {
+                finish(label,emptySet())
+                result.fold(done) { error ->
+                    info("Operation stopped",error.message ?: "Check storage and Undo history before retrying.")
+                }
+            }
+        }
+    }
+    private fun call(command:String,payload:JSONObject) =
+        TagAuditLiveLibrary.library(activity.applicationContext,command,payload)
+    private val save=activity.registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if(uri!=null) task("Saving tag history…", {
+            TagLedger.export(root,checkNotNull(activity.contentResolver.openOutputStream(uri,"wt")))
+        }) { info("Backup saved","Includes original tag data and file locations. Store it privately.") }
+    }
+    private val load=activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if(uri!=null) task("Checking backup…", {
+            TagLedger.importHistory(root,checkNotNull(activity.contentResolver.openInputStream(uri)))
+        }) { n -> info("Backup imported","$n history entries added. No music changed. Undo requires matching records in GMMP.") }
+    }
+
+    fun archive() {
+        if(busy()) return
+        dialog("Tag history backups").setItems(arrayOf("Export private backup","Import backup","Restore history from GMMP")) { _,i ->
+            when(i) {
+                0 -> dialog("Export history?").setMessage("Includes private file paths and original tag data. Keep the backup private. Undo also requires the matching GMMP records.")
+                    .setPositiveButton("Export") { _,_->save.launch("GoneSmart-tags-${System.currentTimeMillis()}.gsbackup") }
+                    .setNegativeButton("Cancel",null).show()
+                1 -> load.launch(arrayOf("*/*"))
+                else -> task("Reading GMMP history…",{ call("library-sync",JSONObject()) }) {
+                    info("History checked","$it records checked. No music changed.")
+                }
+            }
+        }.show()
+    }
+
+    fun review(plans:List<Plan>) {
+        val batch=uuid()
+        task("Checking selected files…",{
+            val ready=mutableListOf<Work>()
+            val skipped=mutableListOf<String>()
+            for((i,plan) in plans.withIndex()) {
+                if(activity.isDestroyed) break
+                val track=plan.track
+                post { progress("Checking files",i+1,plans.size) }
+                try {
+                    val edit=TagApplyPolicy.Edit(track.key.toLong(),track.filename,
+                        track.testWriteProof ?: error("Only indexed MP3s are supported. Rescan if needed."),
+                        TagApplyPolicy.baseline(track),plan.values)
+                    val request=JSONObject().put("song",edit.id).put("batch",batch).put("op",uuid())
+                        .put("edit",TagApplyJson.encode(listOf(edit))).put("origin",JSONObject(plan.origins).toString())
+                    val verified=JSONObject(call("library-review",request))
+                    request.put("proof",verified.getString("proof"))
+                    val raw=verified.getJSONObject("raw")
+                    val summary=plan.values.entries.joinToString("\n") { (field,value) ->
+                        val previous=raw.getString(field)
+                        val idx=TagApplyPolicy.indexedFields.indexOf(field)
+                        val indexed=edit.indexed.getOrNull(idx)
+                        val difference=if(indexed!=null && indexed!=previous) " (GMMP: ${indexed.ifBlank { "empty" }})" else ""
+                        "$field · ${plan.origins[field]}\n${previous.ifBlank { "empty" }}$difference → ${value.ifEmpty { "remove" }}"
+                    }
+                    ready.add(Work(track.filename+"\n"+summary,request))
+                } catch(e:Exception) {
+                    skipped.add(track.filename+" · "+(e.message ?: "Cannot verify file"))
+                    if(e.message?.contains("No GMMP response")==true) break
+                }
+            }
+            ready to skipped
+        }) { (ready,skipped) ->
+            val excluded=if(skipped.isEmpty()) "" else "\n\nSkipped\n"+skipped.joinToString("\n")
+            if(ready.isEmpty()) info("No changes available","No files were written.$excluded")
+            else dialog("Write tags to ${ready.size} of ${plans.size} files?")
+                .setMessage("This changes your MP3 files and GMMP library. Each track is backed up separately before writing. Close the GMMP tag editor. Keep GoneSmart open.\n\n"+
+                    ready.joinToString("\n\n") { it.label }+excluded)
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Write tags") { _,_->execute("library-apply",ready) }.show()
+        }
+    }
+
+    private fun execute(command:String,work:List<Work>) {
+        if(busy()) return
+        val label=when(command) {
+            "library-apply" -> "Writing tags"
+            "library-undo" -> "Undoing changes"
+            else -> "Recovering files"
+        }
+        start(label)
+        executor.execute {
+            val changed=mutableSetOf<String>()
+            val messages=mutableListOf<String>()
+            var completed=0
+            for((i,w) in work.withIndex()) {
+                if(activity.isDestroyed) break
+                post { progress(label,i,work.size) }
+                try {
+                    val state=call(command,w.payload)
+                    check(state=="verified" || state=="reverted")
+                    changed.add(w.payload.getLong("song").toString())
+                    messages.add(w.label.substringBefore('\n')+" · "+state)
+                    completed++
+                    post { progress(label,i+1,work.size) }
+                } catch(e:Exception) {
+                    messages.add(w.label.substringBefore('\n')+" · "+(e.message ?: "Check Undo history"))
+                    break
+                }
+            }
+            val summary="$label · $completed of ${work.size} completed"
+            post {
+                finish(summary,changed)
+                val hint=if(completed<work.size) "Stopped. Later files were left untouched. Check Undo history before retrying."
+                    else "Check Undo history for details. Rescan to refresh changed tracks."
+                info(summary,hint+"\n\n"+messages.joinToString("\n"))
+            }
+        }
+    }
+
+    fun history() {
+        task("Reading tag history…",{
+            val all=TagLedger.entries(root).map { TagLedger.read(root,it.nameWithoutExtension) }
+            val groups=all.groupBy { it.getString("source") }
+            groups.map { (id,records) ->
+                val base=records.single { it.getString("op")==id }
+                val last=records.filter { it.getString("state")!="reverted" }
+                    .maxByOrNull { it.getInt("step") } ?: base
+                History(base,last)
+            }.sortedByDescending { it.base.getLong("time") }.groupBy { it.base.getString("batch") }.values.toList()
+        }) { batches ->
+            if(batches.isEmpty()) info("Undo history","No changes recorded here. After reinstalling GoneSmart, use Tag history backups to restore history from GMMP.")
+            else {
+                val titles=batches.map { batch ->
+                    val date=DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(batch.last().base.getLong("time")))
+                    val pending=batch.count { it.pending }
+                    val active=batch.count { available(it) }
+                    "$date · $active of ${batch.size} available"+(if(pending>0) " · $pending interrupted" else "")+"\n"+batch.first().label
+                }
+                dialog("Undo history").setItems(titles.toTypedArray()) { _,i -> batch(batches[i]) }
+                    .setNegativeButton("Close",null).show()
+            }
+        }
+    }
+
+    private fun available(h:History) = h.last.getString("state")=="verified" && h.fields.isNotEmpty()
+    private fun batch(entries:List<History>) {
+        val active=entries.filter(::available)
+        val titles=entries.map { h ->
+            val state=when {
+                h.pending -> "Check interrupted change"
+                available(h) -> h.fields.joinToString()
+                else -> "Restored"
+            }
+            h.label+"\n"+state
+        }
+        val builder=dialog("Choose a track").setItems(titles.toTypedArray()) { _,i -> details(entries[i]) }
+            .setNegativeButton("Back") { _,_->history() }
+        if(active.isNotEmpty()) builder.setPositiveButton("Undo batch") { _,_-> confirm(active.map { it to it.fields }) }
+        builder.show()
+    }
+
+    private fun details(h:History) {
+        if(h.pending) {
+            val r=h.last
+            dialog("Recover interrupted change?").setMessage(h.label+"\nCheck the last operation and roll back any unfinished changes. A verified change will be kept.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Recover") { _,_->
+                    val request=JSONObject().put("op",r.getString("op")).put("song",r.getLong("song"))
+                        .put("receipt",TagTestTransaction.hash(TagLedger.encode(r)))
+                    execute("library-recover",listOf(Work(h.label,request)))
+                }.show()
+            return
+        }
+        val names=h.base.namesOf("fields").toList()
+        val labels=names.map { f ->
+            fun value(key:String):String {
+                val raw=h.base.getJSONObject(key)
+                return if(raw.isNull(f)) "(absent)" else raw.getString(f).replace("\u0000","; ")
+            }
+            "$f · ${value("rawBefore")} → ${value("rawAfter")}"+(if(!available(h) || f !in h.fields) " · restored" else "")
+        }
+        if(!available(h)) { info(h.label,labels.joinToString("\n")); return }
+        val indices=names.indices.filter { names[it] in h.fields }
+        val chosen=BooleanArray(indices.size) { true }
+        dialog(h.label).setMultiChoiceItems(indices.map { labels[it] }.toTypedArray(),chosen) { _,i,on -> chosen[i]=on }
+            .setPositiveButton("Review undo") { _,_->
+                val fields=indices.filterIndexed { i,_ -> chosen[i] }.map { names[it] }.toSet()
+                if(fields.isNotEmpty()) confirm(listOf(h to fields))
+            }.setNegativeButton("Cancel",null).show()
+    }
+
+    private fun confirm(targets:List<Pair<History,Set<String>>>) {
+        val actions=targets.map { (h,fields) ->
+            val request=JSONObject().put("op",uuid()).put("song",h.base.getLong("song"))
+                .put("source",h.base.getString("op")).put("batch",h.base.getString("batch"))
+                .put("revision",h.last.getString("op")).put("fields",JSONArray(fields.toList()))
+                .put("receipt",TagTestTransaction.hash(TagLedger.encode(h.base)))
+            Work(h.label+"\n"+fields.joinToString(),request)
+        }
+        dialog("Undo selected changes?").setMessage("Restore these fields from history. If a file has changed, the operation stops.\n\n"+
+            actions.joinToString("\n\n") { it.label })
+            .setNegativeButton("Cancel",null).setPositiveButton("Undo") { _,_->execute("library-undo",actions) }.show()
+    }
+}
