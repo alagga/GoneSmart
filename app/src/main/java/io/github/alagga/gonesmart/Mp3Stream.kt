@@ -57,15 +57,18 @@ internal class Mp3Stream private constructor(
                 left-=n
             }
         }
-        private fun digest(action:(OutputStream)->Unit):String {
-            val md=MessageDigest.getInstance("SHA-256")
-            val sink=object:OutputStream() {
-                override fun write(b:Int) {}
-                override fun write(b:ByteArray,off:Int,len:Int) {}
-            }
-            action(DigestOutputStream(sink,md))
-            return md.digest().joinToString("") { "%02x".format(it) }
+        private val sink=object:OutputStream() {
+            override fun write(b:Int) {}
+            override fun write(b:ByteArray,off:Int,len:Int) {}
         }
+        private fun stream()=DigestOutputStream(sink,MessageDigest.getInstance("SHA-256"))
+        private fun DigestOutputStream.finish()=buildString(64) {
+            val hex="0123456789abcdef"
+            for(b in messageDigest.digest()) {
+                append(hex[b.toInt() ushr 4 and 15]); append(hex[b.toInt() and 15])
+            }
+        }
+        private fun digest(action:(OutputStream)->Unit)=stream().also(action).finish()
         fun hash(file:File)=digest { out -> file.inputStream().use { it.copyTo(out,262144) } }
         private fun unsync(b:ByteArray,encode:Boolean):ByteArray {
             val out=ByteArrayOutputStream()
@@ -290,7 +293,10 @@ internal class Mp3Stream private constructor(
         return buffer.toByteArray().also { check(it.size<=61000) { "Undo record too large" } }
     }
 
-    fun restore(ids:Set<String>,patch:ByteArray,expected:String):Mp3Stream {
+    fun restore(ids:Set<String>,patch:ByteArray,expected:String):Mp3Stream =
+        inverse(ids,patch).also { check(it.hash()==expected) { "Cannot reconstruct original file exactly" } }
+
+    private fun inverse(ids:Set<String>,patch:ByteArray):Mp3Stream {
         val list=parts.filterNot { it.key in ids }.toMutableList()
         return DataInputStream(patch.inputStream()).use { input ->
             val schema=input.readInt()
@@ -309,28 +315,62 @@ internal class Mp3Stream private constructor(
                 list.add(pos,Part(key,0,raw.size,raw))
             }
             require(input.available()==0)
-            Mp3Stream(source,audio,audioEnd,h,ext,list,tail).also {
-                check(it.hash()==expected) { "Cannot reconstruct original file exactly" }
-            }
+            Mp3Stream(source,audio,audioEnd,h,ext,list,tail)
         }
+    }
+
+    // The three layouts share the same audio range. Hash the raw original,
+    // prospective output and reconstructed original independently in one read.
+    fun verifiedHashes(ids:Set<String>,patch:ByteArray):Pair<String,String> {
+        val undo=inverse(ids,patch)
+        val raw=stream()
+        val candidate=stream()
+        val restored=stream()
+        val buffer=ByteArray(262144)
+        RandomAccessFile(source,"r").use { f ->
+            check(f.length()==audioEnd+legacy.size) { "Source size changed" }
+            copy(f,0,audio,raw,buffer)
+            prefix(f,candidate,buffer)
+            undo.prefix(f,restored,buffer)
+            f.seek(audio)
+            var remaining=audioEnd-audio
+            while(remaining>0) {
+                val n=minOf(remaining,buffer.size.toLong()).toInt()
+                f.readFully(buffer,0,n)
+                raw.write(buffer,0,n)
+                candidate.write(buffer,0,n)
+                restored.write(buffer,0,n)
+                remaining-=n
+            }
+            if(legacy.isNotEmpty()) raw.write(read(f,audioEnd,legacy.size))
+            candidate.write(legacy)
+            restored.write(undo.legacy)
+        }
+        val original=raw.finish()
+        check(restored.finish()==original) { "Cannot reconstruct original file exactly" }
+        return original to candidate.finish()
+    }
+
+    private fun prefix(f:RandomAccessFile,out:OutputStream,buffer:ByteArray) {
+        out.write(header)
+        out.write(extra)
+        for(part in parts) {
+            if(part.data!=null) out.write(part.data) else copy(f,part.offset,part.size.toLong(),out,buffer)
+        }
+        var padding=capacity-extra.size-parts.sumOf { it.size }
+        require(padding>=0)
+        buffer.fill(0)
+        while(padding>0) {
+            val n=minOf(padding,buffer.size)
+            out.write(buffer,0,n); padding-=n
+        }
+        if(footer) out.write("3DI".toByteArray()+header.copyOfRange(3,10))
     }
 
     private fun render(out:OutputStream) {
         val buffer=ByteArray(262144)
         RandomAccessFile(source,"r").use { f ->
-            out.write(header)
-            out.write(extra)
-            for(part in parts) {
-                if(part.data!=null) out.write(part.data) else copy(f,part.offset,part.size.toLong(),out,buffer)
-            }
-            var padding=capacity-extra.size-parts.sumOf { it.size }
-            require(padding>=0)
-            buffer.fill(0)
-            while(padding>0) {
-                val n=minOf(padding,buffer.size)
-                out.write(buffer,0,n); padding-=n
-            }
-            if(footer) out.write("3DI".toByteArray()+header.copyOfRange(3,10))
+            prefix(f,out,buffer)
             copy(f,audio,audioEnd-audio,out,buffer)
             out.write(legacy)
         }
@@ -340,9 +380,12 @@ internal class Mp3Stream private constructor(
         val tmp=File.createTempFile(".gonesmart-tags-",".tmp",source.parentFile)
         try {
             FileOutputStream(tmp).use { render(it); it.fd.sync() }
-            check(tmp.setLastModified(stamp) && hash(tmp)==candidate) { "Staged file verification failed" }
+            check(tmp.setLastModified(stamp)) { "Cannot preserve timestamp" }
+            // open validates framing, padding, footer and audio. Hash actual disk
+            // bytes once, comparing them to the independent edit-plan digest.
+            check(hash(tmp)==candidate) { "Staged file verification failed" }
             val reopened=open(tmp)
-            check(reopened.hash()==candidate) { "Staged MP3 did not reopen" }
+            check(reopened.header.contentEquals(header) && reopened.legacy.contentEquals(legacy)) { "Staged MP3 did not reopen" }
             for(part in parts) if(part.data!=null) {
                 val match=checkNotNull(reopened.selected(part.key))
                 check(reopened.data(match).contentEquals(part.data)) { "Frame verification failed" }

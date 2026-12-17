@@ -50,6 +50,7 @@ class Mp3StreamTest {
             val next=old.apply(native(),ids)
             assertEquals(hash,next.restore(ids,patch,hash).hash())
             val written=next.hash()
+            assertEquals(hash to written,next.verifiedHashes(ids,patch))
             file.inputStream().use { reader ->
                 next.replace(hash,written,stamp)
                 assertArrayEquals(original,reader.readBytes())
@@ -61,6 +62,8 @@ class Mp3StreamTest {
             assertTrue(current.text("TPE4")!!.contains("東"))
             val partial=current.restore(ids,patch,hash).retain(current,ids-"TIT2")
             val partialHash=partial.hash()
+            val title=setOf("TIT2")
+            assertEquals(written to partialHash,partial.verifiedHashes(title,current.patch(title)))
             partial.replace(written,partialHash,stamp)
             val now=Mp3Stream.open(file)
             assertEquals(if(v==0) null else "Old",now.text("TIT2"))
@@ -87,6 +90,7 @@ class Mp3StreamTest {
         val patch=old.patch(ids)
         val next=old.apply(native(),ids)
         val hash=next.hash()
+        assertEquals(original to hash,next.verifiedHashes(ids,patch))
         next.replace(original,hash,stamp)
         val now=Mp3Stream.open(file)
         assertEquals("New artist",now.text("TPE1"))
@@ -113,6 +117,7 @@ class Mp3StreamTest {
             val orig=old.hash()
             val next=old.apply(native(),ids)
             val patch=old.patch(ids)
+            assertEquals(orig to next.hash(),next.verifiedHashes(ids,patch))
             next.replace(orig,next.hash(),file.lastModified())
             val current=Mp3Stream.open(file)
             assertEquals("New title",current.text("TIT2"))
@@ -157,5 +162,23 @@ class Mp3StreamTest {
         assertFalse(inspect(art+year,audio.clone().apply { this[100]=0 }).audioSame)
         assertFalse(inspect(art+year,tail=legacy("New",true).apply { this[126]=6 }).legacySafe)
         assertArrayEquals(original,file.readBytes())
+    }
+
+    @Test fun combinedProofRejectsDifferentInverseAndDetectsAudioMutation()=testFile { file ->
+        val bytes=fixture(4)+legacy("Old",true)
+        file.writeBytes(bytes)
+        val old=Mp3Stream.open(file)
+        val next=old.apply(native(),ids)
+        val patch=old.patch(ids)
+        val reviewed=Mp3Stream.hash(file)
+        val corrupt=patch.clone().apply { this[lastIndex]=42 }
+        assertThrows(IllegalStateException::class.java) { next.verifiedHashes(ids,corrupt) }
+        RandomAccessFile(file,"rw").use { it.seek(bytes.size-200L); it.write(254) }
+        val (observed,projection)=next.verifiedHashes(ids,patch)
+        assertNotEquals(reviewed,observed)
+        assertEquals(Mp3Stream.hash(file),observed)
+        assertEquals(next.hash(),projection)
+        assertThrows(IllegalStateException::class.java) { next.replace(reviewed,projection,file.lastModified()) }
+        assertEquals(observed,Mp3Stream.hash(file))
     }
 }

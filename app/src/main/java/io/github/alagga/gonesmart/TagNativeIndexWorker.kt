@@ -85,16 +85,20 @@ internal class TagNativeIndexWorker(private val context: Context) {
 
     private fun state(id:String):String?=(getState.invoke(dao,id) as? Enum<*>)?.name
     private fun terminal(id:String, log:(String)->Unit):String {
-        repeat(100) {
+        val deadline=android.os.SystemClock.elapsedRealtime()+25000L
+        var delay=20L
+        while(true) {
             val state=state(id)
             if(state in setOf("SUCCEEDED","FAILED","CANCELLED")) {
                 log("native job terminal=$state")
                 return state!!
             }
             check(state==null || state in setOf("ENQUEUED","RUNNING","BLOCKED")) { "Unknown native job state" }
-            Thread.sleep(250)
+            val left=deadline-android.os.SystemClock.elapsedRealtime()
+            check(left>0) { "Native DB job not terminal; recovery required before another write" }
+            Thread.sleep(minOf(delay,left))
+            delay=minOf(250L,delay*2)
         }
-        error("Native DB job not terminal; recovery required before another write")
     }
     fun waitOutstanding(journal:TagTestTransaction.Journal,log:(String)->Unit) {
         for(file in journal.dir.listFiles().orEmpty().filter { it.name.startsWith("job-") }) {

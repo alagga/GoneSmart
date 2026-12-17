@@ -74,6 +74,16 @@ internal object TagWriteTestHost {
         }
         return TagTestTransaction.hash(rows.toByteArray(Charsets.UTF_8))
     }
+    // Resolve the album name and year before evaluating artist links. A track
+    // must exist, just as in the original library projection.
+    internal fun albumCandidates(album:String,artist:String,condition:String)="""
+        SELECT DISTINCT a.album_id FROM albums a
+        WHERE a.album COLLATE NOCASE=$album AND $condition
+          AND EXISTS(SELECT 1 FROM tracks t WHERE t.album_id=a.album_id AND t.track_placeholder=0)
+          AND COALESCE((SELECT GROUP_CONCAT(v.artist, '; ') FROM albumartist_albums l
+              INNER JOIN artists v ON v.artist_id=l.artist_id WHERE l.album_id=a.album_id),'')
+              COLLATE NOCASE=$artist
+    """.trimIndent()
     internal fun preflight(owner:Any,i:Index) {
         check(i.albumId>0 && i.albumArt.isNotBlank() && i.values[2].isNotBlank() &&
             i.values[3].isNotBlank() && !i.values[3].contains(';') && i.values[6].toIntOrNull()!=null) {
@@ -81,8 +91,7 @@ internal object TagWriteTestHost {
         }
         fun lit(v:String)="'"+v.replace("'","''")+"'"
         val album=lit(i.values[2]);val artist=lit(i.values[3])
-        val ids=GmmpReadOnlySql.query(owner,"SELECT DISTINCT album_id FROM ("+
-            GmmpLibraryReader.TAG_AUDIT_LIBRARY_QUERY.trimIndent()+") WHERE album COLLATE NOCASE=$album AND albumartist COLLATE NOCASE=$artist AND album_year="+i.albumYear) { c ->
+        val ids=GmmpReadOnlySql.query(owner,albumCandidates(album,artist,"a.album_year="+i.albumYear)) { c ->
             val result=mutableListOf<Long>()
             while(c.moveToNext()) result.add(c.getLong(0))
             result
