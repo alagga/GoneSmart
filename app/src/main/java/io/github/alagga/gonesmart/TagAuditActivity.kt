@@ -493,7 +493,7 @@ class TagAuditActivity : AppCompatActivity() {
         if(busy) return
         AlertDialog.Builder(this).setTitle(if(recover) "Recover unfinished test copies" else "Test write and undo")
             .setMessage(if(recover) "Restore interrupted test operations only. Successfully applied changes can be undone through Undo history."
-                else "Use one or two disposable indexed MP3s in Tests. Keep them out of the GMMP queue and close its tag editor. The test writes and verifies eight tags, then restores the original file and index. Do not edit or play the copies during the test.")
+                else "Use one or two disposable MP3s from Tests in your GMMP library. To check playback, play one copy and queue the other next. Close the tag editor and let playback continue without skipping. The test writes eight tags, checks the queue and restores the original files and indexed tags.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton(if(recover) "Recover" else "Run test") { _,_->runWriteCommand(if(recover) "recover-test" else "roundtrip-test") }.show()
     }
@@ -507,7 +507,9 @@ class TagAuditActivity : AppCompatActivity() {
         status.text=if(command=="test-history") "Reading undo history…" else "Working on test copies…"
         worker.execute {
             val result=runCatching {
-                TagAuditLiveLibrary.requestWrite(applicationContext,command,edits) { label,done,total ->
+                TagAuditLiveLibrary.requestWrite(applicationContext,command,edits, summary = { summary ->
+                    if(command!="test-history") runCatching { report("ID3 test · $command · $summary") }
+                }) { label,done,total ->
                     runOnUiThread { if(!isFinishing && !isDestroyed && writeBusy) {
                         status.text=label
                         skin.progress(progress,done,total)
@@ -571,7 +573,7 @@ class TagAuditActivity : AppCompatActivity() {
             return
         }
         AlertDialog.Builder(this).setTitle("Apply selected test tags?")
-            .setMessage(items.size.toString()+" tags in "+edits.size+" disposable test copies. Original bytes are backed up. File names and paths stay unchanged. Keep both copies out of the GMMP queue and close the native tag editor. Undo is available in Undo history.")
+            .setMessage(items.size.toString()+" tags in "+edits.size+" disposable test copies. Original bytes are backed up. File names and paths stay unchanged. Playback can continue. Close the GMMP tag editor and avoid other edits until you undo the batch in Undo history.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Set tags") { _,_->runWriteCommand("apply-test",edits) }.show()
     }
