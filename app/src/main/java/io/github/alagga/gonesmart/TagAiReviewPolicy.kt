@@ -26,17 +26,27 @@ internal object TagAiReviewPolicy {
         }
     }
     data class Decision(val id: String, val action: String, val value: String?, val reason: String)
-    data class Draft(val key: TagReviewPolicy.Key, val value: String?, val note: String)
+    data class Draft(val key: TagReviewPolicy.Key, val value: String?, val note: String, val solved: Boolean) {
+        val category get() = if (solved) TagReviewPolicy.Category.AI_SOLVED else TagReviewPolicy.Category.REVIEW
+    }
+
+    fun eligible(item: TagReviewPolicy.Item, draft: Draft?) =
+        item.category == TagReviewPolicy.Category.REVIEW && draft?.solved != true
+
+    fun exportCases(cases: List<Case>, selected: Set<TagReviewPolicy.Key>): List<Case> {
+        val review = cases.filter { eligible(it.item, null) }
+        return review.filter { it.item.key in selected }.ifEmpty { review }
+    }
     data class Result(val drafts: List<Draft>, val rejected: Int)
 
     fun resolve(cases: List<Case>, decisions: List<Decision>): Result {
         require(decisions.size <= MAX_CASES)
         // Reject duplicate responses rather than accepting whichever came last.
         require(decisions.map { it.id }.distinct().size == decisions.size)
-        val eligible = cases.groupBy { it.id }
+        val byId = cases.groupBy { it.id }
         val drafts = decisions.mapNotNull { decision ->
-            val case = eligible[decision.id]?.singleOrNull()?.takeIf {
-                it.item.category == TagReviewPolicy.Category.REVIEW || it.item.category == TagReviewPolicy.Category.MISSING
+            val case = byId[decision.id]?.singleOrNull()?.takeIf {
+                eligible(it.item, null)
             } ?: return@mapNotNull null
             val note = decision.reason.trim().takeIf { it.isNotBlank() && it.length <= 2048 &&
                 it.none { ch -> ch.isISOControl() } } ?: return@mapNotNull null
@@ -44,11 +54,11 @@ internal object TagAiReviewPolicy {
                 "replace" -> {
                     val value = decision.value?.let { TagReviewPolicy.manualValue(case.item.key.field, it) }
                         ?.takeIf { it != case.item.finding.before && it.none { ch -> ch.isISOControl() } } ?: return@mapNotNull null
-                    Draft(case.item.key, value, "AI suggestion: " + note)
+                    Draft(case.item.key, value, "AI suggestion: " + note, solved = true)
                 }
                 "keep", "uncertain" -> {
                     if (decision.value != null) return@mapNotNull null
-                    Draft(case.item.key, null, (if (decision.action == "keep") "AI suggests keeping: " else "AI uncertain: ") + note)
+                    Draft(case.item.key, null, (if (decision.action == "keep") "AI suggests keeping: " else "AI uncertain: ") + note, solved = decision.action == "keep")
                 }
                 else -> null
             }

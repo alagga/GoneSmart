@@ -31,6 +31,28 @@ class TagAiReviewPolicyTest {
         assertNull(keep.drafts.single().value)
         assertEquals(0, keep.rejected)
     }
+    @Test fun solvedLeavesReviewAndUncertainCanBeRetried() {
+        for (action in listOf("replace", "keep", "uncertain")) {
+            val value = if (action == "replace") "New artist" else null
+            val draft = TagAiReviewPolicy.resolve(listOf(case),
+                listOf(TagAiReviewPolicy.Decision(case.id, action, value, "Evidence"))).drafts.single()
+            assertEquals(action == "uncertain", TagAiReviewPolicy.eligible(item, draft))
+            assertEquals(if (action == "uncertain") TagReviewPolicy.Category.REVIEW
+                else TagReviewPolicy.Category.AI_SOLVED, draft.category)
+            assertTrue(TagAiReviewPolicy.eligible(item, null))
+        }
+    }
+
+    @Test fun selectionOnlyNarrowsNeedsReview() {
+        val other = TagAiReviewPolicy.Case(track, item.copy(key = item.key.copy(field = "Title")))
+        val missing = TagAiReviewPolicy.Case(track, item.copy(key = item.key.copy(field = "Album"),
+            category = TagReviewPolicy.Category.MISSING))
+        val cases = listOf(case, other, missing)
+        assertEquals(listOf(case, other), TagAiReviewPolicy.exportCases(cases, setOf(missing.item.key)))
+        assertEquals(listOf(other), TagAiReviewPolicy.exportCases(cases, setOf(other.item.key, missing.item.key)))
+        assertTrue(TagAiReviewPolicy.exportCases(listOf(missing), emptySet()).isEmpty())
+    }
+
     @Test fun rejectsDuplicateAndUnsafeResponses() {
         val decision = TagAiReviewPolicy.Decision(case.id, "replace", "A", "reason")
         assertThrows(IllegalArgumentException::class.java) {

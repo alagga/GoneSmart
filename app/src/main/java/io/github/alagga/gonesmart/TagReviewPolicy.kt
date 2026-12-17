@@ -4,7 +4,7 @@ package io.github.alagga.gonesmart
  * No draft is authority to modify a file. */
 internal object TagReviewPolicy {
     enum class Category(val label: String) {
-        SAFE("Safe changes"), REVIEW("Needs review"), REMOVABLE("Removable tags"), MISSING("No suggestion"),
+        SAFE("Safe changes"), REVIEW("Needs review"), AI_SOLVED("AI solved"), REMOVABLE("Removable tags"), MISSING("No suggestion"),
         OPTIONAL("Not requested"), SELECTED("Selected changes"), IGNORED("Ignored"), TEST("Test copies")
     }
     data class Key(val track: String, val field: String)
