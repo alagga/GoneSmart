@@ -48,8 +48,20 @@ internal object MusicBrainzAuditDiagnostics {
         return maxOf(retryAfterMs,if (attempt == 0) 3_000L else 8_000L)
     }
 
+    // Transport failures can follow a 503 on the same connection. Bound the
+    // combined retry budget and never retry certificate or invalid-body errors.
+    fun transportRetryMs(e:Exception,attempt:Int):Long? {
+        if(e !is java.io.IOException || e is javax.net.ssl.SSLException ||
+            e is java.net.ProtocolException || e is java.net.UnknownHostException ||
+            e is java.io.InterruptedIOException && e !is java.net.SocketTimeoutException) return null
+        return when(attempt) { 0 -> 3000L; 1 -> 8000L; else -> null }
+    }
+
+    fun requestGap(previous:Long,success:Boolean):Long =
+        if(success) (previous-250L).coerceAtLeast(2200L) else (previous+1500L).coerceAtMost(9000L)
+
     fun httpLine(stage: Stage, status: Int, elapsedMs: Long, contentType: String?, retryAfterMs: Long, zone: String? = null) =
         "MB HTTP | stage="+stage.label+" | status="+status+" | category="+httpCategory(status)+
             " | elapsedMs="+elapsedMs.coerceAtLeast(0)+" | content="+contentCategory(contentType)+
-            " | retryAfterMs="+retryAfterMs.coerceAtLeast(0)
+            " | retryAfterMs="+retryAfterMs.coerceAtLeast(0)+" | zone="+rateLimitZone(zone)
 }

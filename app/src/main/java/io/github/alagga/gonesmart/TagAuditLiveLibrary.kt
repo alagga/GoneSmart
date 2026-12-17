@@ -86,10 +86,10 @@ internal object TagAuditLiveLibrary {
     }
 
     /** An explicit separate session, never an implicit side effect of a read. */
-    fun requestWrite(context: Context, command:String, edits:List<TagApplyPolicy.Edit> = emptyList(),
+    fun requestWrite(context: Context, command:String,
                      summary:(String)->Unit = {}, progress:(String,Int,Int)->Unit = {_,_,_->}): String {
-        check(BuildConfig.DEBUG && command in setOf("roundtrip-test","recover-test","apply-test","undo-test","test-history"))
-        val raw=if(command=="apply-test") TagApplyJson.encode(edits) else ""
+        check(BuildConfig.DEBUG && command in setOf("recover-test","undo-test","test-history"))
+        val raw=""
         return exchange(context,command,raw,summary,progress)
     }
 
@@ -98,8 +98,7 @@ internal object TagAuditLiveLibrary {
             Thread(task,"GoneSmart-TagProgress").apply { isDaemon=true }
         }.apply { removeOnCancelPolicy=true }
     }
-    private val libraryCommands=setOf("library-review","library-apply","library-undo","library-recover","library-sync") +
-        (if(BuildConfig.DEBUG) setOf("library-native-check") else emptySet())
+    private val libraryCommands=setOf("library-review","library-apply","library-undo","library-recover","library-sync")
     fun library(context:Context,command:String,request:JSONObject):String {
         require(command in libraryCommands)
         val raw=request.toString()
@@ -115,7 +114,7 @@ internal object TagAuditLiveLibrary {
         try {
             context.applicationContext.sendBroadcast(Intent(REQUEST).setPackage(GMMP)
                 .putExtra("nonce",session.nonce).putExtra("command",command).putExtra("writePayload",raw))
-            check(session.acknowledged.await(12,TimeUnit.SECONDS)) { "No GMMP response. Restart GMMP and retry." }
+            check(session.acknowledged.await(25,TimeUnit.SECONDS)) { "No GMMP response. Restart GMMP and retry." }
             while(!session.done.await(30,TimeUnit.SECONDS)) {
                 check(android.os.SystemClock.elapsedRealtime()-session.lastContact<180000L) {
                     "GMMP stopped responding. Check Undo history before retrying."
@@ -152,7 +151,7 @@ internal object TagAuditLiveLibrary {
                 session.lastContact=android.os.SystemClock.elapsedRealtime()
                 if(intent.getBooleanExtra("libraryActive",false)) return session.command in libraryCommands
                 if(intent.hasExtra("ledger")) {
-                    check(session.command in libraryCommands && session.command!="library-review" && session.command!="library-native-check")
+                    check(session.command in libraryCommands && session.command!="library-review")
                     TagLedger.save(TagLedger.root(context),checkNotNull(intent.getByteArrayExtra("ledger")))
                     return true
                 }
@@ -251,7 +250,14 @@ internal object TagAuditLiveLibrary {
         data.putExtra("nonce", nonce)
         context.sendOrderedBroadcast(data, null, end, Handler(Looper.getMainLooper()),
             Activity.RESULT_CANCELED, null, null)
-        if (!done.await(8, TimeUnit.SECONDS) || !accepted) throw TransferClosed()
+        if (!done.await(20, TimeUnit.SECONDS)) {
+            Log.w("GoneSmart","TagAudit | ordered result timed out")
+            throw TransferClosed()
+        }
+        if(!accepted) {
+            Log.w("GoneSmart","TagAudit | ordered result rejected")
+            throw TransferClosed()
+        }
     }
 
     fun dispatch(context: Context, intent: Intent, owner: Any?, executor: java.util.concurrent.Executor, queue: () -> QueueContext? = { null }) {
@@ -261,7 +267,7 @@ internal object TagAuditLiveLibrary {
             return
         }
         val command = intent.getStringExtra("command")
-        if (command != null && command !in libraryCommands && (!BuildConfig.DEBUG || command !in setOf("roundtrip-test","recover-test","apply-test","undo-test","test-history"))) {
+        if (command != null && command !in libraryCommands && (!BuildConfig.DEBUG || command !in setOf("recover-test","undo-test","test-history"))) {
             hostBusy.set(false); return
         }
         val chronology = intent.getBooleanExtra("chronology", false)
@@ -306,7 +312,8 @@ internal object TagAuditLiveLibrary {
                     // Separate bounded diagnostics from the UI report, which may contain history filenames.
                     val observations = mutableListOf<String>()
                     val report = try {
-                        val edits=if(command=="apply-test") TagApplyJson.decode(raw) else { check(raw.isEmpty());emptyList() }
+                        check(raw.isEmpty())
+                        val edits=emptyList<TagApplyPolicy.Edit>()
                         TagWriteTestHost.run(app,owner,queue,command,edits, { observations.add(it) }) { done,total ->
                             // Host recovery cannot depend on the activity remaining alive.
                             runCatching { send(Intent().putExtra("writeProgressDone",done).putExtra("writeProgressTotal",total)) }

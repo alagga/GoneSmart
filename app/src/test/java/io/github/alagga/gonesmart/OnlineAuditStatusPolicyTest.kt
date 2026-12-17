@@ -18,4 +18,14 @@ class OnlineAuditStatusPolicyTest {
         assertFalse(OnlineAuditStatusPolicy.canDiscard(null))
         for (status in listOf("FAILED","PAUSED","COMPLETE")) assertTrue(OnlineAuditStatusPolicy.canDiscard(status))
     }
+    @Test fun actionsFollowProgressAndScanAvailability() {
+        with(OnlineAuditStatusPolicy) {
+            assertEquals(OnlineAuditStatusPolicy.Actions(true,false,false,false),actions("RUNNING",0,true))
+            assertTrue(actions("RUNNING",5,true).load)
+            assertFalse(actions("PAUSED",2,false).start)
+            assertTrue(actions("FAILED",1,true).resume)
+            assertFalse(actions("COMPLETE",100,true).resume)
+            assertTrue(actions("COMPLETE",100,true).start)
+        }
+    }
 }

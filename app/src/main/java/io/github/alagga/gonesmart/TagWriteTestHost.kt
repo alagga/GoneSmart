@@ -142,36 +142,6 @@ internal object TagWriteTestHost {
                 check(save.invoke(t)==true) { "Native save failed" }
             }
         }
-        fun checkCopy(context:Context,file:File,old:Mp3Stream,hash:String,values:Map<String,String>):String {
-            check(BuildConfig.DEBUG)
-            val chosen=fields.filter { it.key in values }
-            check(chosen.size==values.size && chosen.isNotEmpty())
-            val tmp=File.createTempFile("gonesmart-check-",".mp3",context.cacheDir)
-            try {
-                file.inputStream().use { input -> tmp.outputStream().use { input.copyTo(it,262144) } }
-                check(Mp3Stream.hash(tmp)==hash) { "Source changed while copying" }
-                writeSelected(tmp,chosen,values)
-                val saved=Mp3Stream.hash(tmp)
-                val getters=open(tmp) { t ->
-                    chosen.filter { tag.getMethod("get"+it.method).invoke(t)?.toString().orEmpty()!=values[it.key] }
-                }
-                check(saved==Mp3Stream.hash(tmp)) { "Native read-back changed the copy" }
-                val result=Mp3Stream.open(tmp)
-                val raw=chosen.filter { f ->
-                    val expected=values.getValue(f.key).ifEmpty { null }
-                    runCatching { result.text(f.frame)==expected }.getOrDefault(false).not()
-                }
-                val diff=old.compareNative(result,chosen.map { it.frame }.toSet(),hash)
-                check(Mp3Stream.hash(file)==hash) { "Source changed during check" }
-                fun report(ok:Boolean)=if(ok) "OK" else "FAILED"
-                fun mismatch(list:List<Field>)=if(list.isEmpty()) "OK" else list.joinToString { it.frame }
-                return "${old.format} → ${result.format} · Original SHA-256 OK"+
-                    "\nGetter mismatch: ${mismatch(getters)} · Raw mismatch: ${mismatch(raw)}"+
-                    "\nOther frames: ${diff.changed.joinToString(limit=12).ifEmpty { "none" }} · Reordered: ${diff.reordered}"+
-                    "\nAudio: ${report(diff.audioSame)} · Other ID3v1 bytes: ${report(diff.legacySafe)}"+
-                    "\nExact undo: ${report(diff.undoExact)}"
-            } finally { check(tmp.delete() || !tmp.exists()) { "Could not delete the private copy" } }
-        }
         fun candidate(context:Context, original:TagDiagnosticId3.Snapshot, values:Map<String,String>, remix:List<String>?):ByteArray {
             check(original.version==4) { "Only verified plain ID3v2.4 is enabled" }
             val chosen=fields.filter { it.key in values }

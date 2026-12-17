@@ -318,3 +318,7 @@ Maintainer explicitly supersedes the restriction on current and upcoming songs. 
 ### Direct GMMP writer decision (2026-12-17)
 
 Retain staged native encoding, selected-frame streaming and exact undo. Two isolated native saves changed unrelated TSOP despite successful readback. Debug Set tags → Check GMMP compares a full private copy using the reviewed selection (see ID3_TAG_CHECKER.md). JVM regression covers the added sort frame and the protected merge. The new comparison still needs an Android run. Never infer live worker or playback safety from a successful private comparison.
+
+### Device decision and integration · 2026-12-17
+
+The private copy comparison confirmed unrelated TSOP changes, reordering and failed exact reconstruction. The protected test undo succeeded. Keep the staged native writer and verified streamed merge. The normal scan is the entry point for writes. Debug offers legacy recovery only. See ID3_TAG_CHECKER.md for the simplified review and provider retry behavior. The full regular-library workflow still needs device acceptance including a representative batch and undo.
