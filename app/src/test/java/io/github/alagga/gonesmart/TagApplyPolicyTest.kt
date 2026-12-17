@@ -41,6 +41,10 @@ class TagApplyPolicyTest {
             assertNull(item.finding.proposed)
             assertFalse(TagAiReviewPolicy.eligible(item,null))
         }
+        val manual=TagApplyPolicy.manualField(track,"Artist")
+        val scanned=manual.copy(manualOnly=false)
+        assertEquals(listOf(manual),TagReviewPolicy.withManualFields(emptyList(),listOf(manual)))
+        assertEquals(listOf(scanned),TagReviewPolicy.withManualFields(listOf(scanned),listOf(manual)))
         rejected { TagApplyPolicy.manualField(track,"Path") }
     }
 

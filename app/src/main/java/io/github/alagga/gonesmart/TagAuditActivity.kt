@@ -28,10 +28,9 @@ class TagAuditActivity : AppCompatActivity() {
     private data class Row(val track: TagAuditTrack, val findings: List<TagAuditFinding>, val query: TagAuditLookupPolicy.Query?,
                            val manualFields: List<TagReviewPolicy.Item> = emptyList()) {
         val canLookup get() = query != null
-        private val audited = TagReviewPolicy.items(track, findings, ALL_FIELDS)
-        val items = if(manualFields.isEmpty()) audited else audited + manualFields.filter { extra ->
-            audited.none { it.key == extra.key }
-        }
+        val items: List<TagReviewPolicy.Item> = TagReviewPolicy.withManualFields(
+            TagReviewPolicy.items(track, findings, ALL_FIELDS), manualFields
+        )
     }
     private data class ReviewRow(val track: TagAuditTrack, val items: List<TagReviewPolicy.Item>)
     private val worker = Executors.newSingleThreadExecutor()
