@@ -321,6 +321,33 @@ internal class Mp3Stream private constructor(
 
     // The three layouts share the same audio range. Hash the raw original,
     // prospective output and reconstructed original independently in one read.
+    // Bind the UI to the tags it displayed. Full audio validation begins at apply.
+    fun reviewProof(stamp:Long)=digest { out ->
+        RandomAccessFile(source,"r").use { f ->
+            val length=f.length()
+            check(length==audioEnd+legacy.size)
+            val key=Files.readAttributes(source.toPath(),java.nio.file.attribute.BasicFileAttributes::class.java).fileKey()
+            out.write("$key/$length/$stamp/$audio/$audioEnd/".toByteArray())
+            val buffer=ByteArray(65536)
+            val first=minOf(audio+32768,audioEnd)
+            copy(f,0,first,out,buffer)
+            val last=maxOf(first,audioEnd-32768)
+            copy(f,last,length-last,out,buffer)
+            check(f.length()==length && source.lastModified()==stamp)
+        }
+    }
+
+    fun shortUpdate():TagRangeUpdate? {
+        if(header.isEmpty() || audio>2097152L ||
+            header.size.toLong()+capacity+(if(footer) 10 else 0)!=audio) return null
+        return RandomAccessFile(source,"r").use { f ->
+            val old=read(f,0,audio.toInt())
+            val out=ByteArrayOutputStream(audio.toInt())
+            prefix(f,out,ByteArray(65536))
+            TagRangeUpdate.create(f.length(),old,out.toByteArray(),read(f,audioEnd,legacy.size),legacy)
+        }
+    }
+
     fun verifiedHashes(ids:Set<String>,patch:ByteArray):Pair<String,String> {
         val undo=inverse(ids,patch)
         val raw=stream()

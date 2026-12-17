@@ -330,3 +330,7 @@ Regular four-track apply and undo passed on device. New device checks should cov
 ### Batch timing follow-up
 
 Preview reads are grouped and concurrent, commits remain ordered. See ID3_TAG_CHECKER.md. Compare preview totals and library-apply phase timings on the same files, including undo and a queued track. Avoid extrapolating SQL-only tests to sustained storage throughput.
+
+### 2026-12-17 · Write latency
+
+10 successful writes took 32.8 s (17.4 s hashing/reads, 8.9 s replacement). One confirmation with optional details and a nonblocking success summary. See ID3_TAG_CHECKER.md for preview proof scope, read-ahead and journalled short writes. Verify timing, interrupted recovery and undo on disposable device copies before bulk use.

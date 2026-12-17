@@ -181,4 +181,37 @@ class Mp3StreamTest {
         assertThrows(IllegalStateException::class.java) { next.replace(reviewed,projection,file.lastModified()) }
         assertEquals(observed,Mp3Stream.hash(file))
     }
+
+    @Test fun smallWriteAndInterruptedRecovery()=testFile { file ->
+        val title=setOf("TIT2")
+        val original=fixture(4)+legacy("Old",true)
+        file.writeBytes(original)
+        val stamp=file.lastModified()
+        val old=Mp3Stream.open(file)
+        val proof=old.reviewProof(stamp)
+        val next=old.apply(native(),title)
+        val (a,b)=next.verifiedHashes(title,old.patch(title))
+        val update=TagRangeUpdate.decode(checkNotNull(next.shortUpdate()).encode())
+        assertTrue(update.commit(file,a,b,stamp))
+        assertEquals(stamp,file.lastModified())
+        assertEquals(b,Mp3Stream.hash(file))
+        assertNotEquals(proof,Mp3Stream.open(file).reviewProof(stamp))
+        val torn=file.readBytes()
+        original.copyInto(torn,23,23)
+        file.writeBytes(torn)
+        assertNotEquals(a,Mp3Stream.hash(file))
+        assertNotEquals(b,Mp3Stream.hash(file))
+        assertTrue(update.commit(file,a,b,stamp,recover=true))
+        assertArrayEquals(original,file.readBytes())
+        torn[500]=(torn[500]+1).toByte()
+        file.writeBytes(torn)
+        assertTrue(runCatching { update.commit(file,a,b,stamp,recover=true) }.isFailure)
+        assertArrayEquals(torn,file.readBytes())
+    }
+
+    @Test fun shiftedAudioAndLargeChangesRequireReplacement()=testFile { file ->
+        file.writeBytes(fixture(4))
+        assertNull(Mp3Stream.open(file).apply(native(),ids).shortUpdate())
+        assertNull(TagRangeUpdate.create(40000,ByteArray(20000),ByteArray(20000){1},byteArrayOf(),byteArrayOf()))
+    }
 }

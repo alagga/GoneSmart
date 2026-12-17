@@ -161,30 +161,25 @@ internal class TagLibraryActions(
             if(stopRequested) info("Check stopped","No files were written. Your selection is kept.")
             else if(ready.isEmpty()) info("No changes available","No files were written.\n"+skipped.take(20).joinToString("\n"))
             else {
-                val summary="Review changes · ${ready.size} files"
-                val warning="Original tags are backed up for each MP3. Playing and queued tracks are included. Close the GMMP tag editor and keep GoneSmart open."
-                val skip=if(skipped.isEmpty()) "" else "\nSkipped ${skipped.size} files."
-                // A virtualized list keeps large batches out of a single TextView.
-                val entries=ready.map { it.label.substringBefore('\n') }+skipped.map { "Skipped · "+it.substringBefore(" · ") }
-                val preview=dialog(summary+" · tap for details").setItems(entries.toTypedArray(),null)
+                val count=if(ready.size==1) "1 file" else "${ready.size} files"
+                val skip=if(skipped.isEmpty()) "" else "\nSkipped ${skipped.size}."
+                val confirmation=dialog("Write tags to $count?")
+                    .setMessage("Original tags are backed up automatically. You can restore them in Undo history."+skip)
                     .setNegativeButton("Cancel",null)
-                    .setPositiveButton("Continue") { _,_->
-                        dialog("Write tags to ${ready.size} files?").setMessage(warning+skip)
-                            .setNegativeButton("Cancel",null)
-                            .setPositiveButton("Write tags") { _,_->execute("library-apply",ready) }.show()
-                    }.create()
-                preview.setOnShowListener {
-                    preview.listView.setOnItemClickListener { _,_,index,_ ->
-                        info("Tag changes",ready.getOrNull(index)?.label ?: skipped[index-ready.size])
+                    .setNeutralButton("Details",null)
+                    .setPositiveButton("Write tags") { _,_->execute("library-apply",ready) }.create()
+                confirmation.setOnShowListener {
+                    confirmation.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener {
+                        val entries=ready.map { it.label.substringBefore('\n') }+
+                            skipped.map { "Skipped · "+it.substringBefore(" · ") }
+                        val list=dialog("Tag changes").setItems(entries.toTypedArray(),null)
+                            .setNegativeButton("Back",null).show()
+                        list.listView.setOnItemClickListener { _,_,index,_ ->
+                            info("Tag changes",ready.getOrNull(index)?.label ?: skipped[index-ready.size])
+                        }
                     }
                 }
-                if(ready.size+skipped.size<=10) {
-                    dialog("Write tags to ${ready.size} files?").setMessage(warning+"\n\n"+
-                        ready.joinToString("\n\n") { it.label }+
-                        if(skipped.isEmpty()) "" else "\n\nSkipped\n"+skipped.joinToString("\n"))
-                        .setNegativeButton("Cancel",null)
-                        .setPositiveButton("Write tags") { _,_->execute("library-apply",ready) }.show()
-                } else preview.show()
+                confirmation.show()
             }
         }
     }
@@ -207,6 +202,10 @@ internal class TagLibraryActions(
                 if(activity.isDestroyed || stopRequested) break
                 if(i==0) post { progress(label,0,work.size) }
                 try {
+                    if(command=="library-apply") work.getOrNull(i+1)?.payload?.let { next ->
+                        val edit=TagApplyJson.decode(next.getString("edit")).single()
+                        w.payload.put("nextSong",edit.id).put("nextIdentity",edit.digest)
+                    }
                     val state=call(command,w.payload)
                     check(state=="verified" || state=="reverted")
                     changed.add(w.payload.getLong("song").toString())
@@ -222,10 +221,8 @@ internal class TagLibraryActions(
             val summary="$label · $completed of ${work.size} completed in ${elapsed/1000}.${elapsed/100%10} s"
             post {
                 finish(summary,changed)
-                val hint=if(stopRequested && completed<work.size && messages.size==completed) "Stopped between files. Completed changes remain in Undo history."
-                    else if(completed<work.size) "Stopped. Later files were left untouched. Check Undo history before retrying."
-                    else "Check Undo history for details. Rescan to refresh changed tracks."
-                info(summary,hint+"\n\n"+messages.takeLast(12).joinToString("\n"))
+                if(messages.size>completed) info(summary,messages.last()+"\nCheck Undo history before retrying.")
+                else android.widget.Toast.makeText(activity,summary,android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }

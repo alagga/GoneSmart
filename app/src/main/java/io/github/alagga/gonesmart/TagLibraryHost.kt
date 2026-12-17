@@ -63,10 +63,38 @@ internal class TagLibraryHost(
     }
 
     private companion object {
+        val warming=java.util.concurrent.atomic.AtomicBoolean()
         // Only read-only previews enter this pool. No arbitrary subcommands.
         val previews=java.util.concurrent.Executors.newFixedThreadPool(3) { task ->
             Thread(task,"GoneSmart-Preview").apply { isDaemon=true }
         }
+    }
+
+    // Give the OS a head start during the current commit. Never cache or trust
+    // file contents here. Limit speculative IO to one track, even after Stop.
+    private fun warmNext(request:JSONObject) {
+        val id=request.optLong("nextSong")
+        val key=request.optString("nextIdentity")
+        if(id<=0 || key.length!=64 || !warming.compareAndSet(false,true)) return
+        try {
+            previews.execute {
+                try {
+                    val file=target(id)
+                    if(TagTestTransaction.hash(file.path.toByteArray())!=key) return@execute
+                    file.inputStream().use { input ->
+                        val buffer=ByteArray(262144)
+                        var left=24*1024*1024
+                        while(left>0) {
+                            val n=input.read(buffer,0,minOf(buffer.size,left))
+                            if(n<=0) break
+                            left-=n
+                        }
+                    }
+                } catch(_:Exception) {
+                    // The next operation independently resolves and verifies its own file.
+                } finally { warming.set(false) }
+            }
+        } catch(_:java.util.concurrent.RejectedExecutionException) { warming.set(false) }
     }
 
     private fun previewBatch(request:JSONObject):String {
@@ -225,12 +253,13 @@ internal class TagLibraryHost(
             }
             if(command=="library-review") {
                 clock.mark("tags")
-                val digest=proof(file,Mp3Stream.hash(file))
+                val digest=proof(file,old.reviewProof(initialStamp))
                 clock.mark("sha")
                 if(clock.slow()) log("review "+clock.summary())
                 return JSONObject().put("format",old.format).put("proof",digest).put("raw",rawBefore).toString()
             }
 
+            check(request.getString("proof")==proof(file,old.reviewProof(initialStamp))) { "File changed after confirmation" }
             val rawFields=indexed.mapIndexedNotNull { i,name -> edit.replacements[name]?.let { Host.fields[i].key to it } }.toMap()
             val remix=edit.replacements["Remixer"]?.let { if(it.isEmpty()) emptyList() else it.split(';').map(String::trim) }
             val nativeFrames=TagDiagnosticId3.parse(native.candidate(context,old.sample(),rawFields,remix))
@@ -249,8 +278,8 @@ internal class TagLibraryHost(
         clock.mark("prepare")
         val (hash,candidateHash)=after.verifiedHashes(frames(fields),patch)
         if(undo) check(hash==undoHash) { "File changed during undo" }
-        else check(request.getString("proof")==proof(file,hash)) { "File changed after confirmation" }
         clock.mark("sha")
+        if(!undo) warmNext(request)
         check(hash!=candidateHash || !Host.matches(before.values,values)) { "Already up to date" }
         val peers=Host.peerHash(owner,before)
         val r=JSONObject().put("version",1).put("op",op).put("batch",batch).put("source",source).put("step",step)
@@ -264,6 +293,9 @@ internal class TagLibraryHost(
             .put("origin",if(undo) "undo" else request.getString("origin").take(512))
         val j=journal(root,r,file)
         check(j.dir.mkdirs()) { "Cannot create local backup" }
+        val ranges=if(!undo && hash!=candidateHash && TagLedger.encode(r).size<98000 &&
+            absentFromQueue(song,file)) after.shortUpdate() else null
+        if(ranges!=null) r.put("ranges",Base64.getEncoder().encodeToString(ranges.encode()))
         val backup=TagLedger.encode(r)
         // The companion must sync and verify before the host may proceed.
         TagLedger.save(root,backup)
@@ -284,7 +316,9 @@ internal class TagLibraryHost(
             Host.verifyStats(j,before,recent,::log)
             check(file.lastModified()==initialStamp && recent.copy(stats=before.stats)==before && Host.peerHash(owner,before)==peers) { "Library changed during staging" }
             started=true
-            if(hash!=candidateHash) after.replace(hash,candidateHash,stamp)
+            val patched=outside && ranges?.commit(file,hash,candidateHash,stamp)==true
+            if(patched) clock.mark("ranges")
+            else if(hash!=candidateHash) after.replace(hash,candidateHash,stamp)
             else check(Mp3Stream.hash(file)==hash) { "File changed before index update" }
             clock.mark("replace")
             if(names.isNotEmpty() && !Host.matches(before.values,values)) {
@@ -342,12 +376,15 @@ internal class TagLibraryHost(
         val after=r.values("after")
         val names=keys(r.namesOf("fields"))
         check(Host.matches(current.values,before.values) || submitted && Host.matches(current.values,after)) { "External index conflict" }
-        val bytes=Mp3Stream.open(file)
         val hash=Mp3Stream.hash(file)
-        if(hash!=j.originalHash) {
-            check(hash==j.candidateHash) { "File changed externally. Recovery stopped." }
-            restoreBytes(bytes,r).replace(hash,j.originalHash,j.timestamp)
+        if(hash==j.candidateHash && hash!=j.originalHash) {
+            restoreBytes(Mp3Stream.open(file),r).replace(hash,j.originalHash,j.timestamp)
+        } else if(hash!=j.originalHash) {
+            check(r.has("ranges") && !submitted) { "File changed externally. Recovery stopped." }
+            TagRangeUpdate.decode(Base64.getDecoder().decode(r.getString("ranges")))
+                .commit(file,j.originalHash,j.candidateHash,j.timestamp,recover=true)
         }
+        Mp3Stream.open(file)
         if(!Host.matches(current.values,before.values) || current.albumId!=before.albumId) {
             check(submitted && names.isNotEmpty())
             jobs.update(j,Host.workerValues(before.values,names),"undo",::log)
