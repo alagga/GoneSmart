@@ -10,6 +10,11 @@ internal object TagReviewPolicy {
     data class Key(val track: String, val field: String)
     data class Item(val key: Key, val finding: TagAuditFinding, val category: Category, val manualOnly: Boolean = false)
 
+    fun withManualFields(audited:List<Item>, drafts:List<Item>):List<Item> {
+        if(drafts.isEmpty()) return audited
+        return (audited + drafts).distinctBy { it.key }
+    }
+
     fun items(track: TagAuditTrack, findings: List<TagAuditFinding>, fields: Set<String>): List<Item> {
         val grouped = findings.groupBy { it.field }.toMutableMap()
         // Only report an indexed missing value, not an assumed missing raw tag.
