@@ -39,6 +39,29 @@ class TagTestTransactionTest {
             TagDiagnosticId3.mergeNative(old,TagDiagnosticId3.parse(damaged),setOf("TIT2"))
         }
     }
+    @Test fun openReadersSurviveBothAtomicReplacements() {
+        val root = Files.createTempDirectory("gs-open").toFile()
+        try {
+            val file = File(File(root, "Tests").apply { mkdir() }, "copy.mp3")
+            val old = fixture("Old", 2, legacy("Old"))
+            val next = fixture("Longer title", 2, legacy("New"))
+            file.writeBytes(old)
+            val journal = TagTestTransaction.prepare(File(root, "journal"), file, 42, old, next)
+            file.inputStream().use { playing ->
+                val first = playing.read()
+                TagTestTransaction.replace(file, journal.originalHash, next)
+                assertArrayEquals(next, file.readBytes())
+                file.inputStream().use { queued ->
+                    assertTrue(journal.restore())
+                    assertArrayEquals(old, file.readBytes())
+                    assertArrayEquals(old, byteArrayOf(first.toByte()) + playing.readBytes())
+                    assertArrayEquals(next, queued.readBytes())
+                }
+            }
+            journal.complete()
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun durableJournalExactUndoAndConflict() {
         val root=Files.createTempDirectory("gs-write").toFile()
         try {

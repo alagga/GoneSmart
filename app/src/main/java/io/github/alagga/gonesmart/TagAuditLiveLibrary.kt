@@ -44,6 +44,7 @@ internal object TagAuditLiveLibrary {
         var expectedRows: Int? = null
         var error: String? = null
         var writeReport: String? = null
+        var writeSummary: String? = null
     }
 
     private var active: Session? = null
@@ -85,7 +86,7 @@ internal object TagAuditLiveLibrary {
 
     /** An explicit separate session, never an implicit side effect of a read. */
     fun requestWrite(context: Context, command:String, edits:List<TagApplyPolicy.Edit> = emptyList(),
-                     progress:(String,Int,Int)->Unit = {_,_,_->}): String {
+                     summary:(String)->Unit = {}, progress:(String,Int,Int)->Unit = {_,_,_->}): String {
         check(BuildConfig.DEBUG && command in setOf("roundtrip-test","recover-test","apply-test","undo-test","test-history"))
         val raw=if(command=="apply-test") TagApplyJson.encode(edits) else ""
         val hash=TagTestTransaction.hash(raw.toByteArray(Charsets.UTF_8))
@@ -96,7 +97,9 @@ internal object TagAuditLiveLibrary {
                 .putExtra("nonce",session.nonce).putExtra("command",command).putExtra("writePayload",raw))
             check(session.acknowledged.await(12,TimeUnit.SECONDS)) { "No GMMP response. Restart GMMP and retry." }
             check(session.done.await(180,TimeUnit.SECONDS)) { "No final response. Check Undo history or Recover test copies before rerunning." }
-            return synchronized(this) { session.error?.let { error(it) }; session.writeReport ?: error("No test result") }
+            val report = synchronized(this) { session.error?.let { error(it) }; session.writeReport ?: error("No test result") }
+            session.writeSummary?.let(summary)
+            return report
         } finally { synchronized(this) { if(active===session) active=null } }
     }
 
@@ -132,6 +135,7 @@ internal object TagAuditLiveLibrary {
                 val report = intent.getStringExtra("writeReport") ?: return false
                 check(report.length <= 4096)
                 session.writeReport = report
+                session.writeSummary = intent.getStringExtra("writeSummary")?.takeIf { it.length in 1..1024 }
                 session.done.countDown()
                 return true
             }
@@ -249,18 +253,22 @@ internal object TagAuditLiveLibrary {
                     return@execute
                 }
                 if (command != null) {
+                    // Separate bounded diagnostics from the UI report, which may contain history filenames.
+                    val observations = mutableListOf<String>()
                     val report = try {
                         val edits=if(command=="apply-test") TagApplyJson.decode(raw) else { check(raw.isEmpty());emptyList() }
-                        TagWriteTestHost.run(app,owner,queue,command,edits) { done,total ->
+                        TagWriteTestHost.run(app,owner,queue,command,edits, { observations.add(it) }) { done,total ->
                             // Host recovery cannot depend on the activity remaining alive.
                             runCatching { send(Intent().putExtra("writeProgressDone",done).putExtra("writeProgressTotal",total)) }
                         }
                     }
                     catch (e: Exception) {
+                        observations.add("Stopped · "+e.javaClass.simpleName)
                         Log.w("GoneSmart","TagWriteTest | stopped: "+e.javaClass.simpleName)
                         "Test stopped: "+(e.message?.takeIf { e is IllegalStateException || e is IllegalArgumentException } ?: e.javaClass.simpleName)
                     }
-                    send(Intent().putExtra("writeReport",report))
+                    send(Intent().putExtra("writeReport",report)
+                        .putExtra("writeSummary", observations.joinToString(" / ").take(1024)))
                     return@execute
                 }
                 var count = 0

@@ -96,7 +96,7 @@ internal object TagWriteTestHost {
             check(c.moveToFirst()) { "Test copy is not indexed" }
             val row=Index(c.getLong(c.getColumnIndexOrThrow("song_id")),file.path,
                 fields.map { c.getString(c.getColumnIndexOrThrow(it.column)).orEmpty() },
-                listOf("song_rating","playcount","skipcount","track_date_added","track_last_played","track_no","disc_no","track_duration").map { c.getLong(c.getColumnIndexOrThrow(it)) },
+                TagPlaybackPolicy.columns.map { c.getLong(c.getColumnIndexOrThrow(it)) },
                 c.getLong(c.getColumnIndexOrThrow("album_id")),c.getLong(c.getColumnIndexOrThrow("album_year")),
                 c.getString(c.getColumnIndexOrThrow("album_art")).orEmpty())
             check(!c.moveToNext()) { "Ambiguous indexed path" }
@@ -184,12 +184,19 @@ internal object TagWriteTestHost {
         fun refresh(file:File) { post.invoke(getBus.invoke(null),event.newInstance(file.path,true)) }
     }
 
-    private fun awaitIndex(owner:Any,file:File,before:Index,values:List<String>,restore:Boolean,log:(String)->Unit):Boolean {
+    private fun verifyStats(j:TagTestTransaction.Journal, before:Index, current:Index, log:(String)->Unit) {
+        check(current.id==before.id && current.id==j.id && current.path==j.target.path) { "Test copy identity changed" }
+        val advanced=TagPlaybackPolicy.observeStats(j.dir,before.stats,current.stats)
+        if(advanced.isNotEmpty()) log("playback advanced="+advanced.joinToString(",")+" | retained")
+    }
+
+    private fun awaitIndex(owner:Any,j:TagTestTransaction.Journal,before:Index,values:List<String>,restore:Boolean,log:(String)->Unit):Boolean {
         var last:Index?=null
         repeat(8) {
-            val current=runCatching { index(owner,file) }.getOrNull()
+            val current=runCatching { index(owner,j.target) }.getOrNull()
             last=current
-            if(current!=null && current.id==before.id && current.stats==before.stats &&
+            if(current!=null) verifyStats(j,before,current,log)
+            if(current!=null &&
                 matches(current.values,values) && (!restore || current.albumId==before.albumId &&
                     current.albumYear==before.albumYear && current.albumArt==before.albumArt)) {
                 log("indexed fields=ALL PASS | identity/stats=PASS"+if(restore) " | original album=PASS" else "")
@@ -199,29 +206,26 @@ internal object TagWriteTestHost {
         }
         val row=last
         log("indexed fields="+fields.mapIndexed { i,f -> f.key to (row!=null && norm(f,row.values[i])==norm(f,values[i])) }.toMap()+
-            " | rowFound="+(row!=null)+" | idSame="+(row?.id==before.id)+" | statsSame="+(row?.stats==before.stats)+
+            " | rowFound="+(row!=null)+" | idSame="+(row?.id==before.id)+" | statsUnchanged="+(row?.stats==before.stats)+
             " | originalAlbumSame="+(row?.albumId==before.albumId)+" | originalArtSame="+(row?.albumArt==before.albumArt))
         return false
     }
 
     fun run(context:Context,owner:Any,queue:()->QueueContext?,command:String,
-            edits:List<TagApplyPolicy.Edit> = emptyList(), progress:(Int,Int)->Unit = {_,_->}):String {
+            edits:List<TagApplyPolicy.Edit> = emptyList(), observation:(String)->Unit = {}, progress:(Int,Int)->Unit = {_,_->}):String {
         val native=binding(context)
         val root=File(context.filesDir,"gonesmart-tag-test-journal")
         val jobs=TagNativeIndexWorker(context)
-        fun safe(id:Long,file:File) {
-            val q=queue() ?: error("Playback queue unavailable")
-            check(q.items.none { it.track.id==id || it.track.path==file.path }) { "Test copy is in playback queue; clear it first" }
-        }
         fun log(s:String) { Log.i(LOG,"TagWriteTest | revision="+BuildConfig.GIT_REVISION+" | "+s) }
+        fun probe(label:String,id:Long,file:File)=TagPlaybackProbe(context,owner,queue,id,file.path) { log("$label | $it") }
         // A persistent native WorkManager job must be terminal before undo can
         // run. Baseline is saved before the live file or GMMP index changes.
-        fun restore(j:TagTestTransaction.Journal,b:Baseline) {
+        fun restore(j:TagTestTransaction.Journal,b:Baseline,watch:TagPlaybackProbe) {
             jobs.waitOutstanding(j,::log)
             val before=b.index
+            watch.sample("before-undo")
             val current=index(owner,j.target)
-            check(current.id==before.id && current.stats==before.stats) { "Index identity or statistics changed externally" }
-            safe(j.id,j.target)
+            verifyStats(j,before,current,::log)
             check(fields.indices.all { i ->
                 val f=fields[i]
                 val now=norm(f,current.values[i])
@@ -230,23 +234,25 @@ internal object TagWriteTestHost {
             j.restore()
             if(!matches(current.values,before.values) || current.albumId!=before.albumId) {
                 check(b.nativeKeys.isNotEmpty()) { "Unexpected index modification; no metadata overwritten" }
+                verifyStats(j,before,index(owner,j.target),::log)
                 jobs.update(j,workerValues(before.values,b.nativeKeys),"undo",::log)
             }
             native.refresh(j.target)
-            check(awaitIndex(owner,j.target,before,before.values,true,::log)) { "Original index not verified; retained recovery journal" }
+            check(awaitIndex(owner,j,before,before.values,true,::log)) { "Original index not verified; retained recovery journal" }
             // Native editor normally cleans unreferenced album/artist/genre
             // relations after the edit. Defer until original album is in use again.
             if(TagTestTransaction.pending(root).none { it.dir!=j.dir } &&
                 (j.dir.listFiles().orEmpty().any { it.name.startsWith("job-") } ||
                     root.listFiles().orEmpty().any { File(it,"cleanup-deferred").exists() })) {
                 jobs.cleanup(::log)
-                check(awaitIndex(owner,j.target,before,before.values,true,::log)) { "Index changed after native cleanup" }
+                check(awaitIndex(owner,j,before,before.values,true,::log)) { "Index changed after native cleanup" }
                 root.listFiles().orEmpty().forEach { File(it,"cleanup-deferred").delete() }
             } else if(j.dir.listFiles().orEmpty().any { it.name.startsWith("job-") }) {
                 TagTestTransaction.writeSynced(File(j.dir,"cleanup-deferred"),byteArrayOf(1))
             }
             check(peerHash(owner,before)==b.peers) { "Shared album peers changed; retained recovery journal" }
             check(TagTestTransaction.hash(j.target.readBytes())==j.originalHash)
+            watch.sample("after-undo")
             j.complete()
             log("byte-exact undo=PASS | index, album identity, shared peers restored=PASS")
         }
@@ -269,18 +275,29 @@ internal object TagWriteTestHost {
             val undo=command=="undo-test"
             val batch=pending.filter { it.applied()==undo }
             var n=0
+            val observations=mutableListOf<String>()
             for(j in batch) {
                 progress(n,batch.size.coerceAtLeast(1))
-                if(File(j.dir,"index-baseline.json").isFile) restore(j,readBaseline(j))
-                else {
-                    check(!undo && j.dir.listFiles().orEmpty().none { it.name.startsWith("job-") })
-                    val before=index(owner,j.target);check(before.id==j.id)
-                    safe(j.id,j.target);j.restore();native.refresh(j.target);j.complete()
+                val label="Copy "+(n+1)
+                probe(label,j.id,j.target).use { watch ->
+                    if(File(j.dir,"index-baseline.json").isFile) restore(j,readBaseline(j),watch)
+                    else {
+                        check(!undo && j.dir.listFiles().orEmpty().none { it.name.startsWith("job-") })
+                        val before=index(owner,j.target);check(before.id==j.id)
+                        watch.sample("before-recovery")
+                        j.restore();native.refresh(j.target);j.complete()
+                        watch.sample("after-recovery")
+                    }
+                    val result=watch.summary()
+                    log("$label | $result")
+                    observation("$label · restored · $result")
+                    observations.add("$label · $result")
                 }
                 n++
                 progress(n,batch.size.coerceAtLeast(1))
             }
-            return if(undo) "Undid $n applied test copies." else "Recovered $n unfinished test copies."
+            val result=if(undo) "Undid $n applied test copies." else "Recovered $n unfinished test copies."
+            return (listOf(result)+observations).joinToString("\n")
         }
         check(pending.isEmpty()) { if(pending.any { it.applied() }) "Undo the previous test batch first" else "Unfinished test: use Recover test copies first" }
         val apply=command=="apply-test"
@@ -295,7 +312,7 @@ internal object TagWriteTestHost {
                 val file=TagDiagnosticId3.eligible(path) ?: error("Only disposable indexed MP3s in Tests are writable")
                 check(file.name==e.filename) { "Test file identity changed; rescan first" }
                 val before=index(owner,file)
-                safe(before.id,file);preflight(owner,before)
+                preflight(owner,before)
                 check(matches(before.values,e.indexed) && TagApplyPolicy.proof(file.path,file.readBytes())==e.digest) { "Test file or metadata changed; rescan first" }
                 file
             }.also { copies ->
@@ -316,8 +333,9 @@ internal object TagWriteTestHost {
             val label="Copy "+(i+1)
             var journal:TagTestTransaction.Journal?=null
             var baseline:Baseline?=null
+            var observer:TagPlaybackProbe?=null
             try {
-                val before=index(owner,file);safe(before.id,file);preflight(owner,before)
+                val before=index(owner,file);preflight(owner,before)
                 val original=TagDiagnosticId3.read(file)
                 val edit=if(apply) edits[i] else null
                 if(edit!=null) check(before.id==edit.id && matches(before.values,edit.indexed) &&
@@ -352,16 +370,25 @@ internal object TagWriteTestHost {
                     .toMap().filterKeys { it in rawKeys },remix)
                 check(!original.bytes.contentEquals(result))
                 log("$label | stage=PASS | unrelated frames and audio preserved")
+                val watch=probe(label,before.id,file)
+                observer=watch
+                watch.sample("before-write",beforeWrite=true)
                 val j=TagTestTransaction.prepare(root,file,before.id,original.bytes,result)
                 journal=j;baseline=b
                 writeBaseline(j,b)
-                safe(before.id,file)
-                check(index(owner,file)==before && peerHash(owner,before)==b.peers) { "Index changed before commit" }
+                val latest=index(owner,file)
+                verifyStats(j,before,latest,::log)
+                check(latest.copy(stats=before.stats)==before && peerHash(owner,before)==b.peers) { "Index changed before commit" }
                 TagTestTransaction.replace(file,j.originalHash,result)
                 log("$label | durable backup and exact atomic write=PASS")
-                if(nativeKeys.isNotEmpty()) jobs.update(j,workerValues(values,nativeKeys),"apply",::log)
+                watch.sample("file-replaced")
+                if(nativeKeys.isNotEmpty()) {
+                    verifyStats(j,before,index(owner,file),::log)
+                    jobs.update(j,workerValues(values,nativeKeys),"apply",::log)
+                }
                 native.refresh(file)
-                val updated=awaitIndex(owner,file,before,values,false,::log)
+                val updated=awaitIndex(owner,j,before,values,false,::log)
+                watch.sample("after-write")
                 log("$label | indexed postcondition="+updated+" | shared peers unchanged="+(peerHash(owner,before)==b.peers))
                 check(peerHash(owner,before)==b.peers) { "Shared album peers changed" }
                 check(updated) { "Index postcondition failed" }
@@ -370,11 +397,14 @@ internal object TagWriteTestHost {
                     // No global orphan cleanup while an applied backup is active.
                     j.markApplied()
                     log("$label | applied=PASS | durable undo available")
-                    summaries.add("$label: applied and verified; undo available")
                 } else {
-                    restore(j,b)
-                    summaries.add("$label: file write, index and exact undo PASS")
+                    restore(j,b,watch)
                 }
+                val resultText=if(apply) "Applied and verified. Undo available." else "File, index and exact undo verified."
+                val observed=watch.summary()
+                log("$label | $observed")
+                observation("$label · $resultText $observed")
+                summaries.add("$label · $resultText\n$observed")
                 progress(i+1,candidates.size)
             } catch(e:Exception) {
                 log("$label | stopped: "+e.javaClass.simpleName)
@@ -384,11 +414,14 @@ internal object TagWriteTestHost {
                     if(!File(j.dir,"index-baseline.json").isFile) {
                         check(TagTestTransaction.hash(file.readBytes())==j.originalHash)
                         j.complete()
-                    } else restore(j,b)
+                    } else restore(j,b,checkNotNull(observer))
                     "Original bytes and index recovered"
                 }.getOrElse { "Backup retained — use Recover test copies after native job finishes; do not overwrite externally" }
+                observation("$label · stopped · $recovery")
                 summaries.add("$label: "+(e.message?.takeIf { e is IllegalStateException || e is IllegalArgumentException } ?: e.javaClass.simpleName)+". "+recovery)
                 break
+            } finally {
+                observer?.close()
             }
         }
         return summaries.joinToString("\n\n")
