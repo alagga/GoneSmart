@@ -4,7 +4,7 @@ import java.io.File
 import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 
-/** Debug experiment only. Strict, plain ID3v2.3/v2.4; no guess at complex frames. */
+/** Strict, plain ID3v2.3/v2.4; no guess at complex frames. */
 internal object TagDiagnosticId3 {
     const val MARKER = "GoneSmart diagnostic"
     private const val MAX_FILE = 32 * 1024 * 1024
@@ -34,10 +34,13 @@ internal object TagDiagnosticId3 {
             frames.filter { it.id == id }.map { digest(it.raw) } != other.frames.filter { it.id == id }.map { digest(it.raw) }
         }
     }
-    fun eligible(path: String?): File? = runCatching {
+    fun eligible(path: String?): File? = local(path, true)
+    fun libraryFile(path: String): File? = local(path, false)
+    private fun local(path: String?, test: Boolean): File? = runCatching {
         if (path == null) return null
         val file = File(path)
-        if (!file.isAbsolute || file.parentFile?.name != "Tests" || !file.name.endsWith(".mp3", true) ||
+        if (!file.isAbsolute || (test && file.parentFile?.name != "Tests") ||
+            (!test && (!path.startsWith("/storage/") || path.contains("/Android/", true) || path.any(Char::isISOControl))) || !file.name.endsWith(".mp3", true) ||
             file.canonicalFile != file.absoluteFile || !file.isFile || file.length() !in 10L..MAX_FILE.toLong()) null else file
     }.getOrNull()
 
@@ -66,7 +69,7 @@ internal object TagDiagnosticId3 {
         require((pos until end).all { bytes[it] == 0.toByte() })
         return Snapshot(bytes, v, frames, end)
     }
-    /** TPE4-only candidate writer. Returned data is written solely to an isolated cache file. */
+    /** TPE4-only candidate writer. Produces staged bytes without touching storage. */
     fun setRemixer(source: Snapshot, values: List<String>): ByteArray {
         require(source.count("TPE4") <= 1)
         require(source.frames.filter { it.id == "TPE4" }.all { it.raw[8] == 0.toByte() && it.raw[9] == 0.toByte() && it.text() != null })

@@ -163,6 +163,7 @@ dependencies {
     )
 
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
 
     androidTestImplementation(
         libs.androidx.espresso.core

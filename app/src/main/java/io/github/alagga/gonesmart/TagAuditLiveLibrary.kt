@@ -89,6 +89,19 @@ internal object TagAuditLiveLibrary {
                      summary:(String)->Unit = {}, progress:(String,Int,Int)->Unit = {_,_,_->}): String {
         check(BuildConfig.DEBUG && command in setOf("roundtrip-test","recover-test","apply-test","undo-test","test-history"))
         val raw=if(command=="apply-test") TagApplyJson.encode(edits) else ""
+        return exchange(context,command,raw,summary,progress)
+    }
+
+    private val libraryCommands=setOf("library-review","library-apply","library-undo","library-recover","library-sync")
+    fun library(context:Context,command:String,request:JSONObject):String {
+        require(command in libraryCommands)
+        val raw=request.toString()
+        require(raw.length<=TagApplyPolicy.MAX_PAYLOAD)
+        return exchange(context,command,raw,{},{_,_,_->})
+    }
+
+    private fun exchange(context:Context,command:String,raw:String,summary:(String)->Unit,
+                         progress:(String,Int,Int)->Unit):String {
         val hash=TagTestTransaction.hash(raw.toByteArray(Charsets.UTF_8))
         val session = Session(UUID.randomUUID().toString(), progress, command,hash)
         synchronized(this) { check(active == null) { "Another library operation is active" }; active = session }
@@ -96,7 +109,7 @@ internal object TagAuditLiveLibrary {
             context.applicationContext.sendBroadcast(Intent(REQUEST).setPackage(GMMP)
                 .putExtra("nonce",session.nonce).putExtra("command",command).putExtra("writePayload",raw))
             check(session.acknowledged.await(12,TimeUnit.SECONDS)) { "No GMMP response. Restart GMMP and retry." }
-            check(session.done.await(180,TimeUnit.SECONDS)) { "No final response. Check Undo history or Recover test copies before rerunning." }
+            check(session.done.await(180,TimeUnit.SECONDS)) { "No final response. Check Undo history before retrying." }
             val report = synchronized(this) { session.error?.let { error(it) }; session.writeReport ?: error("No test result") }
             session.writeSummary?.let(summary)
             return report
@@ -104,7 +117,7 @@ internal object TagAuditLiveLibrary {
     }
 
     @Synchronized
-    fun receive(intent: Intent): Boolean {
+    fun receive(context: Context, intent: Intent): Boolean {
         val session = active ?: return false
         if (intent.action != RESULT || !TagAuditTransferPolicy.matches(session.nonce, intent.getStringExtra("nonce"))
             || session.done.count == 0L) return false
@@ -125,6 +138,11 @@ internal object TagAuditLiveLibrary {
                 return true
             }
             if (session.command != null) {
+                if(intent.hasExtra("ledger")) {
+                    check(session.command in libraryCommands && session.command!="library-review")
+                    TagLedger.save(TagLedger.root(context),checkNotNull(intent.getByteArrayExtra("ledger")))
+                    return true
+                }
                 if(intent.hasExtra("writeProgressDone")) {
                     val done=intent.getIntExtra("writeProgressDone",-1)
                     val total=intent.getIntExtra("writeProgressTotal",-1)
@@ -133,7 +151,7 @@ internal object TagAuditLiveLibrary {
                     return true
                 }
                 val report = intent.getStringExtra("writeReport") ?: return false
-                check(report.length <= 4096)
+                check(report.length <= if(session.command=="library-review") MAX_CHARS else 4096)
                 session.writeReport = report
                 session.writeSummary = intent.getStringExtra("writeSummary")?.takeIf { it.length in 1..1024 }
                 session.done.countDown()
@@ -230,7 +248,7 @@ internal object TagAuditLiveLibrary {
             return
         }
         val command = intent.getStringExtra("command")
-        if (command != null && (!BuildConfig.DEBUG || command !in setOf("roundtrip-test","recover-test","apply-test","undo-test","test-history"))) {
+        if (command != null && command !in libraryCommands && (!BuildConfig.DEBUG || command !in setOf("roundtrip-test","recover-test","apply-test","undo-test","test-history"))) {
             hostBusy.set(false); return
         }
         val chronology = intent.getBooleanExtra("chronology", false)
@@ -242,6 +260,7 @@ internal object TagAuditLiveLibrary {
         fun send(data: Intent) = send(app, nonce, data)
         fun fail(message: String) { runCatching { send(Intent().putExtra("error", message)) } }
         executor.execute {
+            var released=false
             try {
                 send(Intent().putExtra("ack", true).apply { if (command != null) {
                     putExtra("command",command)
@@ -253,6 +272,19 @@ internal object TagAuditLiveLibrary {
                     return@execute
                 }
                 if (command != null) {
+                    if(command in libraryCommands) {
+                        val outcome=runCatching {
+                            TagLibraryHost(app,owner,queue) { bytes -> send(Intent().putExtra("ledger",bytes)) }.run(command,raw)
+                        }
+                        hostBusy.set(false)
+                        released=true
+                        outcome.fold({ send(Intent().putExtra("writeReport",it)) }, { error ->
+                            Log.w("GoneSmart","TagLibrary | $command stopped · "+error.javaClass.simpleName)
+                            fail(if(error is IllegalStateException) error.message?.take(240) ?: "Verification failed"
+                                else "Unsupported file or unavailable storage. Check Undo history.")
+                        })
+                        return@execute
+                    }
                     // Separate bounded diagnostics from the UI report, which may contain history filenames.
                     val observations = mutableListOf<String>()
                     val report = try {
@@ -303,6 +335,9 @@ internal object TagAuditLiveLibrary {
                         listOf("id", "path", "title", "artist", "album", "genre", "albumArtist", "composer")
                             .forEachIndexed { i, name -> row.put(name, cursor.getString(fields[i]).orEmpty()) }
                         row.put("year", cursor.getInt(year))
+                        if(!chronology && !testOnly && row.getString("path").endsWith(".mp3",true)) {
+                            row.put("testWriteProof",TagTestTransaction.hash(row.getString("path").toByteArray()))
+                        }
                         // Raw getter is initially limited to the explicit, bounded test-copy scope.
                         if (BuildConfig.DEBUG && !chronology) {
                             val file = TagDiagnosticId3.eligible(row.getString("path"))
@@ -345,7 +380,7 @@ internal object TagAuditLiveLibrary {
                 Log.w("GoneSmart", "TagAudit | live library read failed: " + error.javaClass.simpleName, error)
                 fail("GMMP library read failed or exceeded the safe scan limit.")
             } finally {
-                hostBusy.set(false)
+                if(!released) hostBusy.set(false)
             }
         }
     }
@@ -372,7 +407,7 @@ class TagAuditResultReceiver : BroadcastReceiver() {
         val async = goAsync()
         executor.execute {
             try {
-                async.resultCode = if (TagAuditLiveLibrary.receive(intent)) Activity.RESULT_OK
+                async.resultCode = if (TagAuditLiveLibrary.receive(context,intent)) Activity.RESULT_OK
                     else Activity.RESULT_CANCELED
             } catch (error: Exception) {
                 async.resultCode = Activity.RESULT_CANCELED

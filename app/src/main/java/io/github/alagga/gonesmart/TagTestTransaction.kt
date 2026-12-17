@@ -10,8 +10,13 @@ import java.util.UUID
 /** Durable, exact-file recovery for explicitly selected disposable test copies.
  * A third-party edit is never overwritten, including during recovery. */
 internal object TagTestTransaction {
-    fun hash(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
-        .joinToString("") { "%02x".format(it) }
+    private const val HEX = "0123456789abcdef"
+    fun hash(bytes: ByteArray): String = buildString(64) {
+        for (byte in MessageDigest.getInstance("SHA-256").digest(bytes)) {
+            append(HEX[(byte.toInt() ushr 4) and 15])
+            append(HEX[byte.toInt() and 15])
+        }
+    }
 
     fun writeSynced(file: File, bytes: ByteArray) {
         FileOutputStream(file).use { it.write(bytes); it.fd.sync() }
@@ -19,6 +24,15 @@ internal object TagTestTransaction {
 
     fun replace(file: File, expected: String, data: ByteArray, timestamp: Long? = null) {
         check(TagDiagnosticId3.eligible(file.path) == file) { "Test copy no longer eligible" }
+        atomicReplace(file,expected,data,timestamp)
+    }
+
+    fun replaceLibrary(file: File, expected: String, data: ByteArray, timestamp: Long?) {
+        check(TagDiagnosticId3.libraryFile(file.path) == file) { "Library file no longer eligible" }
+        atomicReplace(file,expected,data,timestamp)
+    }
+
+    private fun atomicReplace(file: File, expected: String, data: ByteArray, timestamp: Long?) {
         check(hash(file.readBytes()) == expected) { "File changed since staging" }
         val temp = File.createTempFile(".gonesmart-tag-", ".tmp", file.parentFile)
         try {
