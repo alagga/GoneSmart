@@ -244,6 +244,35 @@ internal class Mp3Stream private constructor(
         return Mp3Stream(source,audio,audioEnd,h,ext,out,end)
     }
 
+    // Compare two actual files, never a virtual edit plan. Hash large frames in place.
+    internal data class NativeDiff(val changed:List<String>,val reordered:Boolean,
+        val audioSame:Boolean,val legacySafe:Boolean,val undoExact:Boolean)
+
+    fun compareNative(other:Mp3Stream,ids:Set<String>,originalHash:String):NativeDiff {
+        val buffer=ByteArray(262144)
+        fun fingerprints(mp3:Mp3Stream)=RandomAccessFile(mp3.source,"r").use { file ->
+            val frames=mp3.parts.filter { it.key !in ids }.map { part ->
+                check(part.data==null)
+                part.key to digest { copy(file,part.offset,part.size.toLong(),it,buffer) }
+            }
+            val audioHash=digest { copy(file,mp3.audio,mp3.audioEnd-mp3.audio,it,buffer) }
+            frames to audioHash
+        }
+        val (before,a)=fingerprints(this)
+        val (after,b)=fingerprints(other)
+        val left=before.groupBy { it.first }
+        val right=after.groupBy { it.first }
+        val changed=(left.keys+right.keys).filter { left[it]!=right[it] }
+        val common=left.keys.intersect(right.keys)
+        val allowed=ids.mapNotNull { ranges[it] }
+        val safe=legacy.size==other.legacy.size && legacy.indices.all { i ->
+            legacy[i]==other.legacy[i] || allowed.any { i in it }
+        }
+        val exact=runCatching { other.restore(ids,patch(ids),originalHash) }.isSuccess
+        return NativeDiff(changed,before.map { it.first }.filter { it in common } !=
+            after.map { it.first }.filter { it in common },a==b,safe,exact)
+    }
+
     fun patch(ids:Set<String>):ByteArray {
         val buffer=ByteArrayOutputStream()
         DataOutputStream(buffer).use { out ->
