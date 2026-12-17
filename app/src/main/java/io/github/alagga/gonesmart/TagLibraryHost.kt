@@ -129,7 +129,12 @@ internal class TagLibraryHost(
             check(TagTestTransaction.hash(TagLedger.encode(base))==request.getString("receipt")) { "Backup identity mismatch" }
             val last=entries.filter { it.getString("source")==source && it.getString("state")=="verified" }
                 .maxByOrNull { it.getInt("step") } ?: error("No verified change")
-            check(last.getString("op")==request.getString("revision") && base.getString("batch")==batch)
+            check(last.getString("op")==request.getString("revision") && base.getString("batch")==batch) {
+                "History changed. Restore history from GMMP before retrying."
+            }
+            check(before.albumId==last.getLong("album") || "album" in keys(last.namesOf("fields"))) {
+                "Album identity changed since this edit"
+            }
             check(base.getString("path")==file.path && last.getString("afterHash")==hash &&
                 Host.matches(before.values,last.values("after"))) { "File or indexed tags changed since this edit" }
             val previous=journal(root,last,file)
@@ -165,6 +170,7 @@ internal class TagLibraryHost(
                 val id=TagUndoPatch.frames.getValue(f)
                 val value=if(f=="Remixer") TagDiagnosticId3.remixer(old)?.joinToString("; ") ?: error("Ambiguous remixer")
                     else if(old.count(id)==0) "" else old.text(id)?.replace("\u0000","; ") ?: error("Ambiguous or unsupported $f")
+                check(value.length<=4096) { "Tag too large for safe confirmation" }
                 rawBefore.put(f,value)
             }
             if(command=="library-review") {

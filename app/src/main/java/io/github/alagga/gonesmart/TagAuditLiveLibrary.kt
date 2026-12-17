@@ -185,7 +185,7 @@ internal object TagAuditLiveLibrary {
                         row.getString("title"), row.getString("artist"), row.getString("album"),
                         row.getString("genre"), row.getString("albumArtist"), row.getString("composer"),
                         row.optInt("year"), row.optLong("added").takeIf { it > 0 },
-                        if (row.has("added")) path.substringBeforeLast('/', "") else "",
+                        path.substringBeforeLast('/', ""),
                         row.optLong("modified").takeIf { it > 0 }, row.has("year"),
                         if(row.has("rawRemixer")) row.getString("rawRemixer") else null,
                         row.optString("testWriteProof").takeIf { it.isNotBlank() })
