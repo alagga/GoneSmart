@@ -1,0 +1,326 @@
+package io.github.alagga.gonesmart
+
+import java.io.*
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.DigestOutputStream
+import java.security.MessageDigest
+
+/** Immutable edit plan over byte ranges. Only selected text and the two small
+ * headers enter memory. Offsets and all audio lengths are 64 bit. */
+internal class Mp3Stream private constructor(
+    private val source: File, private val audio:Long, private val audioEnd:Long,
+    private val header:ByteArray, private val extra:ByteArray,
+    private val parts:List<Part>, private val legacy:ByteArray
+) {
+    private data class Part(val key:String,val offset:Long,val size:Int,val data:ByteArray?=null)
+    private val version get()=header.getOrNull(3)?.toInt() ?: 0
+    private val flags get()=header.getOrNull(5)?.toInt()?.and(255) ?: 0
+    private val footer get()=version==4 && flags and 16!=0
+    private val capacity get()=if(version==0) 0 else number(header,6,4,true)
+    val format get()=listOfNotNull(if(version>0) "ID3v2.$version" else null,
+        if(legacy.isNotEmpty()) if(legacy[125].toInt()==0 && legacy[126].toInt()!=0) "ID3v1.1" else "ID3v1" else null)
+        .joinToString(" + ").ifEmpty { "No ID3" }
+
+    companion object {
+        private val short=mapOf("TIT2" to "TT2","TPE1" to "TP1","TALB" to "TAL","TPE2" to "TP2",
+            "TCOM" to "TCM","TCON" to "TCO","TDRC" to "TYE","TPE4" to "TP4")
+        private val ranges=mapOf("TIT2" to 3..32,"TPE1" to 33..62,"TALB" to 63..92,"TDRC" to 93..96,"TCON" to 127..127)
+        private val chars=Regex("[A-Z0-9]{3,4}")
+        private fun number(b:ByteArray,p:Int,n:Int,sync:Boolean):Int {
+            var v=0L
+            for(i in p until p+n) {
+                val x=b[i].toInt() and 255
+                require(!sync || x<128)
+                v=(v shl (if(sync) 7 else 8))+x
+            }
+            require(v<=Int.MAX_VALUE)
+            return v.toInt()
+        }
+        private fun put(b:ByteArray,p:Int,n:Int,value:Int,sync:Boolean) {
+            require(value>=0 && (!sync || value<=0x0fffffff))
+            for(i in 0 until n) b[p+n-1-i]=((value ushr (i*(if(sync) 7 else 8))) and (if(sync) 127 else 255)).toByte()
+        }
+        private fun canonical(name:String,v:Int):String = when {
+            v==2 -> short.entries.firstOrNull { it.value==name }?.key ?: name
+            name=="TYER" -> "TDRC"
+            else -> name
+        }
+        private fun read(f:RandomAccessFile,start:Long,size:Int)=ByteArray(size).also { f.seek(start); f.readFully(it) }
+        private fun copy(f:RandomAccessFile,start:Long,length:Long,out:OutputStream,buffer:ByteArray) {
+            f.seek(start)
+            var left=length
+            while(left>0) {
+                val n=minOf(buffer.size.toLong(),left).toInt()
+                f.readFully(buffer,0,n)
+                out.write(buffer,0,n)
+                left-=n
+            }
+        }
+        private fun digest(action:(OutputStream)->Unit):String {
+            val md=MessageDigest.getInstance("SHA-256")
+            val sink=object:OutputStream() {
+                override fun write(b:Int) {}
+                override fun write(b:ByteArray,off:Int,len:Int) {}
+            }
+            action(DigestOutputStream(sink,md))
+            return md.digest().joinToString("") { "%02x".format(it) }
+        }
+        fun hash(file:File)=digest { out -> file.inputStream().use { it.copyTo(out,262144) } }
+        private fun unsync(b:ByteArray,encode:Boolean):ByteArray {
+            val out=ByteArrayOutputStream()
+            for(i in b.indices) {
+                val x=b[i].toInt() and 255
+                if(!encode && x==0 && i>0 && b[i-1].toInt()==-1) continue
+                out.write(x)
+                if(encode && x==255 && (i==b.lastIndex || b[i+1].toInt()==0 || (b[i+1].toInt() and 255)>=224)) out.write(0)
+            }
+            return out.toByteArray()
+        }
+        // v2.2 and v2.3 frame lengths count decoded bytes. Walk embedded images
+        // in bounded blocks even when the whole tag uses unsynchronisation.
+        private fun encodedLength(f:RandomAccessFile,start:Long,count:Int,end:Long):Int {
+            val buffer=ByteArray(65536)
+            var pos=start
+            var left=count
+            var ff=false
+            f.seek(start)
+            while(left>0) {
+                val n=minOf(end-pos,buffer.size.toLong(),left.toLong()).toInt()
+                require(n>0)
+                f.readFully(buffer,0,n)
+                for(i in 0 until n) {
+                    if(!(ff && buffer[i].toInt()==0)) left--
+                    ff=buffer[i].toInt()==-1
+                }
+                pos+=n
+            }
+            if(ff && pos<end && f.read()==0) pos++
+            return (pos-start).toInt()
+        }
+        private fun header(v:Int,size:Int):ByteArray = byteArrayOf(73,68,51,v.toByte(),0,0,0,0,0,0).also { put(it,6,4,size,true) }
+        fun open(file:File):Mp3Stream=RandomAccessFile(file,"r").use { f ->
+            val length=f.length()
+            require(length>=4)
+            val h=if(String(read(f,0,3),Charsets.US_ASCII)=="ID3") read(f,0,10) else byteArrayOf()
+            val v=h.getOrNull(3)?.toInt() ?: 0
+            val flags=h.getOrNull(5)?.toInt()?.and(255) ?: 0
+            check(h.isEmpty() || (v in 2..4 && h[4].toInt()==0 && flags and (when(v){2->127;3->31;else->15})==0)) {
+                "Unknown or compressed ID3 layout"
+            }
+            val end=if(h.isEmpty()) 0L else 10L+number(h,6,4,true)
+            val footer=v==4 && flags and 16!=0
+            val audio=end+if(footer) 10 else 0
+            require(audio<length)
+            if(footer) check(read(f,end,10).contentEquals("3DI".toByteArray()+h.copyOfRange(3,10)))
+            var pos=h.size.toLong()
+            var ext=byteArrayOf()
+            if(flags and 64!=0) {
+                val n=number(read(f,pos,4),0,4,v==4)
+                check((v==3 && n==6)||(v==4 && n==6)) { "Extended ID3 checksum or restrictions require manual review" }
+                ext=read(f,pos,if(v==3) 10 else 6)
+                check(ext[5].toInt()==0 && ext[4].toInt()==(if(v==3) 0 else 1))
+                pos+=ext.size
+            }
+            val parts=mutableListOf<Part>()
+            val size=if(v==2) 6 else 10
+            val global=v<4 && flags and 128!=0
+            while(pos<end) {
+                f.seek(pos)
+                if(f.read()==0) break
+                require(pos+size<=end)
+                val headSize=if(global) encodedLength(f,pos,size,end) else size
+                val raw=read(f,pos,headSize)
+                val head=if(global) unsync(raw,false) else raw
+                val name=String(head,0,if(v==2) 3 else 4,Charsets.US_ASCII)
+                require(chars.matches(name))
+                val n=if(v==2) number(head,3,3,false) else number(head,4,4,v==4)
+                require(n>0 && pos+headSize+n<=end)
+                val total=headSize+if(global) encodedLength(f,pos+headSize,n,end) else n
+                parts.add(Part(canonical(name,v),pos,total))
+                pos+=total
+            }
+            require(pos<=end)
+            val pad=ByteArray(65536)
+            f.seek(pos)
+            while(pos<end) {
+                val n=minOf(end-pos,pad.size.toLong()).toInt()
+                f.readFully(pad,0,n)
+                check((0 until n).all { pad[it].toInt()==0 }) { "Nonzero ID3 padding" }
+                pos+=n
+            }
+            val tail=if(length-audio>=128 && String(read(f,length-128,3),Charsets.US_ASCII)=="TAG")
+                read(f,length-128,128) else byteArrayOf()
+            val audioEnd=length-tail.size
+            require(audioEnd-audio>=4)
+            val sample=read(f,audio,minOf(65536L,audioEnd-audio).toInt())
+            check((0..sample.size-4).any { i ->
+                val second=sample[i+1].toInt() and 255
+                val third=sample[i+2].toInt() and 255
+                sample[i].toInt()==-1 && second and 0xe6==0xe2 && second and 24!=8 &&
+                    third and 0xf0!=0xf0 && third and 12!=12
+            }) { "No MPEG Layer III audio found" }
+            Mp3Stream(file,audio,audioEnd,h,ext,parts,tail)
+        }
+    }
+
+    private fun data(part:Part):ByteArray {
+        check(part.size<=60000) { "Selected text frame exceeds the undo record limit" }
+        return part.data ?: RandomAccessFile(source,"r").use { read(it,part.offset,part.size) }
+    }
+    private fun selected(key:String):Part? {
+        val matches=parts.filter { it.key==key }
+        check(matches.size<=1) { "Duplicate $key frames" }
+        return matches.singleOrNull()
+    }
+    fun text(key:String):String? {
+        val part=selected(key) ?: return null
+        val raw=data(part)
+        val frame=if(version<4 && flags and 128!=0) unsync(raw,false) else raw
+        val p=if(version==2) 6 else 10
+        val mode=if(version==2) 0 else frame[9].toInt() and 255
+        check(version==2 || frame[8].toInt()==0 && (mode==0 || version==4 && mode==2)) { "Protected $key frame" }
+        var body=frame.copyOfRange(p,frame.size)
+        if(version==4 && (flags and 128!=0 || mode==2)) body=unsync(body,false)
+        return TagDiagnosticId3.Frame(key,ByteArray(10)+body).text() ?: error("Invalid $key encoding")
+    }
+    fun display(key:String):String {
+        text(key)?.let { return it.replace("\u0000","; ") }
+        if(legacy.isEmpty()) return ""
+        val range=ranges[key] ?: return ""
+        if(key=="TCON") return "ID3v1 #"+(legacy[127].toInt() and 255)
+        return String(legacy,range.first,range.count(),Charsets.ISO_8859_1).trimEnd('\u0000',' ')
+    }
+
+    // GMMP writes and reopens only a bounded private v2.4 staging sample.
+    // The sample's audio never becomes part of the output.
+    fun sample():TagDiagnosticId3.Snapshot {
+        val clip=RandomAccessFile(source,"r").use { read(it,audio,minOf(524288L,audioEnd-audio).toInt()) }
+        // Keep a valid tag even when the only requested edit removes a field.
+        val pad=ByteArray(1024)
+        "TXXX".toByteArray().copyInto(pad)
+        pad[7]=5
+        byteArrayOf(3,71,83,0,49).copyInto(pad,10)
+        return TagDiagnosticId3.parse(header(4,pad.size)+pad+clip+legacy)
+    }
+
+    fun apply(native:TagDiagnosticId3.Snapshot, ids:Set<String>):Mp3Stream {
+        val v=if(version==0) 4 else version
+        val next=ids.mapNotNull { key ->
+            val value=native.text(key) ?: return@mapNotNull null
+            val converted=if(v<4 && key=="TPE4") value.replace("\u0000","/") else value
+            check(v==4 || key!="TPE4" || '/' !in value) { "Ambiguous legacy remixer delimiter" }
+            val name=when(v) { 2->short.getValue(key); 3->if(key=="TDRC") "TYER" else key; else->key }
+            val head=ByteArray(if(v==2) 6 else 10)
+            name.toByteArray().copyInto(head)
+            var body=if(v==4) byteArrayOf(3)+converted.toByteArray() else byteArrayOf(1)+converted.toByteArray(Charsets.UTF_16)
+            if(v==4 && flags and 128!=0) { body=unsync(body,true); head[9]=2 }
+            if(v==2) put(head,3,3,body.size,false) else put(head,4,4,body.size,v==4)
+            val raw=if(v<4 && flags and 128!=0) unsync(head+body,true) else head+body
+            Part(key,0,raw.size,raw)
+        }
+        val tail=if(legacy.isEmpty()) legacy else native.bytes.takeLast(128).toByteArray()
+        val result=merge(next,tail,ids)
+        ids.forEach { key ->
+            val expected=native.text(key)
+            check(result.text(key)==if(v<4 && key=="TPE4") expected?.replace("\u0000","/") else expected)
+        }
+        return result
+    }
+
+    fun retain(current:Mp3Stream,ids:Set<String>)=merge(current.parts.filter { it.key in ids },current.legacy,ids)
+    private fun merge(newParts:List<Part>,tail:ByteArray,ids:Set<String>):Mp3Stream {
+        val changes=newParts.associateBy { it.key }.toMutableMap()
+        val out=parts.mapNotNull { if(it.key in ids) changes.remove(it.key) else it }+changes.values
+        val v=if(version==0) 4 else version
+        val needed=extra.size+out.sumOf { it.size.toLong() }
+        require(needed<=0x0fffffff)
+        val n=if(footer) needed.toInt() else maxOf(capacity,needed.toInt())
+        val h=if(version==0) header(v,n) else header.clone().also { put(it,6,4,n,true) }
+        val ext=extra.clone()
+        if(v==3 && ext.isNotEmpty()) put(ext,6,4,n-needed.toInt(),false)
+        val end=legacy.clone()
+        if(end.isNotEmpty()) for(id in ids) ranges[id]?.forEach { end[it]=tail[it] }
+        return Mp3Stream(source,audio,audioEnd,h,ext,out,end)
+    }
+
+    fun patch(ids:Set<String>):ByteArray {
+        val buffer=ByteArrayOutputStream()
+        DataOutputStream(buffer).use { out ->
+            out.writeInt(2)
+            out.writeInt(header.size); out.write(header)
+            out.writeInt(extra.size); out.write(extra)
+            out.writeBoolean(legacy.isNotEmpty()); out.write(legacy)
+            val selected=parts.withIndex().filter { it.value.key in ids }
+            require(selected.distinctBy { it.value.key }.size==selected.size)
+            out.writeInt(selected.size)
+            for((index,part) in selected) {
+                out.writeInt(index); out.writeInt(part.size); out.write(data(part))
+            }
+        }
+        return buffer.toByteArray().also { check(it.size<=61000) { "Undo record too large" } }
+    }
+
+    fun restore(ids:Set<String>,patch:ByteArray,expected:String):Mp3Stream {
+        val list=parts.filterNot { it.key in ids }.toMutableList()
+        return DataInputStream(patch.inputStream()).use { input ->
+            val schema=input.readInt()
+            require(schema in 1..2)
+            fun sized(max:Int)=ByteArray(input.readInt().also { require(it in 0..max) }).also { input.readFully(it) }
+            val h=if(schema==1) header(4,input.readInt()-10) else sized(10)
+            val ext=if(schema==1) byteArrayOf() else sized(10)
+            val tail=if(input.readBoolean()) ByteArray(128).also { input.readFully(it) } else byteArrayOf()
+            require(tail.size==legacy.size)
+            val v=h.getOrNull(3)?.toInt() ?: 0
+            repeat(input.readInt().also { require(it in 0..ids.size) }) {
+                val pos=input.readInt()
+                val raw=sized(60000)
+                val key=canonical(String(raw,0,if(v==2) 3 else 4,Charsets.US_ASCII),v)
+                require(key in ids)
+                list.add(pos,Part(key,0,raw.size,raw))
+            }
+            require(input.available()==0)
+            Mp3Stream(source,audio,audioEnd,h,ext,list,tail).also {
+                check(it.hash()==expected) { "Cannot reconstruct original file exactly" }
+            }
+        }
+    }
+
+    private fun render(out:OutputStream) {
+        val buffer=ByteArray(262144)
+        RandomAccessFile(source,"r").use { f ->
+            out.write(header)
+            out.write(extra)
+            for(part in parts) {
+                if(part.data!=null) out.write(part.data) else copy(f,part.offset,part.size.toLong(),out,buffer)
+            }
+            var padding=capacity-extra.size-parts.sumOf { it.size }
+            require(padding>=0)
+            buffer.fill(0)
+            while(padding>0) {
+                val n=minOf(padding,buffer.size)
+                out.write(buffer,0,n); padding-=n
+            }
+            if(footer) out.write("3DI".toByteArray()+header.copyOfRange(3,10))
+            copy(f,audio,audioEnd-audio,out,buffer)
+            out.write(legacy)
+        }
+    }
+    fun hash()=digest(::render)
+    fun replace(expected:String,candidate:String,stamp:Long) {
+        val tmp=File.createTempFile(".gonesmart-tags-",".tmp",source.parentFile)
+        try {
+            FileOutputStream(tmp).use { render(it); it.fd.sync() }
+            check(tmp.setLastModified(stamp) && hash(tmp)==candidate) { "Staged file verification failed" }
+            val reopened=open(tmp)
+            check(reopened.hash()==candidate) { "Staged MP3 did not reopen" }
+            for(part in parts) if(part.data!=null) {
+                val match=checkNotNull(reopened.selected(part.key))
+                check(reopened.data(match).contentEquals(part.data)) { "Frame verification failed" }
+            }
+            check(hash(source)==expected) { "File changed before commit" }
+            Files.move(tmp.toPath(),source.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
+            check(hash(source)==candidate) { "Atomic file verification failed" }
+        } finally { tmp.delete() }
+    }
+}

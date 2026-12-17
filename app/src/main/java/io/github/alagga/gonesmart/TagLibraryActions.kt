@@ -99,7 +99,7 @@ internal class TagLibraryActions(
                         val difference=if(indexed!=null && indexed!=previous) " (GMMP: ${indexed.ifBlank { "empty" }})" else ""
                         "$field · ${plan.origins[field]}\n${previous.ifBlank { "empty" }}$difference → ${value.ifEmpty { "remove" }}"
                     }
-                    ready.add(Work(track.filename+"\n"+track.folder+"\n"+summary,request))
+                    ready.add(Work(track.filename+" · "+verified.getString("format")+"\n"+track.folder+"\n"+summary,request))
                 } catch(e:Exception) {
                     skipped.add(track.filename+" · "+(e.message ?: "Cannot verify file"))
                     if(e.message?.contains("No GMMP response")==true) break
@@ -110,7 +110,7 @@ internal class TagLibraryActions(
             val excluded=if(skipped.isEmpty()) "" else "\n\nSkipped\n"+skipped.joinToString("\n")
             if(ready.isEmpty()) info("No changes available","No files were written.$excluded")
             else dialog("Write tags to ${ready.size} of ${plans.size} files?")
-                .setMessage("This changes your MP3 files and GMMP library. Each track is backed up separately before writing. Close the GMMP tag editor. Keep GoneSmart open.\n\n"+
+                .setMessage("This changes your MP3 files and GMMP library, including playing or queued tracks. Files without ID3v2 gain a v2.4 tag. Each track is backed up separately before writing. Close the GMMP tag editor. Keep GoneSmart open.\n\n"+
                     ready.joinToString("\n\n") { it.label }+excluded)
                 .setNegativeButton("Cancel",null)
                 .setPositiveButton("Write tags") { _,_->execute("library-apply",ready) }.show()
