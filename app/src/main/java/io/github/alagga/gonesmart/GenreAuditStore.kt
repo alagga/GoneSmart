@@ -24,7 +24,7 @@ internal class GenreAuditStore private constructor(context: Context, metadata: B
     data class State(val token: String, val mode: String, val status: String, val error: String,
                      val total: Int, val done: Int, val blocked: Int) {
         fun summary() = mode + " · " + done + " / " + total + " checked · " +
-            status.lowercase(java.util.Locale.ROOT) + (if (blocked > 0) " · " + blocked + " identity blocked" else "") +
+            (if(status=="RUNNING" && error.isNotBlank()) "waiting" else status.lowercase(java.util.Locale.ROOT)) + (if (blocked > 0) " · " + blocked + " identity blocked" else "") +
             (if (error.isNotBlank()) "\n" + error else "")
     }
     override fun onCreate(db: SQLiteDatabase) {
@@ -52,10 +52,11 @@ internal class GenreAuditStore private constructor(context: Context, metadata: B
         db.beginTransaction()
         try {
             db.delete("queue", null, null)
-            db.delete("cache", if (fresh) null else "time < ?", if (fresh) null else arrayOf((System.currentTimeMillis()-TTL).toString()))
+            db.delete("cache", "time < ?", arrayOf((System.currentTimeMillis()-TTL).toString()))
             for (q in queries) {
                 db.insertOrThrow("queue", null, cv("qkey" to q.key,"artist" to q.artist,"title" to q.title))
             }
+            if(fresh) db.execSQL("DELETE FROM cache WHERE qkey IN (SELECT qkey FROM queue)")
             db.execSQL("UPDATE queue SET done=1 WHERE qkey IN (SELECT qkey FROM cache)")
             db.insertWithOnConflict("state", null, cv("id" to "1","token" to token,"mode" to mode,
                 "status" to "RUNNING","error" to "","blocked" to blocked.toString()), SQLiteDatabase.CONFLICT_REPLACE)

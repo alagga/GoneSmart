@@ -33,4 +33,18 @@ class MusicBrainzAuditDiagnosticsTest {
         assertTrue(detail.contains("content=other"))
         assertFalse(detail.contains("private.example"))
     }
+    @Test fun connectionDropAfter503UsesOnlyRemainingRetry() {
+        val io=java.io.IOException()
+        assertEquals(3000L,MusicBrainzAuditDiagnostics.shortRetryMs(503,"search",1000,0))
+        assertEquals(8000L,MusicBrainzAuditDiagnostics.transportRetryMs(io,1))
+        assertNull(MusicBrainzAuditDiagnostics.transportRetryMs(io,2))
+        assertNull(MusicBrainzAuditDiagnostics.transportRetryMs(javax.net.ssl.SSLException("tls"),0))
+        assertNull(MusicBrainzAuditDiagnostics.transportRetryMs(java.net.ProtocolException(),0))
+        assertNull(MusicBrainzAuditDiagnostics.transportRetryMs(InterruptedException(),0))
+        var gap=2200L
+        repeat(10) { gap=MusicBrainzAuditDiagnostics.requestGap(gap,false) }
+        assertEquals(9000L,gap)
+        repeat(30) { gap=MusicBrainzAuditDiagnostics.requestGap(gap,true) }
+        assertEquals(2200L,gap)
+    }
 }

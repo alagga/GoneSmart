@@ -540,7 +540,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("LIBRARY TOOLS"))
         container.addView(infoCard(
             title = "ID3 Tag Checker",
-            body = "Check artist, title, album and other metadata. Review local findings, then compare with MusicBrainz. Read-only preview."
+            body = "Review and edit MP3 tags, compare with MusicBrainz and undo saved changes."
         ).apply {
             isClickable = true
             isFocusable = true
@@ -551,7 +551,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(12))
         container.addView(infoCard(
             title = "Genre Checker",
-            body = "Clean local genre tags, then check missing, invalid or all genres on Last.fm. Read-only preview."
+            body = "Review genre tags, compare with Last.fm and save selected corrections."
         ).apply {
             isClickable = true
             isFocusable = true

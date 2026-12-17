@@ -24,6 +24,8 @@ internal class TagLibraryActions(
         val pending get()=last.getString("state")=="pending"
         val label get()=base.getString("filename")+"\n"+base.getString("path").substringBeforeLast('/')
     }
+    @Volatile private var stopRequested=false
+    fun stopAfterFile() { stopRequested=true }
     private val root=TagLedger.root(activity)
     private fun uuid()=UUID.randomUUID().toString()
     private fun dialog(title:String)=AlertDialog.Builder(activity).setTitle(title)
@@ -35,6 +37,7 @@ internal class TagLibraryActions(
     }
     private fun <T> task(label:String, action:()->T, done:(T)->Unit) {
         if(busy()) return
+        stopRequested=false
         start(label)
         executor.execute {
             val result=runCatching(action)
@@ -80,7 +83,7 @@ internal class TagLibraryActions(
             val ready=mutableListOf<Work>()
             val skipped=mutableListOf<String>()
             for((i,plan) in plans.withIndex()) {
-                if(activity.isDestroyed) break
+                if(activity.isDestroyed || stopRequested) break
                 val track=plan.track
                 post { progress("Checking files",i+1,plans.size) }
                 try {
@@ -102,38 +105,40 @@ internal class TagLibraryActions(
                     ready.add(Work(track.filename+" · "+verified.getString("format")+"\n"+track.folder+"\n"+summary,request))
                 } catch(e:Exception) {
                     skipped.add(track.filename+" · "+(e.message ?: "Cannot verify file"))
-                    if(e.message?.contains("No GMMP response")==true) break
+                    if(e.message?.contains("No GMMP response")==true) throw e
                 }
             }
             ready to skipped
         }) { (ready,skipped) ->
-            val excluded=if(skipped.isEmpty()) "" else "\n\nSkipped\n"+skipped.joinToString("\n")
-            if(ready.isEmpty()) info("No changes available","No files were written.$excluded")
+            if(stopRequested) info("Check stopped","No files were written. Your selection is kept.")
+            else if(ready.isEmpty()) info("No changes available","No files were written.\n"+skipped.take(20).joinToString("\n"))
             else {
-                val hint=if(BuildConfig.DEBUG) "Check GMMP tests the native writer on private copies only. It needs space for one full file at a time.\n\n" else ""
-                dialog("Write tags to ${ready.size} of ${plans.size} files?")
-                .setMessage("This changes your MP3 files and GMMP library, including playing or queued tracks. Files without ID3v2 gain a v2.4 tag. Each track is backed up separately before writing. Close the GMMP tag editor. Keep GoneSmart open.\n\n"+
-                    hint+ready.joinToString("\n\n") { it.label }+excluded)
-                .setNegativeButton("Cancel",null)
-                .apply { if(BuildConfig.DEBUG) setNeutralButton("Check GMMP") { _,_->checkCopies(ready) } }
-                .setPositiveButton("Write tags") { _,_->execute("library-apply",ready) }.show()
+                val summary="Review changes · ${ready.size} files"
+                val warning="Original tags are backed up for each MP3. Playing and queued tracks are included. Close the GMMP tag editor and keep GoneSmart open."
+                val skip=if(skipped.isEmpty()) "" else "\nSkipped ${skipped.size} files."
+                // A virtualized list keeps large batches out of a single TextView.
+                val entries=ready.map { it.label.substringBefore('\n') }+skipped.map { "Skipped · "+it.substringBefore(" · ") }
+                val preview=dialog(summary+" · tap for details").setItems(entries.toTypedArray(),null)
+                    .setNegativeButton("Cancel",null)
+                    .setPositiveButton("Continue") { _,_->
+                        dialog("Write tags to ${ready.size} files?").setMessage(warning+skip)
+                            .setNegativeButton("Cancel",null)
+                            .setPositiveButton("Write tags") { _,_->execute("library-apply",ready) }.show()
+                    }.create()
+                preview.setOnShowListener {
+                    preview.listView.setOnItemClickListener { _,_,index,_ ->
+                        info("Tag changes",ready.getOrNull(index)?.label ?: skipped[index-ready.size])
+                    }
+                }
+                if(ready.size+skipped.size<=10) {
+                    dialog("Write tags to ${ready.size} files?").setMessage(warning+"\n\n"+
+                        ready.joinToString("\n\n") { it.label }+
+                        if(skipped.isEmpty()) "" else "\n\nSkipped\n"+skipped.joinToString("\n"))
+                        .setNegativeButton("Cancel",null)
+                        .setPositiveButton("Write tags") { _,_->execute("library-apply",ready) }.show()
+                } else preview.show()
             }
         }
-    }
-
-    private fun checkCopies(work:List<Work>) {
-        task("Checking private copies", {
-            val messages=mutableListOf<String>()
-            for((i,w) in work.withIndex()) {
-                if(activity.isDestroyed) break
-                post { progress("Checking private copies",i+1,work.size) }
-                val result=try { call("library-native-check",w.payload) }
-                    catch(e:Exception) { "Check stopped · "+(e.message ?: "No result") }
-                messages.add(w.label.substringBefore('\n')+"\n"+result)
-                if(result.contains("No GMMP response")) break
-            }
-            messages.joinToString("\n\n")
-        }) { info("GMMP · Private copies",it) }
     }
 
     private fun execute(command:String,work:List<Work>) {
@@ -143,13 +148,14 @@ internal class TagLibraryActions(
             "library-undo" -> "Undoing changes"
             else -> "Recovering files"
         }
+        stopRequested=false
         start(label)
         executor.execute {
             val changed=mutableSetOf<String>()
             val messages=mutableListOf<String>()
             var completed=0
             for((i,w) in work.withIndex()) {
-                if(activity.isDestroyed) break
+                if(activity.isDestroyed || stopRequested) break
                 post { progress(label,i,work.size) }
                 try {
                     val state=call(command,w.payload)
@@ -166,9 +172,10 @@ internal class TagLibraryActions(
             val summary="$label · $completed of ${work.size} completed"
             post {
                 finish(summary,changed)
-                val hint=if(completed<work.size) "Stopped. Later files were left untouched. Check Undo history before retrying."
+                val hint=if(stopRequested && completed<work.size && messages.size==completed) "Stopped between files. Completed changes remain in Undo history."
+                    else if(completed<work.size) "Stopped. Later files were left untouched. Check Undo history before retrying."
                     else "Check Undo history for details. Rescan to refresh changed tracks."
-                info(summary,hint+"\n\n"+messages.joinToString("\n"))
+                info(summary,hint+"\n\n"+messages.takeLast(12).joinToString("\n"))
             }
         }
     }

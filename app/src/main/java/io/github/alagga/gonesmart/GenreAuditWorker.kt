@@ -19,7 +19,8 @@ class GenreAuditWorker(context: Context, params: WorkerParameters) : Worker(cont
     companion object {
         private const val NAME = "gonesmart_genre_audit"
         private fun name(metadata: Boolean) = if (metadata) "gonesmart_metadata_audit" else NAME
-        private fun request(token: String, metadata: Boolean) = OneTimeWorkRequest.Builder(GenreAuditWorker::class.java)
+        private fun request(token: String, metadata: Boolean, delayMs:Long=0) = OneTimeWorkRequest.Builder(GenreAuditWorker::class.java)
+            .setInitialDelay(delayMs,TimeUnit.MILLISECONDS)
             .setInputData(workDataOf("token" to token,"metadata" to metadata))
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
@@ -48,20 +49,21 @@ class GenreAuditWorker(context: Context, params: WorkerParameters) : Worker(cont
             return Result.success()
         }
         notifyProgress()
-        if (metadata && cooldown.getLong("musicbrainz_until",0L) > System.currentTimeMillis()) {
-            if (runAttemptCount >= 5) {
-                val reason = "MusicBrainz cooldown still active; resume after the service recovers"
-                store.finish(token,"FAILED",reason)
-                notifyProgress()
-                return Result.failure(workDataOf("reason" to reason))
-            }
-            store.retryNotice(token,"MusicBrainz requested a cooldown; waiting to retry")
+        fun continueLater(wait:Long,notice:String):Result {
+            if(isStopped || !store.active(token)) return Result.success()
+            store.retryNotice(token,notice)
             notifyProgress()
-            return Result.retry()
+            return try {
+                WorkManager.getInstance(applicationContext).enqueueUniqueWork(name(metadata),
+                    ExistingWorkPolicy.APPEND_OR_REPLACE,request(token,metadata,wait)).result.get(15,TimeUnit.SECONDS)
+                Result.success()
+            } catch (_:Exception) { Result.retry() }
         }
+        val remaining=cooldown.getLong("musicbrainz_until",0L)-System.currentTimeMillis()
+        if(metadata && remaining>0) return continueLater(remaining,"Waiting for MusicBrainz to accept requests")
         Log.i("GoneSmart","OnlineAudit | "+label+" chunk start; done="+state?.done+" / "+state?.total+"; attempt="+runAttemptCount)
         val provider = LastFmClient(BuildConfig.LASTFM_API_KEY)
-        val musicBrainz = MusicBrainzAuditClient()
+        val musicBrainz = MusicBrainzAuditClient { !isStopped && store.active(token) }
         if (!metadata && !provider.isConfigured()) {
             val reason = "Last.fm API key not configured"
             store.finish(token,"FAILED",reason)
@@ -105,8 +107,16 @@ class GenreAuditWorker(context: Context, params: WorkerParameters) : Worker(cont
                     Log.w("GoneSmart","OnlineAudit | MusicBrainz refusal zone="+e.zone+"; cooldownMs="+wait)
                     cooldown.edit().putLong("musicbrainz_until",System.currentTimeMillis()+wait).commit()
                 }
+                // WorkManager counts attempts per worker, even after successful
+                // queries. Start a fresh budget only when progress was committed.
+                val notice=if(e is MusicBrainzAuditClient.HttpError) "MusicBrainz is busy. Will retry automatically."
+                    else "Waiting for $label. Will retry automatically."
+                if(metadata && temporary && completed>0) {
+                    val wait=if(e is MusicBrainzAuditClient.HttpError) maxOf(60000L,e.retryAfterMs) else 30000L
+                    return continueLater(wait,notice)
+                }
                 if (temporary && runAttemptCount < 5) {
-                    store.retryNotice(token,reason + " · automatic retry scheduled")
+                    store.retryNotice(token,notice)
                     notifyProgress()
                     return Result.retry()
                 }

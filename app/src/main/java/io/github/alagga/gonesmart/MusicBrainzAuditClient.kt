@@ -10,7 +10,11 @@ import java.net.URLEncoder
 import java.text.Normalizer
 
 /** Only complete exact artist/title candidates, no fuzzy or base-title fallback. */
-internal class MusicBrainzAuditClient {
+internal class MusicBrainzAuditClient(private val active:()->Boolean = { true }) {
+    private var gap=2200L
+    private fun ensureActive() {
+        if(Thread.currentThread().isInterrupted || !active()) throw InterruptedException()
+    }
     companion object {
         private val rateLock = Any()
         private var lastRequest = 0L
@@ -39,28 +43,34 @@ internal class MusicBrainzAuditClient {
         is java.net.SocketTimeoutException -> "MusicBrainz request timed out"
         is java.net.UnknownHostException -> "MusicBrainz host could not be reached"
         is javax.net.ssl.SSLException -> "MusicBrainz secure connection failed"
+        is java.net.ProtocolException -> "MusicBrainz returned an invalid response"
         is java.io.IOException -> "MusicBrainz network connection failed"
         is org.json.JSONException -> "MusicBrainz returned an unreadable response"
         else -> "MusicBrainz request failed ("+e.javaClass.simpleName+")"
     }
-    // The operator recommends retrying transient global/search refusals.
-    // Retry only short server-specified waits, at most twice per request.
-    // Do not retry application/IP-specific refusals here.
     private fun request(stage: MusicBrainzAuditDiagnostics.Stage, path: String): JSONObject {
         repeat(3) { attempt ->
-            try { return requestOnce(stage,path) }
-            catch (e: HttpError) {
-                val wait = MusicBrainzAuditDiagnostics.shortRetryMs(e.status,e.zone,e.retryAfterMs,attempt)
-                    ?: throw e
-                Log.i("GoneSmart","MB RETRY | stage="+stage.label+" | attempt="+(attempt+1)+" | waitMs="+wait)
-                Thread.sleep(wait)
+            ensureActive()
+            try {
+                val json=requestOnce(stage,path)
+                gap=MusicBrainzAuditDiagnostics.requestGap(gap,true)
+                return json
+            } catch (e: Exception) {
+                val delay=if(e is HttpError)
+                    MusicBrainzAuditDiagnostics.shortRetryMs(e.status,e.zone,e.retryAfterMs,attempt)
+                    else MusicBrainzAuditDiagnostics.transportRetryMs(e,attempt)
+                if(delay==null) throw e
+                gap=MusicBrainzAuditDiagnostics.requestGap(gap,false)
+                Log.i("GoneSmart","MB RETRY | stage="+stage.label+" | attempt="+(attempt+1)+" | waitMs="+delay+" | gapMs="+gap)
+                Thread.sleep(delay)
             }
         }
         error("Unreachable retry state")
     }
     private fun requestOnce(stage: MusicBrainzAuditDiagnostics.Stage, path: String): JSONObject = synchronized(rateLock) {
-        val delay = 2200L - (SystemClock.elapsedRealtime()-lastRequest)
+        val delay = gap - (SystemClock.elapsedRealtime()-lastRequest)
         if (delay > 0) Thread.sleep(delay)
+        ensureActive()
         lastRequest = SystemClock.elapsedRealtime()
         val started = SystemClock.elapsedRealtime()
         val conn = URL("https://musicbrainz.org/ws/2/"+path).openConnection() as HttpURLConnection
@@ -76,6 +86,7 @@ internal class MusicBrainzAuditClient {
             val status = conn.responseCode
             responseStatus = status
             if (status !in 200..299) {
+                conn.errorStream?.use { /* release any rejected response */ }
                 val header = conn.getHeaderField("Retry-After")?.trim().orEmpty()
                 val seconds = header.toLongOrNull()?.coerceIn(0L,86400L)
                 val date = if (seconds == null) runCatching {
@@ -94,7 +105,7 @@ internal class MusicBrainzAuditClient {
                 while (true) {
                     val n = r.read(buf)
                     if (n < 0) break
-                    if (out.length+n > 2_000_000) throw java.io.IOException("response too large")
+                    if (out.length+n > 2_000_000) throw java.net.ProtocolException("response too large")
                     out.append(buf,0,n)
                 }
                 out.toString()
@@ -105,7 +116,7 @@ internal class MusicBrainzAuditClient {
             json
         } catch (e: Exception) {
             if (e !is HttpError) Log.w("GoneSmart","MB FAILURE | stage="+stage.label+
-                " | status="+responseStatus+" | category="+MusicBrainzAuditDiagnostics.failureCategory(e)+
+                " | type="+e.javaClass.simpleName+" | status="+responseStatus+" | category="+MusicBrainzAuditDiagnostics.failureCategory(e)+
                 " | elapsedMs="+(SystemClock.elapsedRealtime()-started))
             throw e
         } finally { conn.disconnect() }
