@@ -27,11 +27,6 @@ internal object TagTestTransaction {
         atomicReplace(file,expected,data,timestamp)
     }
 
-    fun replaceLibrary(file: File, expected: String, data: ByteArray, timestamp: Long?) {
-        check(TagDiagnosticId3.libraryFile(file.path) == file) { "Library file no longer eligible" }
-        atomicReplace(file,expected,data,timestamp)
-    }
-
     private fun atomicReplace(file: File, expected: String, data: ByteArray, timestamp: Long?) {
         check(hash(file.readBytes()) == expected) { "File changed since staging" }
         val temp = File.createTempFile(".gonesmart-tag-", ".tmp", file.parentFile)

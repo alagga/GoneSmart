@@ -38,6 +38,7 @@ internal object TagAuditLiveLibrary {
         var announcedRows: Int? = null
         var claimed = false
         val done = CountDownLatch(1)
+        @Volatile var lastContact = android.os.SystemClock.elapsedRealtime()
         val batches = sortedMapOf<Int, List<TagAuditTrack>>()
         var rows = 0
         var expectedChunks: Int? = null
@@ -92,6 +93,11 @@ internal object TagAuditLiveLibrary {
         return exchange(context,command,raw,summary,progress)
     }
 
+    private val keepAlive by lazy {
+        java.util.concurrent.ScheduledThreadPoolExecutor(1) { task ->
+            Thread(task,"GoneSmart-TagProgress").apply { isDaemon=true }
+        }.apply { removeOnCancelPolicy=true }
+    }
     private val libraryCommands=setOf("library-review","library-apply","library-undo","library-recover","library-sync")
     fun library(context:Context,command:String,request:JSONObject):String {
         require(command in libraryCommands)
@@ -109,7 +115,11 @@ internal object TagAuditLiveLibrary {
             context.applicationContext.sendBroadcast(Intent(REQUEST).setPackage(GMMP)
                 .putExtra("nonce",session.nonce).putExtra("command",command).putExtra("writePayload",raw))
             check(session.acknowledged.await(12,TimeUnit.SECONDS)) { "No GMMP response. Restart GMMP and retry." }
-            check(session.done.await(180,TimeUnit.SECONDS)) { "No final response. Check Undo history before retrying." }
+            while(!session.done.await(30,TimeUnit.SECONDS)) {
+                check(android.os.SystemClock.elapsedRealtime()-session.lastContact<180000L) {
+                    "GMMP stopped responding. Check Undo history before retrying."
+                }
+            }
             val report = synchronized(this) { session.error?.let { error(it) }; session.writeReport ?: error("No test result") }
             session.writeSummary?.let(summary)
             return report
@@ -138,6 +148,8 @@ internal object TagAuditLiveLibrary {
                 return true
             }
             if (session.command != null) {
+                session.lastContact=android.os.SystemClock.elapsedRealtime()
+                if(intent.getBooleanExtra("libraryActive",false)) return session.command in libraryCommands
                 if(intent.hasExtra("ledger")) {
                     check(session.command in libraryCommands && session.command!="library-review")
                     TagLedger.save(TagLedger.root(context),checkNotNull(intent.getByteArrayExtra("ledger")))
@@ -273,9 +285,14 @@ internal object TagAuditLiveLibrary {
                 }
                 if (command != null) {
                     if(command in libraryCommands) {
-                        val outcome=runCatching {
-                            TagLibraryHost(app,owner,queue) { bytes -> send(Intent().putExtra("ledger",bytes)) }.run(command,raw)
-                        }
+                        val pulse=keepAlive.scheduleWithFixedDelay({
+                            runCatching { send(Intent().putExtra("libraryActive",true)) }
+                        },45,45,TimeUnit.SECONDS)
+                        val outcome=try {
+                            runCatching {
+                                TagLibraryHost(app,owner,queue) { bytes -> send(Intent().putExtra("ledger",bytes)) }.run(command,raw)
+                            }
+                        } finally { pulse.cancel(false) }
                         hostBusy.set(false)
                         released=true
                         outcome.fold({ send(Intent().putExtra("writeReport",it)) }, { error ->

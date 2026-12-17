@@ -41,7 +41,7 @@ internal object TagDiagnosticId3 {
         val file = File(path)
         if (!file.isAbsolute || (test && file.parentFile?.name != "Tests") ||
             (!test && (!path.startsWith("/storage/") || path.contains("/Android/", true) || path.any(Char::isISOControl))) || !file.name.endsWith(".mp3", true) ||
-            file.canonicalFile != file.absoluteFile || !file.isFile || file.length() !in 10L..MAX_FILE.toLong()) null else file
+            file.canonicalFile != file.absoluteFile || !file.isFile || file.length()<4 || (test && file.length() !in 10L..MAX_FILE.toLong())) null else file
     }.getOrNull()
 
     fun read(file: File): Snapshot {

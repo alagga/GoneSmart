@@ -1,0 +1,133 @@
+package io.github.alagga.gonesmart
+
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.file.Files
+import org.junit.Assert.*
+import org.junit.Test
+
+class Mp3StreamTest {
+    private val audio=byteArrayOf(-1,-5,-112,0)+ByteArray(4096){ (it%251).toByte() }
+    private fun header(v:Int,n:Int,flags:Int=0)=byteArrayOf(73,68,51,v.toByte(),0,flags.toByte(),
+        (n shr 21).toByte(),(n shr 14 and 127).toByte(),(n shr 7 and 127).toByte(),(n and 127).toByte())
+    private fun frame(v:Int,id:String,text:String):ByteArray {
+        val bytes=byteArrayOf(0)+text.toByteArray()
+        return id.toByteArray()+(if(v==2) byteArrayOf(0,0,bytes.size.toByte())
+            else byteArrayOf(0,0,0,bytes.size.toByte(),0,0))+bytes
+    }
+    private fun native():TagDiagnosticId3.Snapshot {
+        val body=frame(4,"TIT2","New title")+frame(4,"TPE1","New artist")+frame(4,"TDRC","2022")
+        val tag=TagDiagnosticId3.parse(header(4,body.size)+body+audio+legacy("New title",true))
+        return TagDiagnosticId3.parse(TagDiagnosticId3.setRemixer(tag,listOf("Rémi","東")))
+    }
+    private fun legacy(title:String,v11:Boolean)=ByteArray(128).apply {
+        "TAG".toByteArray().copyInto(this)
+        title.toByteArray().copyInto(this,3)
+        if(v11) this[126]=5
+        this[127]=17
+    }
+    private fun fixture(v:Int):ByteArray {
+        if(v==0) return audio
+        val body=frame(v,if(v==2) "TT2" else "TIT2","Old")+
+            frame(v,if(v==2) "PIC" else "APIC","image")+frame(v,if(v==2) "TYE" else if(v==3) "TYER" else "TDRC","1990")+ByteArray(12)
+        return header(v,body.size)+body+audio
+    }
+    private fun testFile(block:(File)->Unit) {
+        val dir=Files.createTempDirectory("mp3").toFile()
+        try { block(dir.resolve("track.mp3")) } finally { dir.deleteRecursively() }
+    }
+    private val ids=setOf("TIT2","TPE1","TDRC","TPE4")
+
+    @Test fun allVersionsWithAndWithoutLegacyAndPartialUndo()=testFile { file ->
+        for(v in listOf(0,2,3,4)) for(tail in listOf(byteArrayOf(),legacy("Old",false),legacy("Old",true))) {
+            val original=fixture(v)+tail
+            file.writeBytes(original)
+            val stamp=file.lastModified()
+            val old=Mp3Stream.open(file)
+            val hash=Mp3Stream.hash(file)
+            assertEquals(hash,old.hash())
+            val patch=old.patch(ids)
+            val next=old.apply(native(),ids)
+            assertEquals(hash,next.restore(ids,patch,hash).hash())
+            val written=next.hash()
+            file.inputStream().use { reader ->
+                next.replace(hash,written,stamp)
+                assertArrayEquals(original,reader.readBytes())
+            }
+            val current=Mp3Stream.open(file)
+            assertTrue(current.format.startsWith("ID3v2."+(if(v==0) 4 else v)))
+            assertEquals("New title",current.text("TIT2"))
+            assertEquals("2022",current.text("TDRC"))
+            assertTrue(current.text("TPE4")!!.contains("東"))
+            val partial=current.restore(ids,patch,hash).retain(current,ids-"TIT2")
+            val partialHash=partial.hash()
+            partial.replace(written,partialHash,stamp)
+            val now=Mp3Stream.open(file)
+            assertEquals(if(v==0) null else "Old",now.text("TIT2"))
+            assertEquals("New artist",now.text("TPE1"))
+            now.restore(ids,patch,hash).replace(partialHash,hash,stamp)
+            assertArrayEquals(original,file.readBytes())
+        }
+    }
+
+    @Test fun largeAudioAndArtworkAreStreamed()=testFile { file ->
+        val art=18*1024*1024
+        file.outputStream().use { out ->
+            out.write(header(3,10+art))
+            out.write("APIC".toByteArray()+byteArrayOf(1,32,0,0,0,0))
+        }
+        RandomAccessFile(file,"rw").use { f ->
+            f.seek(20L+art)
+            f.write(audio)
+            f.setLength(61L*1024*1024)
+        }
+        val original=Mp3Stream.hash(file)
+        val old=Mp3Stream.open(file)
+        val stamp=file.lastModified()
+        val patch=old.patch(ids)
+        val next=old.apply(native(),ids)
+        val hash=next.hash()
+        next.replace(original,hash,stamp)
+        val now=Mp3Stream.open(file)
+        assertEquals("New artist",now.text("TPE1"))
+        now.restore(ids,patch,original).replace(hash,original,stamp)
+        assertEquals(original,Mp3Stream.hash(file))
+    }
+
+    @Test fun existingVersionOnePatchStillRestores()=testFile { file ->
+        val original=fixture(4)
+        val old=TagDiagnosticId3.parse(original)
+        val patch=TagUndoPatch.capture(old,ids)
+        file.writeBytes(TagDiagnosticId3.mergeNative(old,native(),ids))
+        val expected=TagTestTransaction.hash(original)
+        assertEquals(expected,Mp3Stream.open(file).restore(ids,patch,expected).hash())
+    }
+
+    @Test fun unsynchronisedAndFooterTagsRoundTrip()=testFile { file ->
+        for(v in listOf(2,3,4)) {
+            val body=frame(v,if(v==2) "TT2" else "TIT2","Old")
+            val h=header(v,body.size,if(v==4) 16 else 128)
+            val footer=if(v==4) "3DI".toByteArray()+h.copyOfRange(3,10) else byteArrayOf()
+            file.writeBytes(h+body+footer+audio)
+            val old=Mp3Stream.open(file)
+            val orig=old.hash()
+            val next=old.apply(native(),ids)
+            val patch=old.patch(ids)
+            next.replace(orig,next.hash(),file.lastModified())
+            val current=Mp3Stream.open(file)
+            assertEquals("New title",current.text("TIT2"))
+            assertEquals(orig,current.restore(ids,patch,orig).hash())
+        }
+    }
+
+    @Test fun externalChangeCannotBeOverwritten()=testFile { file ->
+        file.writeBytes(fixture(3))
+        val old=Mp3Stream.open(file)
+        val next=old.apply(native(),ids)
+        val expected=old.hash()
+        val target=next.hash()
+        file.appendBytes(byteArrayOf(7))
+        assertThrows(IllegalStateException::class.java) { next.replace(expected,target,file.lastModified()) }
+        assertArrayEquals(fixture(3)+byteArrayOf(7),file.readBytes())
+    }
+}
