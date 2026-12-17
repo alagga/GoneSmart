@@ -29,6 +29,21 @@ class TagApplyPolicyTest {
         rejected { TagApplyPolicy.checked(listOf(edit().copy(filename="../Track.mp3"))) }
         rejected { TagApplyPolicy.checked(listOf(edit().copy(digest="wrong"))) }
     }
+    @Test fun manualEditorUsesTheExactIndexedTrackAndNeverInventsAProposal() {
+        val track=TagAuditTrack("7","copy.mp3","Title","Artist","Album","House","Album artist",
+            "Composer",2020,rawRemixer="Remix Artist")
+        val expected=listOf("Title","Artist","Album","Album artist","Composer","House","2020","Remix Artist")
+        TagApplyPolicy.fields.forEachIndexed { index,field ->
+            val item=TagApplyPolicy.manualField(track,field)
+            assertEquals(TagReviewPolicy.Key("7",field),item.key)
+            assertTrue(item.manualOnly)
+            assertEquals(expected[index],item.finding.before)
+            assertNull(item.finding.proposed)
+            assertFalse(TagAiReviewPolicy.eligible(item,null))
+        }
+        rejected { TagApplyPolicy.manualField(track,"Path") }
+    }
+
     @Test fun proofBindsBytesAndPath() {
         val bytes=byteArrayOf(1,2,3)
         val a=TagApplyPolicy.proof("/music/Tests/Track.mp3",bytes)

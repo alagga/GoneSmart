@@ -22,7 +22,7 @@ internal class TagLibraryActions(
     private data class History(val base:JSONObject,val last:JSONObject) {
         val fields get()=last.namesOf("remaining")
         val pending get()=last.getString("state")=="pending"
-        val label get()=base.getString("filename")
+        val label get()=base.getString("filename")+"\n"+base.getString("path").substringBeforeLast('/')
     }
     private val root=TagLedger.root(activity)
     private fun uuid()=UUID.randomUUID().toString()
@@ -99,7 +99,7 @@ internal class TagLibraryActions(
                         val difference=if(indexed!=null && indexed!=previous) " (GMMP: ${indexed.ifBlank { "empty" }})" else ""
                         "$field · ${plan.origins[field]}\n${previous.ifBlank { "empty" }}$difference → ${value.ifEmpty { "remove" }}"
                     }
-                    ready.add(Work(track.filename+"\n"+summary,request))
+                    ready.add(Work(track.filename+"\n"+track.folder+"\n"+summary,request))
                 } catch(e:Exception) {
                     skipped.add(track.filename+" · "+(e.message ?: "Cannot verify file"))
                     if(e.message?.contains("No GMMP response")==true) break

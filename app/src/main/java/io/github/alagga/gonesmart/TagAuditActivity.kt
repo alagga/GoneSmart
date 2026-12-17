@@ -25,9 +25,13 @@ class TagAuditActivity : AppCompatActivity() {
         val METADATA = listOf("Title", "Artist", "Album", "Album artist", "Composer", "Remixer", "Year")
         val ALL_FIELDS = (METADATA + "Genre").toSet()
     }
-    private data class Row(val track: TagAuditTrack, val findings: List<TagAuditFinding>, val query: TagAuditLookupPolicy.Query?) {
+    private data class Row(val track: TagAuditTrack, val findings: List<TagAuditFinding>, val query: TagAuditLookupPolicy.Query?,
+                           val manualFields: List<TagReviewPolicy.Item> = emptyList()) {
         val canLookup get() = query != null
-        val items = TagReviewPolicy.items(track, findings, ALL_FIELDS)
+        private val audited = TagReviewPolicy.items(track, findings, ALL_FIELDS)
+        val items = if(manualFields.isEmpty()) audited else audited + manualFields.filter { extra ->
+            audited.none { it.key == extra.key }
+        }
     }
     private data class ReviewRow(val track: TagAuditTrack, val items: List<TagReviewPolicy.Item>)
     private val worker = Executors.newSingleThreadExecutor()
@@ -155,6 +159,11 @@ class TagAuditActivity : AppCompatActivity() {
             setBusy(false)
             if(rows.isNotEmpty()) showResults()
         })
+        toolbar.menu.add("Edit a track").setOnMenuItemClickListener {
+            if(busy || testMode || rows.isEmpty()) Toast.makeText(this,"Complete a regular scan first.",Toast.LENGTH_SHORT).show()
+            else findTrack()
+            true
+        }
         toolbar.menu.add("Undo history").setOnMenuItemClickListener { libraryActions.history(); true }
         toolbar.menu.add("Tag history backups").setOnMenuItemClickListener { libraryActions.archive(); true }
         toolbar.menu.add("Export review report").setOnMenuItemClickListener {
@@ -379,7 +388,7 @@ class TagAuditActivity : AppCompatActivity() {
     private fun requested(item: TagReviewPolicy.Item) =
         inScope(item) && (testMode || genreMode || item.key.field in chosenFields)
     private fun activeCategory(item: TagReviewPolicy.Item): TagReviewPolicy.Category? {
-        if (!inScope(item)) return null
+        if (!inScope(item) || (item.manualOnly && item.key !in manual)) return null
         if (item.key in ignored) return TagReviewPolicy.Category.IGNORED
         if (!requested(item)) return TagReviewPolicy.Category.OPTIONAL
         aiDrafts[item.key]?.let { return it.category }
@@ -389,7 +398,7 @@ class TagAuditActivity : AppCompatActivity() {
     private fun proposed(item: TagReviewPolicy.Item): String? =
         manual[item.key] ?: item.finding.proposed.takeUnless { item.key in aiDrafts }
     private fun selectable(item: TagReviewPolicy.Item): Boolean =
-        inScope(item) && item.key !in ignored && (item.key !in aiDrafts || item.key in manual) &&
+        inScope(item) && (!item.manualOnly || item.key in manual) && item.key !in ignored && (item.key !in aiDrafts || item.key in manual) &&
             (proposed(item).isNullOrBlank() || proposed(item) != item.finding.before)
 
     private fun isRemoval(item: TagReviewPolicy.Item) =
@@ -727,6 +736,7 @@ class TagAuditActivity : AppCompatActivity() {
                                 .put("genre",row.track.genre).put("lookup",outcomes[row.track.key]))
                         }
                         for (item in row.items) {
+                            if (item.manualOnly && item.key !in drafts) continue
                             if (mode != (item.key.field == "Genre")) continue
                             val category = when {
                                 item.key in ignoredKeys -> "IGNORED"
@@ -755,12 +765,45 @@ class TagAuditActivity : AppCompatActivity() {
             }.show()
     }
 
+    private fun findTrack() {
+        val input=EditText(this).apply { hint="Title, filename, artist or folder"; setSingleLine(true) }
+        AlertDialog.Builder(this).setTitle("Find a scanned track").setView(input)
+            .setNegativeButton("Cancel",null).setPositiveButton("Search") { _,_ ->
+                val query=input.text.toString().trim()
+                val matches=rows.asSequence().filter { row ->
+                    val t=row.track
+                    query.isNotEmpty() && (t.filename.contains(query,true) || t.title.contains(query,true) ||
+                        t.artist.contains(query,true) || t.folder.contains(query,true))
+                }.take(101).toList()
+                if(matches.isEmpty() || matches.size>100) {
+                    Toast.makeText(this,if(matches.isEmpty()) "No match. Try another search." else "More than 100 matches. Narrow your search.",Toast.LENGTH_LONG).show()
+                    findTrack()
+                } else AlertDialog.Builder(this).setTitle("Choose the exact file")
+                    .setItems(matches.map { it.track.filename+"\n"+it.track.folder }.toTypedArray()) { _,i ->
+                        val chosen=matches[i]
+                        val track=chosen.track
+                        val fields=if(genreMode) listOf("Genre") else METADATA
+                        val all=fields.map { field ->
+                            chosen.items.firstOrNull { it.key.field==field } ?: TagApplyPolicy.manualField(track,field)
+                        }
+                        showDetails(ReviewRow(track,all))
+                    }.setNegativeButton("Cancel",null).show()
+            }.show()
+    }
+
+    private fun retainManual(item:TagReviewPolicy.Item) {
+        if(item.manualOnly) rows=rows.map { row ->
+            if(row.track.key!=item.key.track || row.items.any { it.key==item.key }) row
+            else row.copy(manualFields=row.manualFields+item)
+        }
+    }
+
     private fun showDetails(row: ReviewRow) {
         removeDetail()
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(skin.text(row.track.artist.ifBlank { "Unknown artist" } + " — " +
             row.track.title.ifBlank { row.track.filename }, 18f, LibraryToolUi.TEXT, true))
-        content.addView(skin.text(row.track.filename, 12f))
+        content.addView(skin.text(row.track.filename+"\n"+row.track.folder, 12f))
         content.addView(skin.text(if(testMode) "Test copy only. Drafts are written after you confirm Set tags."
             else "These values come from GMMP. Set tags checks the files before you confirm."))
         for (item in row.items) {
@@ -786,7 +829,8 @@ class TagAuditActivity : AppCompatActivity() {
                         if (!selected.add(item.key)) selected.remove(item.key)
                         refreshDetails(row)
                     })
-                    card.addView(skin.buttonRow(
+                    if(item.manualOnly) card.addView(skin.button("Enter value") { editValue(row,item) })
+                    else card.addView(skin.buttonRow(
                         skin.button("Enter value") { editValue(row, item) },
                         skin.button("Ignore") {
                             ignored.add(item.key); selected.remove(item.key); manual.remove(item.key); aiDrafts.remove(item.key)
@@ -795,7 +839,7 @@ class TagAuditActivity : AppCompatActivity() {
                     ))
                     if((item.key.field in setOf("Genre","Remixer") || testMode && item.key.field=="Album") && item.finding.before.isNotBlank())
                         card.addView(skin.button("Remove tag") {
-                            manual[item.key]="";aiDrafts.remove(item.key);selected.add(item.key);refreshDetails(row)
+                            retainManual(item);manual[item.key]="";aiDrafts.remove(item.key);selected.add(item.key);refreshDetails(row)
                         })
                     if (item.key in manual || item.key in aiDrafts) card.addView(skin.button("Remove review draft") {
                         manual.remove(item.key); aiDrafts.remove(item.key); selected.remove(item.key); refreshDetails(row)
@@ -838,7 +882,7 @@ class TagAuditActivity : AppCompatActivity() {
                 if (value == null || value == item.finding.before) {
                     field.error = "Enter a valid, different value"
                 } else {
-                    manual[item.key] = value; aiDrafts.remove(item.key); selected.add(item.key); dialog.dismiss(); refreshDetails(row)
+                    retainManual(item);manual[item.key] = value; aiDrafts.remove(item.key); selected.add(item.key); dialog.dismiss(); refreshDetails(row)
                 }
             }
         }
@@ -1028,7 +1072,10 @@ class TagAuditActivity : AppCompatActivity() {
                     row.findings.filter { it.field == field }) selected.remove(key)
             }
         }
-        rows = combined.first
+        rows = combined.first.map { row ->
+            val extras=old[row.track.key]?.manualFields.orEmpty().filter { it.key in manual }
+            if(extras.isEmpty()) row else row.copy(manualFields=extras)
+        }
         lookupOutcomes.clear(); lookupOutcomes.putAll(combined.second)
         genreLookupSummary = state?.summary().orEmpty()
     }

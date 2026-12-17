@@ -13,6 +13,14 @@ internal object TagApplyPolicy {
     fun proof(path:String,bytes:ByteArray):String = TagTestTransaction.hash(
         (path+"\u0000"+TagTestTransaction.hash(bytes)).toByteArray(Charsets.UTF_8))
 
+    fun manualField(track:TagAuditTrack,field:String):TagReviewPolicy.Item {
+        require(field in fields)
+        val current=if(field=="Remixer") track.rawRemixer.orEmpty() else baseline(track)[indexedFields.indexOf(field)]
+        return TagReviewPolicy.Item(TagReviewPolicy.Key(track.key,field),
+            TagAuditFinding(field,current,null,"Enter a value to create a draft.",TagAuditConfidence.REVIEW),
+            TagReviewPolicy.Category.OPTIONAL,manualOnly=true)
+    }
+
     fun baseline(track: TagAuditTrack) = listOf(track.title,track.artist,track.album,track.albumArtist,
         track.composer,track.genre,track.year.toString())
 

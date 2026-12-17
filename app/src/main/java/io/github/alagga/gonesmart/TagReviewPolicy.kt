@@ -8,7 +8,7 @@ internal object TagReviewPolicy {
         OPTIONAL("Not requested"), SELECTED("Selected changes"), IGNORED("Ignored"), TEST("Test copies")
     }
     data class Key(val track: String, val field: String)
-    data class Item(val key: Key, val finding: TagAuditFinding, val category: Category)
+    data class Item(val key: Key, val finding: TagAuditFinding, val category: Category, val manualOnly: Boolean = false)
 
     fun items(track: TagAuditTrack, findings: List<TagAuditFinding>, fields: Set<String>): List<Item> {
         val grouped = findings.groupBy { it.field }.toMutableMap()
