@@ -136,6 +136,13 @@ internal object TagAuditLiveLibrary {
             if (intent.getBooleanExtra("ack", false)) {
                 if (session.claimed || intent.getStringExtra("command") != session.command ||
                     intent.getStringExtra("payloadHash") != session.payloadHash) return false
+                if(session.command in libraryCommands &&
+                    !TagAuditTransferPolicy.compatible(BuildConfig.GIT_REVISION,intent.getStringExtra("moduleRevision"))) {
+                    session.error="GMMP is using a different GoneSmart version. Force-stop GMMP, reopen it and retry."
+                    session.acknowledged.countDown()
+                    session.done.countDown()
+                    return false
+                }
                 session.claimed = true
                 session.acknowledged.countDown()
                 session.progress("Connected to GMMP · reading library…", 0, 0)
@@ -282,7 +289,7 @@ internal object TagAuditLiveLibrary {
         executor.execute {
             var released=false
             try {
-                send(Intent().putExtra("ack", true).apply { if (command != null) {
+                send(Intent().putExtra("ack", true).putExtra("moduleRevision",BuildConfig.GIT_REVISION).apply { if (command != null) {
                     putExtra("command",command)
                     putExtra("payloadHash",TagTestTransaction.hash(raw.toByteArray(Charsets.UTF_8)))
                 } })

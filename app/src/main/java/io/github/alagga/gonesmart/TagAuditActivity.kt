@@ -54,6 +54,8 @@ class TagAuditActivity : AppCompatActivity() {
     private lateinit var screen: LinearLayout
     private lateinit var toolbar: MaterialToolbar
     private lateinit var body: LinearLayout
+    private lateinit var scanOptions: LinearLayout
+    private lateinit var scanHint: TextView
     private lateinit var setup: ScrollView
     private lateinit var results: LinearLayout
     private var detail: ScrollView? = null
@@ -189,15 +191,17 @@ class TagAuditActivity : AppCompatActivity() {
         toolbar.setOnMenuItemClickListener(null)
         body = skin.body(screen)
         val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        controls.addView(skin.text(if(genreMode) "Genres" else "Local scan", 22f, LibraryToolUi.TEXT, true))
-        controls.addView(skin.text("Scan your GMMP library, then review suggestions. Files change only after confirmation."))
+        scanOptions=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        controls.addView(scanOptions)
+        scanOptions.addView(skin.text(if(genreMode) "Genres" else "Local scan", 22f, LibraryToolUi.TEXT, true))
+        scanOptions.addView(skin.text("Scan your GMMP library, then review suggestions. Files change only after confirmation."))
         fieldButton = skin.button("Tag fields") { chooseFields() }
-        controls.addView(fieldButton)
+        scanOptions.addView(fieldButton)
         fieldButton.visibility = if (genreMode) View.GONE else View.VISIBLE
         scan = skin.button("Scan library", primary = true) { confirmScan(false) }
         genreScan = skin.button("Scan genres", primary = true) { confirmScan(true) }
-        controls.addView(scan)
-        controls.addView(genreScan)
+        scanOptions.addView(scan)
+        scanOptions.addView(genreScan)
         scan.visibility = if (genreMode) View.GONE else View.VISIBLE
         genreScan.visibility = if (genreMode) View.VISIBLE else View.GONE
         onlineControl = skin.button(onlineTitle) { lookupGenres() }
@@ -265,7 +269,8 @@ class TagAuditActivity : AppCompatActivity() {
                 }.show()
             true
         }
-        controls.addView(skin.text("Optional · Compare results with $providerName after scanning."))
+        scanHint=skin.text("Optional · Compare results with $providerName after scanning.")
+        controls.addView(scanHint)
         setup = ScrollView(this).apply { isFillViewport = false; addView(controls) }
         body.addView(setup, LinearLayout.LayoutParams(-1, -1))
 
@@ -1327,6 +1332,11 @@ class TagAuditActivity : AppCompatActivity() {
     }
     private fun setBusy(value: Boolean) {
         busy = value
+        val showScan=!(busy && writeBusy)
+        scanOptions.visibility=if(showScan) View.VISIBLE else View.GONE
+        scanHint.visibility=scanOptions.visibility
+        toolbar.menu.setGroupVisible(0,showScan)
+        if(!showScan) setup.scrollTo(0,0)
         updateFields()
         genreScan.isEnabled = !busy
         onlineControl.isEnabled = !busy

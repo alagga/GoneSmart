@@ -342,3 +342,7 @@ See ID3_TAG_CHECKER.md for pre-journal exclusions, short-write images and Solved
 ### 2026-12-18 · Streaming range journal
 
 The 2 MiB shortcut cap is removed. See ID3_TAG_CHECKER.md for v1 recovery and v2 streaming. JVM coverage includes 5 MiB shifted artwork, torn writes, altered journal rejection and unchanged 4 MiB artwork with exact undo. Actual SD performance requires device measurement.
+
+### 2026-12-18 · Matched process versions
+
+After restarting GMMP on f7d4653, 12 of 14 approved files failed the preview comparison before staging. Two verified range writes succeeded. The specific differing component is unknown. Check preview mismatch and skipped reason logs on the next run. Device UI acceptance remains pending.

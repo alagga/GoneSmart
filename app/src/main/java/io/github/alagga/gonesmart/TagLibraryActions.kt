@@ -129,6 +129,12 @@ internal class TagLibraryActions(
                             .put("edit",TagApplyJson.encode(listOf(edit))).put("origin",JSONObject(plan.origins).toString())
                         Check(plan,edit,request)
                     } catch(e:Exception) {
+                        val reason=when {
+                            !track.filename.endsWith(".mp3",true) -> "not-mp3"
+                            track.testWriteProof==null -> "missing-scan-identity"
+                            else -> "invalid-edit"
+                        }
+                        android.util.Log.i("GoneSmart","TagLibrary | preview skipped=$reason")
                         skipped.add(track.filename+" · "+(e.message ?: "Cannot verify file"))
                         null
                     }
@@ -156,7 +162,7 @@ internal class TagLibraryActions(
                         skipped.add(track.filename+" · "+verified.getString("error"))
                         continue
                     }
-                    request.put("proof",verified.getString("proof"))
+                    request.put("proof",verified.getString("proof")).put("checks",verified.getJSONObject("checks"))
                     val raw=verified.getJSONObject("raw")
                     val summary=plan.values.filterKeys { raw.has(it) }.entries.joinToString("\n") { (field,value) ->
                         val previous=raw.getString(field)

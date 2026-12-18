@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TagAuditTransferPolicyTest {
+    @Test fun rejectMissingOrDifferentModuleBeforeAcceptingLibraryWork() {
+        assertTrue(TagAuditTransferPolicy.compatible("f7d4653fffc0","f7d4653fffc0"))
+        assertFalse(TagAuditTransferPolicy.compatible("f7d4653fffc0","18e823561d5f"))
+        assertFalse(TagAuditTransferPolicy.compatible("f7d4653fffc0",null))
+        assertFalse(TagAuditTransferPolicy.compatible("",""))
+    }
     @Test fun onlyActiveCapabilityMatches() {
         val active = java.util.UUID.randomUUID().toString()
         assertTrue(TagAuditTransferPolicy.validNonce(active))
