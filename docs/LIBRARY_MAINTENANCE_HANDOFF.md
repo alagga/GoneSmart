@@ -354,3 +354,7 @@ After restarting GMMP on f7d4653, 12 of 14 approved files failed the preview com
 ### 2026-12-18 · Solved file history
 
 891942d device log, 18:28–18:30 CET. 30 checked, 11 non-MP3, 12 already current, 7/7 verified range writes. Preview 42.51 s, confirmed batch 26.5 s including 18.77 s of source/candidate hashing. See ID3_TAG_CHECKER.md for per-file history, read-only selection and I/O changes. Compare acknowledgment, wait, bytes, SHA, preview and write times on similar storage. Test resuming the old review, one file with multiple tags, current-only rows, individual undo and stale history rejection. Confirm remaining tracks and drafts survive. Do not infer speed from emulator or unit tests.
+
+### Automatic format filtering
+
+Non-MP3 files appear once in Ignored in both review modes, even without findings. This is derived from the filename on every render, including resumed reviews. No manual ignore decision is stored. Read-only details remain available. Exclude unsupported formats from AI review, new online checks and imported decisions. An MP3 without scan evidence remains visible for rescan. Companion-only change, no new translations required. No new log events or writer changes.

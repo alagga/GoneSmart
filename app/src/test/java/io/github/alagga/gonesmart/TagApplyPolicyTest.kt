@@ -59,6 +59,10 @@ class TagApplyPolicyTest {
     @Test fun nonMp3AndMissingScanProofAreReadOnlyBeforeSelection() {
         val track=TagAuditTrack("7","copy.MP3","Title","Artist","Album","Genre",testWriteProof=digest)
         assertNull(TagApplyPolicy.readOnlyReason(track))
+        assertFalse(TagApplyPolicy.unsupportedFormat(track.copy(testWriteProof=null)))
+        for(name in listOf("song.m4a","song.M4A","song.mp3.flac","track.ogg","file")) {
+            assertTrue(TagApplyPolicy.unsupportedFormat(track.copy(filename=name)))
+        }
         assertNotNull(TagApplyPolicy.readOnlyReason(track.copy(filename="copy.flac")))
         assertNotNull(TagApplyPolicy.readOnlyReason(track.copy(testWriteProof=null)))
     }

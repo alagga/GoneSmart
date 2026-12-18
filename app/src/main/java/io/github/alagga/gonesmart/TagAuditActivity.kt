@@ -545,9 +545,11 @@ class TagAuditActivity : AppCompatActivity() {
         val seen=java.util.EnumSet.noneOf(TagReviewPolicy.Category::class.java)
         val counts=TagReviewPolicy.fileCounts(rows) { row ->
             seen.clear()
-            row.items.mapNotNullTo(seen,::activeCategory)
+            if(TagApplyPolicy.unsupportedFormat(row.track)) seen.add(TagReviewPolicy.Category.IGNORED)
+            else row.items.mapNotNullTo(seen,::activeCategory)
+            seen
         }
-        counts[TagReviewPolicy.Category.SOLVED]=rows.count { it.written.isNotEmpty() }
+        counts[TagReviewPolicy.Category.SOLVED]=rows.count { it.written.isNotEmpty() && !TagApplyPolicy.unsupportedFormat(it.track) }
         counts[TagReviewPolicy.Category.SELECTED] = TagReviewPolicy.selectedFiles(selected)
         return counts
     }
@@ -592,13 +594,18 @@ class TagAuditActivity : AppCompatActivity() {
         val totals = counts()
         summary.text = "${rows.size} tracks · ${totals[TagReviewPolicy.Category.SAFE] ?: 0} safe · ${totals[TagReviewPolicy.Category.REVIEW] ?: 0} to review"
         val solved = totals[TagReviewPolicy.Category.AI_SOLVED] ?: 0
+        if(category==TagReviewPolicy.Category.IGNORED) summary.text="Manually ignored findings and unsupported formats"
         if(category==TagReviewPolicy.Category.SOLVED) summary.text="Tap a file for changes and undo"
         if (solved > 0) summary.append(" · $solved AI solved")
         aiActions.visibility = if (!genreMode && category == TagReviewPolicy.Category.REVIEW) View.VISIBLE else View.GONE
         categoryButton.text = styledCategory(category, " (" + (totals[category] ?: 0) + ")  ▾")
         visible = if(category==TagReviewPolicy.Category.SOLVED)
-            rows.filter { it.written.isNotEmpty() }.map { ReviewRow(it.track,emptyList(),it) }
+            rows.filter { it.written.isNotEmpty() && !TagApplyPolicy.unsupportedFormat(it.track) }.map { ReviewRow(it.track,emptyList(),it) }
         else rows.mapNotNull { row ->
+            if(TagApplyPolicy.unsupportedFormat(row.track)) {
+                return@mapNotNull if(category==TagReviewPolicy.Category.IGNORED)
+                    ReviewRow(row.track,emptyList()) else null
+            }
             val items = row.items.filter(::shown)
             if (items.isEmpty()) null else ReviewRow(row.track, items)
         }
@@ -660,6 +667,7 @@ class TagAuditActivity : AppCompatActivity() {
             text.setSpan(android.text.style.ForegroundColorSpan(categoryColor(TagReviewPolicy.Category.SOLVED)),
                 start,text.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        if(TagApplyPolicy.unsupportedFormat(row.track)) text.append("\n").append(row.track.filename)
         if(row.track.key in readOnly) text.append("\n").append(TagApplyPolicy.readOnlyReason(row.track))
         row.items.forEach { item ->
             val c = activeCategory(item) ?: TagReviewPolicy.Category.OPTIONAL
@@ -714,6 +722,7 @@ class TagAuditActivity : AppCompatActivity() {
     }
 
     private fun aiCases(): List<TagAiReviewPolicy.Case> = rows.flatMap { row ->
+        if(TagApplyPolicy.unsupportedFormat(row.track)) return@flatMap emptyList()
         row.items.filter { item ->
             requested(item) && item.key !in manual && item.key !in ignored && TagAiReviewPolicy.eligible(item, aiDrafts[item.key])
         }.map { TagAiReviewPolicy.Case(row.track, it) }
@@ -807,13 +816,14 @@ class TagAuditActivity : AppCompatActivity() {
                             if (item.manualOnly && item.key !in drafts) continue
                             if (mode != (item.key.field == "Genre") && (mode || item.key !in drafts)) continue
                             val category = when {
-                                item.key in ignoredKeys -> "IGNORED"
+                                TagApplyPolicy.unsupportedFormat(row.track) || item.key in ignoredKeys -> "IGNORED"
                                 !mode && item.key.field !in fields -> "OPTIONAL"
                                 notes[item.key]?.solved == true -> TagReviewPolicy.Category.AI_SOLVED.name
                                 item.key in drafts || item.key in notes -> "REVIEW"
                                 else -> item.category.name
                             }
                             line(org.json.JSONObject().put("id", row.track.key)
+                                .put("autoIgnoredFormat",TagApplyPolicy.unsupportedFormat(row.track))
                                 .put("identity",row.track.testWriteProof)
                                 .put("filename", row.track.filename).put("title", row.track.title)
                                 .put("artist", row.track.artist).put("album", row.track.album)
@@ -1255,6 +1265,7 @@ class TagAuditActivity : AppCompatActivity() {
             listOf("Missing / uncertain metadata","All metadata")
         val scope = genreBaseRows
         fun eligible(index: Int,row: Row): Boolean {
+            if(TagApplyPolicy.unsupportedFormat(row.track)) return false
             if (genreMode) {
                 val key = TagReviewPolicy.Key(row.track.key,"Genre")
                 return key !in ignored && key !in manual &&

@@ -197,3 +197,7 @@ Solved belongs to the current review. Tapping a file opens the local receipt tim
 Use foreground delivery for interactive control messages, keeping disk-backed ledger acknowledgements separate. Read-only previews can overlap tag lookups but avoid competing sequential full scans on removable storage. Stream digests through bounded direct buffers. Reuse up to 512 KiB of original prefix per operation for inverse and candidate projection. Larger tags still stream. A remixer-only staging plan requires no decoder sample. Both full-file undo hashes are checked against the prior receipts in the same verification pass before staging. Partial restore still checks the full original separately. Preview group, acknowledgement and storage timings use the existing GoneSmart log tag without paths or tag values.
 
 Audit · Companion UI only, no new translations required. Same shared controls, native GMMP 4.2.1 writer, ledger protocol and companion event category. No change to release content, Auto-DJ or Date Added. Device timing and UI acceptance remain pending.
+
+### Automatic format filtering
+
+Non-MP3 files appear once in Ignored in both review modes, even without findings. This is derived from the filename on every render, including resumed reviews. No manual ignore decision is stored. Read-only details remain available. Exclude unsupported formats from AI review, new online checks and imported decisions. An MP3 without scan evidence remains visible for rescan. Companion-only change, no new translations required. No new log events or writer changes.
