@@ -276,4 +276,18 @@ class Mp3StreamTest {
         Mp3Stream.open(file).restore(title,patch,a).replace(b,a,file.lastModified())
         assertEquals(a,Mp3Stream.hash(file))
     }
+
+    @Test fun previewDetectsContentChangeEvenWithRestoredTimestamp()=testFile { file ->
+        val bytes=fixture(4)
+        file.writeBytes(bytes)
+        val stamp=file.lastModified()
+        val first=mutableMapOf<String,String>()
+        val a=Mp3Stream.open(file).reviewProof(stamp,first)
+        assertEquals(a,Mp3Stream.open(file).reviewProof(stamp))
+        RandomAccessFile(file,"rw").use { it.seek(500); it.write(bytes[500].toInt() xor 1) }
+        assertTrue(file.setLastModified(stamp))
+        val next=mutableMapOf<String,String>()
+        assertNotEquals(a,Mp3Stream.open(file).reviewProof(stamp,next))
+        assertEquals(setOf("content"),first.keys.filter { first[it]!=next[it] }.toSet())
+    }
 }

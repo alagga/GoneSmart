@@ -183,3 +183,7 @@ Solved is per current scan and counts tracks with verified writes. Only written 
 ### Streaming range journals (2026-12-18)
 
 This supersedes both previous prefix and changed-span limits. For a stable audio offset the host streams the rendered ID3 prefix against the source in blocks of at most 64 KiB. Only changed intervals and their two byte images go into a private, synced, digest-checked v2 journal. A terminator replaces the upfront count. Both validation and replay also stream v1 journals. The hash-bound pending record must be available before any mutation. Peak range buffer space is independent of artwork size. Temporary storage can approach twice the changed span size. Storage I/O failures during staging can fall back to full replacement. Layout changes, playback and uncertain queue status retain full replacement. Format constraints, selected text and undo receipt safety limits still apply.
+
+### Write progress and module revision
+
+Hide scan settings, hints and overflow actions during library operations. Keep progress and the applicable stop control. Library commands require an exact module revision in the ordered acknowledgement before the host may proceed. Force-stop and reopen GMMP after updating. Preview mismatches report changed components only (identity, layout, timestamp, sampled content). The compound proof still gates every apply. Diagnostic fields cannot authorize a write.

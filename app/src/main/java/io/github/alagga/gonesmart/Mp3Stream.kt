@@ -322,18 +322,27 @@ internal class Mp3Stream private constructor(
     // The three layouts share the same audio range. Hash the raw original,
     // prospective output and reconstructed original independently in one read.
     // Bind the UI to the tags it displayed. Full audio validation begins at apply.
-    fun reviewProof(stamp:Long)=digest { out ->
-        RandomAccessFile(source,"r").use { f ->
-            val length=f.length()
-            check(length==audioEnd+legacy.size)
-            val key=Files.readAttributes(source.toPath(),java.nio.file.attribute.BasicFileAttributes::class.java).fileKey()
-            out.write("$key/$length/$stamp/$audio/$audioEnd/".toByteArray())
-            val buffer=ByteArray(65536)
-            val first=minOf(audio+32768,audioEnd)
-            copy(f,0,first,out,buffer)
-            val last=maxOf(first,audioEnd-32768)
-            copy(f,last,length-last,out,buffer)
-            check(f.length()==length && source.lastModified()==stamp)
+    fun reviewProof(stamp:Long,parts:MutableMap<String,String>?=null):String {
+        val content=stream()
+        return digest { out ->
+            RandomAccessFile(source,"r").use { f ->
+                val length=f.length()
+                check(length==audioEnd+legacy.size)
+                val key=Files.readAttributes(source.toPath(),java.nio.file.attribute.BasicFileAttributes::class.java).fileKey()
+                parts?.put("identity",digest { it.write("$key".toByteArray()) })
+                parts?.put("layout",digest { it.write("$length/$audio/$audioEnd".toByteArray()) })
+                parts?.put("timestamp",digest { it.write("$stamp".toByteArray()) })
+                out.write("$key/$length/$stamp/$audio/$audioEnd/".toByteArray())
+                val buffer=ByteArray(65536)
+                val first=minOf(audio+32768,audioEnd)
+                copy(f,0,first,content,buffer)
+                val last=maxOf(first,audioEnd-32768)
+                copy(f,last,length-last,content,buffer)
+                val fingerprint=content.finish()
+                parts?.put("content",fingerprint)
+                out.write(fingerprint.toByteArray())
+                check(f.length()==length && source.lastModified()==stamp)
+            }
         }
     }
 

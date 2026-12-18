@@ -283,15 +283,21 @@ internal class TagLibraryHost(
                 check(value.length<=4096) { "Tag too large for safe confirmation" }
                 rawBefore.put(f,value)
             }
+            val evidence=mutableMapOf<String,String>()
+            if(command=="library-review") clock.mark("tags")
+            val digest=proof(file,old.reviewProof(initialStamp,evidence))
             if(command=="library-review") {
-                clock.mark("tags")
-                val digest=proof(file,old.reviewProof(initialStamp))
                 clock.mark("sha")
                 if(clock.slow()) log("review "+clock.summary())
-                return JSONObject().put("format",old.format).put("proof",digest).put("raw",rawBefore).toString()
+                return JSONObject().put("format",old.format).put("proof",digest).put("raw",rawBefore).put("checks",JSONObject(evidence)).toString()
             }
 
-            check(request.getString("proof")==proof(file,old.reviewProof(initialStamp))) { "File changed after confirmation" }
+            if(request.getString("proof")!=digest) {
+                val previous=request.optJSONObject("checks")
+                val differences=evidence.filter { (name,value) -> previous?.optString(name)!=value }.keys
+                log("preview mismatch="+differences.joinToString(",").ifEmpty { "path-or-request" })
+                error("File changed after confirmation. Scan again before retrying.")
+            }
             val rawFields=indexed.mapIndexedNotNull { i,name -> edit.replacements[name]?.let { Host.fields[i].key to it } }.toMap()
             val remix=edit.replacements["Remixer"]?.let { if(it.isEmpty()) emptyList() else it.split(';').map(String::trim) }
             val nativeFrames=TagDiagnosticId3.parse(native.candidate(context,old.sample(),rawFields,remix))
