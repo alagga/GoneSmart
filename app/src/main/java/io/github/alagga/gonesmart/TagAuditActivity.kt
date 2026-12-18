@@ -364,7 +364,7 @@ class TagAuditActivity : AppCompatActivity() {
             if (active && state != null && OnlineAuditStatusPolicy.showBar(state.status,state.total)) skin.progress(bar,state.done,state.total)
             else bar.visibility = View.GONE
         }
-        onlineControl.visibility = if (!busy && (genreBaseRows.isNotEmpty() || state!=null)) View.VISIBLE else View.GONE
+        onlineControl.visibility = if (genreBaseRows.isNotEmpty() || state!=null) View.VISIBLE else View.GONE
         val label=when(state?.status) {
             "RUNNING" -> "Progress"
             "PAUSED","FAILED" -> "Resume"
@@ -413,6 +413,7 @@ class TagAuditActivity : AppCompatActivity() {
     private fun updateFields() {
         fieldButton.text = "Tag fields (" + chosenFields.size + " of " + METADATA.size + ")"
         scan.isEnabled = !busy && chosenFields.isNotEmpty()
+        scan.alpha=if(scan.isEnabled) 1f else 0.42f
     }
     private fun chooseFields() {
         val choices = METADATA.map { it in chosenFields }.toBooleanArray()
@@ -515,13 +516,11 @@ class TagAuditActivity : AppCompatActivity() {
         else activeCategory(item) == category
 
     private fun counts(): Map<TagReviewPolicy.Category, Int> {
-        val counts = mutableMapOf<TagReviewPolicy.Category, Int>()
-        for (row in rows) for (item in row.items) {
-            val c = activeCategory(item) ?: continue
-            counts[c] = (counts[c] ?: 0) + 1
+        val counts=TagReviewPolicy.fileCounts(rows) { row ->
+            row.items.mapNotNullTo(mutableSetOf(),::activeCategory)
         }
         counts[TagReviewPolicy.Category.SOLVED]=rows.count { it.written.isNotEmpty() }
-        counts[TagReviewPolicy.Category.SELECTED] = selected.size
+        counts[TagReviewPolicy.Category.SELECTED] = TagReviewPolicy.selectedFiles(selected)
         return counts
     }
     private fun categoryColor(c: TagReviewPolicy.Category): Int = when (c) {
@@ -565,7 +564,7 @@ class TagAuditActivity : AppCompatActivity() {
         val totals = counts()
         summary.text = "${rows.size} tracks · ${totals[TagReviewPolicy.Category.SAFE] ?: 0} safe · ${totals[TagReviewPolicy.Category.REVIEW] ?: 0} to review"
         val solved = totals[TagReviewPolicy.Category.AI_SOLVED] ?: 0
-        if(category==TagReviewPolicy.Category.SOLVED) summary.text="Verified writes · Other fields may still need review"
+        if(category==TagReviewPolicy.Category.SOLVED) summary.text="Verified tags · Other fields may still need review"
         if (solved > 0) summary.append(" · $solved AI solved")
         aiActions.visibility = if (!genreMode && category == TagReviewPolicy.Category.REVIEW) View.VISIBLE else View.GONE
         categoryButton.text = styledCategory(category, " (" + (totals[category] ?: 0) + ")  ▾")
@@ -588,7 +587,7 @@ class TagAuditActivity : AppCompatActivity() {
         ) { row -> compactReview(row) }
         empty.visibility = if (visible.isEmpty()) View.VISIBLE else View.GONE
         empty.text = when (category) {
-            TagReviewPolicy.Category.SOLVED -> "Verified writes from this scan appear here."
+            TagReviewPolicy.Category.SOLVED -> "Updated and already correct tags appear here."
             TagReviewPolicy.Category.REMOVABLE -> "No clearly promotional " + (if (genreMode) "genre" else "album") + " values to remove."
             TagReviewPolicy.Category.AI_SOLVED -> "Import an AI response in Needs review to see resolved findings here."
             TagReviewPolicy.Category.MISSING -> "No requested tags without a suggestion."
@@ -608,11 +607,12 @@ class TagAuditActivity : AppCompatActivity() {
         androidx.appcompat.widget.TooltipCompat.setTooltipText(selectVisible,selectVisible.contentDescription)
         selection.text = "${visible.size} tracks shown" + if(!genreMode && category==TagReviewPolicy.Category.REVIEW) " · AI export includes Needs review only" else ""
         writeActions.visibility=if(selected.isEmpty()) View.GONE else View.VISIBLE
-        reviewSelected.text = "Selected (${selected.size})"
+        val fileCount=TagReviewPolicy.selectedFiles(selected)
+        reviewSelected.text = "Selected ($fileCount)"
         reviewSelected.isEnabled = selected.isNotEmpty()
         setTags.isEnabled = selected.isNotEmpty()
         if (category == TagReviewPolicy.Category.SELECTED) categoryButton.text =
-            styledCategory(category, " (" + selected.size + ")  ▾")
+            styledCategory(category, " (" + fileCount + ")  ▾")
     }
     private fun before(item: TagReviewPolicy.Item) =
         if (item.key.field == "Remixer" && item.finding.before.isBlank()) "(raw tag not read)"
@@ -1332,19 +1332,17 @@ class TagAuditActivity : AppCompatActivity() {
     }
     private fun setBusy(value: Boolean) {
         busy = value
-        val showScan=!(busy && writeBusy)
-        scanOptions.visibility=if(showScan) View.VISIBLE else View.GONE
-        scanHint.visibility=scanOptions.visibility
-        toolbar.menu.setGroupVisible(0,showScan)
-        if(!showScan) setup.scrollTo(0,0)
+        toolbar.menu.setGroupEnabled(0,!busy)
+        if(busy) setup.scrollTo(0,0)
         updateFields()
         genreScan.isEnabled = !busy
         onlineControl.isEnabled = !busy
-        val saved = runCatching { genreStore.state() }.getOrNull()
-        onlineControl.visibility = if (!busy && (genreBaseRows.isNotEmpty() || saved != null)) View.VISIBLE else View.GONE
-        onlineControl.text = if (genreBaseRows.isEmpty()) "Saved online check" else onlineTitle
         fieldButton.isEnabled = !busy
-        openResults.visibility = if (!busy && rows.isNotEmpty()) View.VISIBLE else View.GONE
+        openResults.visibility = if (rows.isNotEmpty()) View.VISIBLE else View.GONE
+        openResults.isEnabled = !busy
+        for(button in listOf(fieldButton,genreScan,onlineControl,openResults)) {
+            button.alpha=if(busy) 0.42f else 1f
+        }
         cancel.text="Cancel"
         cancel.isEnabled=true
         cancel.visibility = if (busy && !writeBusy) View.VISIBLE else View.GONE

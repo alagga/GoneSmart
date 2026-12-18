@@ -346,3 +346,7 @@ The 2 MiB shortcut cap is removed. See ID3_TAG_CHECKER.md for v1 recovery and v2
 ### 2026-12-18 · Matched process versions
 
 After restarting GMMP on f7d4653, 12 of 14 approved files failed the preview comparison before staging. Two verified range writes succeeded. The specific differing component is unknown. Check preview mismatch and skipped reason logs on the next run. Device UI acceptance remains pending.
+
+### 2026-12-18 · File counts and verified current tags
+
+97e43d7 logged 13 identity-only mismatches across three attempts. The last run also rejected 12 already-current files and verified four writes. See ID3_TAG_CHECKER.md for the full-content proof, short circuit and file-scoped counts. Test one MP3 with multiple changes, current tags mixed with actual changes, partial exclusions, disabled controls during scan/write, and undo on disposable tracks. Compare preview and total elapsed times separately. Device acceptance pending.

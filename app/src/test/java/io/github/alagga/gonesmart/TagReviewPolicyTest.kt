@@ -50,4 +50,14 @@ class TagReviewPolicyTest {
         assertNull(TagReviewPolicy.manualValue("Artist", "  "))
         assertEquals("Artist; Remixer", TagReviewPolicy.manualValue("Artist", " Artist; Remixer "))
     }
+
+    @Test fun countFilesOnceWithinEachCategory() {
+        val keys=listOf(TagReviewPolicy.Key("1","Title"),TagReviewPolicy.Key("1","Artist"),TagReviewPolicy.Key("2","Title"))
+        assertEquals(2,TagReviewPolicy.selectedFiles(keys))
+        assertEquals(0,TagReviewPolicy.selectedFiles(emptySet()))
+        val safe=TagReviewPolicy.Category.SAFE
+        val review=TagReviewPolicy.Category.REVIEW
+        val totals=TagReviewPolicy.fileCounts(listOf(listOf(safe,safe,review),listOf(review))) { it.toSet() }
+        assertEquals(mapOf(safe to 1,review to 2),totals)
+    }
 }

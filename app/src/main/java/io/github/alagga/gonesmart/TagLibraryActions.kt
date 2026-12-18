@@ -113,6 +113,7 @@ internal class TagLibraryActions(
     fun review(plans:List<Plan>) {
         val batch=uuid()
         task("Checking selected files…",{
+            val current=mutableMapOf<String,Map<String,String>>()
             val ready=mutableListOf<Work>()
             val skipped=mutableListOf<String>()
             var done=0
@@ -162,6 +163,11 @@ internal class TagLibraryActions(
                         skipped.add(track.filename+" · "+verified.getString("error"))
                         continue
                     }
+                    if(verified.optBoolean("current")) {
+                        val checked=TagApplyJson.decode(request.getString("edit")).single()
+                        current[checked.id.toString()]=checked.replacements
+                        continue
+                    }
                     request.put("proof",verified.getString("proof")).put("checks",verified.getJSONObject("checks"))
                     val raw=verified.getJSONObject("raw")
                     val summary=plan.values.filterKeys { raw.has(it) }.entries.joinToString("\n") { (field,value) ->
@@ -178,13 +184,20 @@ internal class TagLibraryActions(
             }
             android.util.Log.i("GoneSmart","TagLibrary | skipped=${skipped.size} ready=${ready.size}")
             android.util.Log.i("GoneSmart","TagLibrary | preview count=$done ms=${android.os.SystemClock.elapsedRealtime()-start}")
-            ready to skipped
-        }) { (ready,skipped) ->
+            Triple(ready,skipped,current)
+        }) { (ready,skipped,current) ->
+            if(!stopRequested && current.isNotEmpty()) {
+                applied.clear()
+                applied.putAll(current)
+                finish("Already up to date · ${current.size}",current.keys.toSet())
+            }
+            val resolved=if(current.isEmpty()) "" else "\nAlready up to date · ${current.size}"
+            val skippedFiles=plans.size-ready.size-current.size
             if(stopRequested) info("Check stopped","No files were written. Your selection is kept.")
-            else if(ready.isEmpty()) info("No changes available","No files were written.\n"+skipped.take(20).joinToString("\n"))
+            else if(ready.isEmpty()) info(if(skipped.isEmpty()) "Already up to date" else "No changes available","No files were written."+resolved+"\n"+skipped.take(20).joinToString("\n"))
             else {
                 val count=if(ready.size==1) "1 file" else "${ready.size} files"
-                val skip=if(skipped.isEmpty()) "" else "\nSkipped ${skipped.size}."
+                val skip=resolved+(if(skippedFiles==0) "" else "\nSkipped files · $skippedFiles") + if(skipped.isNotEmpty()) "\nSee Details for excluded tags." else ""
                 val confirmation=dialog("Write tags to $count?")
                     .setMessage("Original tags are backed up automatically. You can restore them in Undo history."+skip)
                     .setNegativeButton("Cancel",null)
@@ -221,6 +234,7 @@ internal class TagLibraryActions(
             val failures=mutableListOf<String>()
             var stopped=false
             val start=android.os.SystemClock.elapsedRealtime()
+            var currentCount=0
             var completed=0
             for((i,w) in work.withIndex()) {
                 if(activity.isDestroyed || stopRequested) break
@@ -236,8 +250,10 @@ internal class TagLibraryActions(
                         timedProgress(label,start,i+1,work.size)
                         continue
                     }
-                    check(state=="verified" || state=="reverted")
-                    if(command=="library-apply" && state=="verified") {
+                    val current=command=="library-apply" && state=="current"
+                    check(current || state=="verified" || state=="reverted")
+                    if(current) currentCount++
+                    if(command=="library-apply" && (state=="verified" || current)) {
                         val edit=TagApplyJson.decode(w.payload.getString("edit")).single()
                         applied[edit.id.toString()]=edit.replacements
                     }
@@ -251,7 +267,8 @@ internal class TagLibraryActions(
                 }
             }
             val elapsed=android.os.SystemClock.elapsedRealtime()-start
-            val summary="$label · $completed of ${work.size} completed in ${elapsed/1000}.${elapsed/100%10} s"
+            val summary="$label · $completed of ${work.size} completed in ${elapsed/1000}.${elapsed/100%10} s" +
+                if(currentCount>0) " · $currentCount already up to date" else ""
             post {
                 finish(summary,changed)
                 if(failures.isNotEmpty()) dialog(if(stopped) "Stopped · check Undo history" else "${failures.size} skipped · $completed completed")

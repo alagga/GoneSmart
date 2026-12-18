@@ -319,31 +319,25 @@ internal class Mp3Stream private constructor(
         }
     }
 
-    // The three layouts share the same audio range. Hash the raw original,
-    // prospective output and reconstructed original independently in one read.
-    // Bind the UI to the tags it displayed. Full audio validation begins at apply.
-    fun reviewProof(stamp:Long,parts:MutableMap<String,String>?=null):String {
-        val content=stream()
-        return digest { out ->
-            RandomAccessFile(source,"r").use { f ->
-                val length=f.length()
-                check(length==audioEnd+legacy.size)
-                val key=Files.readAttributes(source.toPath(),java.nio.file.attribute.BasicFileAttributes::class.java).fileKey()
-                parts?.put("identity",digest { it.write("$key".toByteArray()) })
-                parts?.put("layout",digest { it.write("$length/$audio/$audioEnd".toByteArray()) })
-                parts?.put("timestamp",digest { it.write("$stamp".toByteArray()) })
-                out.write("$key/$length/$stamp/$audio/$audioEnd/".toByteArray())
-                val buffer=ByteArray(65536)
-                val first=minOf(audio+32768,audioEnd)
-                copy(f,0,first,content,buffer)
-                val last=maxOf(first,audioEnd-32768)
-                copy(f,last,length-last,content,buffer)
-                val fingerprint=content.finish()
-                parts?.put("content",fingerprint)
-                out.write(fingerprint.toByteArray())
-                check(f.length()==length && source.lastModified()==stamp)
-            }
-        }
+    // Do not bind a confirmation to Android's transient fileKey. The host
+    // also binds the canonical path and song. Reuse the raw apply digest.
+    fun reviewProof(stamp:Long,parts:MutableMap<String,String>?=null,content:String=hash(source)):String {
+        val length=source.length()
+        check(length==audioEnd+legacy.size && source.lastModified()==stamp)
+        val layout="$length/$audio/$audioEnd"
+        parts?.put("layout",digest { it.write(layout.toByteArray()) })
+        parts?.put("timestamp",digest { it.write("$stamp".toByteArray()) })
+        parts?.put("content",content)
+        return digest { it.write("$layout/$stamp/$content".toByteArray()) }
+    }
+
+    // Audio is copied unchanged by construction. Check the rendered prefix
+    // and ID3v1 bytes without reading the common audio or staging a journal.
+    fun unchangedTags():Boolean=RandomAccessFile(source,"r").use { f ->
+        if(f.length()!=audioEnd+legacy.size ||
+            !read(f,audioEnd,legacy.size).contentEquals(legacy)) return@use false
+        val buffer=ByteArray(65536)
+        digest { copy(f,0,audio,it,buffer) } == digest { prefix(f,it,buffer) }
     }
 
     fun shortUpdate(journal:File):TagRangeUpdate? {
@@ -359,13 +353,23 @@ internal class Mp3Stream private constructor(
         val undo=inverse(ids,patch)
         val raw=stream()
         val candidate=stream()
-        val restored=stream()
+
         val buffer=ByteArray(262144)
         RandomAccessFile(source,"r").use { f ->
             check(f.length()==audioEnd+legacy.size) { "Source size changed" }
-            copy(f,0,audio,raw,buffer)
+            // The inverse shares the exact audio interval. Validate its
+            // prefix and tail separately instead of hashing audio a third time.
+            val originalPrefix=stream()
+            copy(f,0,audio,object:OutputStream() {
+                override fun write(b:Int) { raw.write(b); originalPrefix.write(b) }
+                override fun write(b:ByteArray,off:Int,len:Int) {
+                    raw.write(b,off,len); originalPrefix.write(b,off,len)
+                }
+            },buffer)
+            check(originalPrefix.finish()==digest { undo.prefix(f,it,buffer) }) {
+                "Cannot reconstruct original file exactly"
+            }
             prefix(f,candidate,buffer)
-            undo.prefix(f,restored,buffer)
             f.seek(audio)
             var remaining=audioEnd-audio
             while(remaining>0) {
@@ -373,15 +377,14 @@ internal class Mp3Stream private constructor(
                 f.readFully(buffer,0,n)
                 raw.write(buffer,0,n)
                 candidate.write(buffer,0,n)
-                restored.write(buffer,0,n)
                 remaining-=n
             }
-            if(legacy.isNotEmpty()) raw.write(read(f,audioEnd,legacy.size))
+            val tail=read(f,audioEnd,legacy.size)
+            check(tail.contentEquals(undo.legacy)) { "Cannot reconstruct original file exactly" }
+            raw.write(tail)
             candidate.write(legacy)
-            restored.write(undo.legacy)
         }
         val original=raw.finish()
-        check(restored.finish()==original) { "Cannot reconstruct original file exactly" }
         return original to candidate.finish()
     }
 

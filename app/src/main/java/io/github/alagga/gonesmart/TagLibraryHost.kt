@@ -63,6 +63,7 @@ internal class TagLibraryHost(
     }
 
     private companion object {
+        val nativeLock=Any()
         val warming=java.util.concurrent.atomic.AtomicBoolean()
         // Only read-only previews enter this pool. No arbitrary subcommands.
         val previews=java.util.concurrent.Executors.newFixedThreadPool(3) { task ->
@@ -283,25 +284,28 @@ internal class TagLibraryHost(
                 check(value.length<=4096) { "Tag too large for safe confirmation" }
                 rawBefore.put(f,value)
             }
-            val evidence=mutableMapOf<String,String>()
-            if(command=="library-review") clock.mark("tags")
-            val digest=proof(file,old.reviewProof(initialStamp,evidence))
+            fun candidate():Mp3Stream {
+                val rawFields=indexed.mapIndexedNotNull { i,name -> edit.replacements[name]?.let { Host.fields[i].key to it } }.toMap()
+                val remix=edit.replacements["Remixer"]?.let { if(it.isEmpty()) emptyList() else it.split(';').map(String::trim) }
+                val sample=old.sample()
+                val bytes=synchronized(nativeLock) { native.candidate(context,sample,rawFields,remix) }
+                return old.apply(TagDiagnosticId3.parse(bytes),frames(fields))
+            }
             if(command=="library-review") {
+                clock.mark("tags")
+                if(Host.matches(before.values,values) && candidate().unchangedTags()) {
+                    val current=Host.index(owner,file)
+                    check(file.lastModified()==initialStamp && current.id==song && Host.matches(current.values,values))
+                    log("review already current")
+                    return JSONObject().put("current",true).toString()
+                }
+                val evidence=mutableMapOf<String,String>()
+                val digest=proof(file,old.reviewProof(initialStamp,evidence))
                 clock.mark("sha")
                 if(clock.slow()) log("review "+clock.summary())
                 return JSONObject().put("format",old.format).put("proof",digest).put("raw",rawBefore).put("checks",JSONObject(evidence)).toString()
             }
-
-            if(request.getString("proof")!=digest) {
-                val previous=request.optJSONObject("checks")
-                val differences=evidence.filter { (name,value) -> previous?.optString(name)!=value }.keys
-                log("preview mismatch="+differences.joinToString(",").ifEmpty { "path-or-request" })
-                error("File changed after confirmation. Scan again before retrying.")
-            }
-            val rawFields=indexed.mapIndexedNotNull { i,name -> edit.replacements[name]?.let { Host.fields[i].key to it } }.toMap()
-            val remix=edit.replacements["Remixer"]?.let { if(it.isEmpty()) emptyList() else it.split(';').map(String::trim) }
-            val nativeFrames=TagDiagnosticId3.parse(native.candidate(context,old.sample(),rawFields,remix))
-            after=old.apply(nativeFrames,frames(fields))
+            after=candidate()
             source=op
             step=0
             remaining=fields
@@ -317,8 +321,18 @@ internal class TagLibraryHost(
         val (hash,candidateHash)=after.verifiedHashes(frames(fields),patch)
         if(undo) check(hash==undoHash) { "File changed during undo" }
         clock.mark("sha")
-        if(!undo) warmNext(request)
-        check(hash!=candidateHash || !Host.matches(before.values,values)) { "Already up to date" }
+        if(!undo) {
+            val evidence=mutableMapOf<String,String>()
+            val digest=proof(file,old.reviewProof(initialStamp,evidence,hash))
+            if(request.getString("proof")!=digest) {
+                val previous=request.optJSONObject("checks")
+                val differences=evidence.filter { (name,value) -> previous?.optString(name)!=value }.keys
+                log("preview mismatch="+differences.joinToString(",").ifEmpty { "path-or-request" })
+                error("File changed after confirmation. Scan again before retrying.")
+            }
+            if(hash==candidateHash && Host.matches(before.values,values)) return "current"
+            warmNext(request)
+        }
         val peers=Host.peerHash(owner,before)
         val r=JSONObject().put("version",1).put("op",op).put("batch",batch).put("source",source).put("step",step)
             .put("time",System.currentTimeMillis()).put("state","pending").put("song",song).put("path",file.path)

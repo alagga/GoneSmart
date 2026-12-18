@@ -5,9 +5,16 @@ package io.github.alagga.gonesmart
 internal object TagReviewPolicy {
     enum class Category(val label: String) {
         SAFE("Safe changes"), REVIEW("Needs review"), AI_SOLVED("AI solved"), REMOVABLE("Removable tags"), MISSING("No suggestion"),
-        OPTIONAL("Not requested"), SELECTED("Selected changes"), IGNORED("Ignored"), TEST("Test copies"), SOLVED("Solved")
+        OPTIONAL("Not requested"), SELECTED("Selected files"), IGNORED("Ignored"), TEST("Test copies"), SOLVED("Solved")
     }
     data class Key(val track: String, val field: String)
+    fun selectedFiles(keys:Collection<Key>)=keys.mapTo(hashSetOf()) { it.track }.size
+
+    fun <T> fileCounts(rows:List<T>, categories:(T)->Set<Category>):MutableMap<Category,Int> {
+        val totals=mutableMapOf<Category,Int>()
+        for(row in rows) for(category in categories(row)) totals[category]=(totals[category] ?: 0)+1
+        return totals
+    }
     data class Item(val key: Key, val finding: TagAuditFinding, val category: Category, val manualOnly: Boolean = false)
 
     fun withManualFields(audited:List<Item>, drafts:List<Item>):List<Item> {
