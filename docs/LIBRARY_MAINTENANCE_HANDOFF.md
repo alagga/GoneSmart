@@ -334,3 +334,7 @@ Preview reads are grouped and concurrent, commits remain ordered. See ID3_TAG_CH
 ### 2026-12-17 · Write latency
 
 10 successful writes took 32.8 s (17.4 s hashing/reads, 8.9 s replacement). One confirmation with optional details and a nonblocking success summary. See ID3_TAG_CHECKER.md for preview proof scope, read-ahead and journalled short writes. Verify timing, interrupted recovery and undo on disposable device copies before bulk use.
+
+### 2026-12-18 · Interrupted batches and review
+
+See ID3_TAG_CHECKER.md for pre-journal exclusions, short-write images and Solved. Test mixed selections, shifted artwork and undo on disposable MP3s. Check whether ranges are actually used before extrapolating throughput. No per-file rejection reasons were recoverable from the earlier trace.

@@ -8,7 +8,7 @@ import java.security.MessageDigest
 internal class TagRangeUpdate private constructor(private val length:Long,private val ranges:List<Span>) {
     private data class Span(val offset:Long,val before:ByteArray,val after:ByteArray)
     companion object {
-        const val LIMIT=16384
+        const val LIMIT=2097152
         fun create(size:Long,old:ByteArray,new:ByteArray,tail:ByteArray,end:ByteArray):TagRangeUpdate? {
             if(old.size!=new.size || tail.size!=end.size || old.size+tail.size>=size) return null
             val spans=mutableListOf<Span>()
@@ -59,7 +59,7 @@ internal class TagRangeUpdate private constructor(private val length:Long,privat
         check(f.length()==length)
         val a=MessageDigest.getInstance("SHA-256")
         val b=MessageDigest.getInstance("SHA-256")
-        val buffer=ByteArray(262144)
+        val buffer=ByteArray(maxOf(262144,ranges.maxOf { it.before.size }))
         f.seek(0)
         fun until(limit:Long) {
             var left=limit-f.filePointer

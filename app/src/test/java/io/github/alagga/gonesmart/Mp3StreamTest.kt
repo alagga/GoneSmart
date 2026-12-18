@@ -212,6 +212,26 @@ class Mp3StreamTest {
     @Test fun shiftedAudioAndLargeChangesRequireReplacement()=testFile { file ->
         file.writeBytes(fixture(4))
         assertNull(Mp3Stream.open(file).apply(native(),ids).shortUpdate())
-        assertNull(TagRangeUpdate.create(40000,ByteArray(20000),ByteArray(20000){1},byteArrayOf(),byteArrayOf()))
+        val size=TagRangeUpdate.LIMIT+1
+        assertNull(TagRangeUpdate.create(size+1L,ByteArray(size),ByteArray(size){1},byteArrayOf(),byteArrayOf()))
+    }
+
+    @Test fun shiftedArtworkUsesRecoverableShortWrite()=testFile { file ->
+        val body=frame(4,"TIT2","Old")+"APIC".toByteArray()+byteArrayOf(0,20,0,0,0,0)+
+            ByteArray(327680) { (it%251).toByte() }+ByteArray(32)
+        val original=header(4,body.size)+body+audio
+        file.writeBytes(original)
+        val stamp=file.lastModified()
+        val title=setOf("TIT2")
+        val old=Mp3Stream.open(file)
+        val next=old.apply(native(),title)
+        val (a,b)=next.verifiedHashes(title,old.patch(title))
+        val image=checkNotNull(next.shortUpdate()).encode()
+        assertTrue(image.size>524288)
+        val op=TagRangeUpdate.decode(image)
+        assertTrue(op.commit(file,a,b,stamp))
+        assertEquals(b,Mp3Stream.hash(file))
+        assertTrue(op.commit(file,a,b,stamp,true))
+        assertArrayEquals(original,file.readBytes())
     }
 }

@@ -56,4 +56,21 @@ class TagReviewSessionTest {
         assertEquals(listOf("Resume","Cancel"),OnlineAuditStatusPolicy.controls("PAUSED"))
         assertTrue(OnlineAuditStatusPolicy.controls("COMPLETE").isEmpty())
     }
+
+    @Test fun verifiedFieldsLeaveReviewAndSurviveResume() {
+        val edited=row.copy(findings=listOf(
+            TagAuditFinding("Title","Title","Updated","local",TagAuditConfidence.REVIEW),
+            TagAuditFinding("Artist","Artist","Other","local",TagAuditConfidence.REVIEW)))
+            .verified(mapOf("Title" to "Updated","Remixer" to "Kygo"))
+        assertEquals("Updated",edited.track.title)
+        assertEquals("Kygo",edited.track.rawRemixer)
+        assertFalse(edited.items.any { it.key.field=="Title" })
+        assertTrue(edited.items.any { it.key.field=="Artist" })
+        val data=session.copy(rows=listOf(edited),base=listOf(edited),category=TagReviewPolicy.Category.SOLVED)
+        val file=File.createTempFile("gonesmart","snapshot")
+        try {
+            TagReviewSession.save(file,data)
+            assertEquals(data,TagReviewSession.load(file))
+        } finally { file.delete() }
+    }
 }

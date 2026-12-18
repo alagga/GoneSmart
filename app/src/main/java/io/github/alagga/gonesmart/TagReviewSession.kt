@@ -12,9 +12,21 @@ import org.json.JSONObject
  * for matching findings and never provide paths, write proofs or online queries. */
 internal object TagReviewSession {
     data class Row(val track:TagAuditTrack,val findings:List<TagAuditFinding>,val query:TagAuditLookupPolicy.Query?,
-                   val manualFields:List<TagReviewPolicy.Item> = emptyList()) {
+                   val manualFields:List<TagReviewPolicy.Item> = emptyList(),val written:Set<String> = emptySet()) {
         val canLookup get()=query!=null
-        val items=TagReviewPolicy.withManualFields(TagReviewPolicy.items(track,findings,TagApplyPolicy.fields.toSet()),manualFields)
+        val items=TagReviewPolicy.withManualFields(TagReviewPolicy.items(track,findings,TagApplyPolicy.fields.toSet())
+            .filterNot { it.key.field in written },manualFields)
+
+        fun verified(fields:Map<String,String>):Row {
+            val t=track
+            val updated=t.copy(title=fields["Title"] ?: t.title, artist=fields["Artist"] ?: t.artist,
+                album=fields["Album"] ?: t.album, albumArtist=fields["Album artist"] ?: t.albumArtist,
+                genre=fields["Genre"] ?: t.genre, composer=fields["Composer"] ?: t.composer,
+                year=fields["Year"]?.toInt() ?: t.year, rawRemixer=fields["Remixer"] ?: t.rawRemixer)
+            return copy(track=updated,query=null,written=written+fields.keys,
+                findings=findings.filterNot { it.field in fields },
+                manualFields=manualFields.filterNot { it.key.field in fields })
+        }
     }
     data class Snapshot(val rows:List<Row>,val base:List<Row>,val chosen:Set<String>,val category:Category,
         val position:Int,val offset:Int,val selected:Set<Key>,val ignored:Set<Key>,val manual:Map<Key,String>,
@@ -48,7 +60,7 @@ internal object TagReviewSession {
         val tmp=File.createTempFile("review-",".tmp",file.parentFile)
         try {
             DataOutputStream(BufferedOutputStream(GZIPOutputStream(tmp.outputStream().buffered()))).use { o ->
-                o.writeInt(1)
+                o.writeInt(2)
                 o.str(s.category.name); o.writeInt(s.position); o.writeInt(s.offset); o.str(s.summary)
                 o.writeInt(s.chosen.size); s.chosen.forEach { o.str(it) }
                 val base=s.base.associateBy { it.track.key }
@@ -61,6 +73,7 @@ internal object TagReviewSession {
                         str(t.rawRemixer); str(t.testWriteProof); str(t.dateAdded?.toString()); str(t.fileModified?.toString())
                         str(r.query?.artist); r.query?.let { str(it.title); str(it.evidence) }
                         str(s.outcomes[t.key])
+                        writeInt(r.written.size); r.written.forEach { str(it) }
                         findings(r.findings)
                         val original=base[t.key]?.findings
                         writeBoolean(original!=null && original!=r.findings)
@@ -79,7 +92,7 @@ internal object TagReviewSession {
     }
     fun load(file:File):Snapshot=DataInputStream(BufferedInputStream(GZIPInputStream(file.inputStream().buffered()))).use { input ->
         with(input) {
-            require(readInt()==1)
+            val version=readInt(); require(version in 1..2)
             val category=Category.valueOf(value())
             val position=readInt(); val offset=readInt(); val summary=value()
             val fields=List(count(8)) { value() }.toSet()
@@ -91,7 +104,8 @@ internal object TagReviewSession {
                     dateAdded=str()?.toLong(),fileModified=str()?.toLong())
                 val query=str()?.let { TagAuditLookupPolicy.Query(it,value(),value()) }
                 str()?.let { outcomes[t.key]=it }
-                val row=Row(t,findings(),query)
+                val written=if(version==2) List(count(8)){ value() }.toSet() else emptySet()
+                val row=Row(t,findings(),query,written=written)
                 base.add(if(readBoolean()) row.copy(findings=findings()) else row)
                 row
             }
