@@ -22,8 +22,10 @@ internal object TagApplyPolicy {
             TagReviewPolicy.Category.OPTIONAL,manualOnly=true)
     }
 
+    fun unsupportedFormat(track:TagAuditTrack)=!track.filename.endsWith(".mp3",true)
+
     fun readOnlyReason(track:TagAuditTrack):String? = when {
-        !track.filename.endsWith(".mp3",true) -> "Read-only · Writing requires an MP3 file"
+        unsupportedFormat(track) -> "Automatically ignored · Only MP3 files can be edited"
         track.testWriteProof.isNullOrBlank() -> "Read-only · Scan again to verify this file"
         else -> null
     }

@@ -181,7 +181,7 @@ internal object TagReviewSession {
                 require(seen.size<800000 && seen.add(k) && k.field in TagApplyPolicy.fields && (!genre || k.field=="Genre"))
                 val r=byId[k.track]
                 val t=r?.track
-                if(r==null || t==null || t.filename!=j.getString("filename") || t.title!=j.getString("title") ||
+                if(r==null || t==null || TagApplyPolicy.unsupportedFormat(t) || t.filename!=j.getString("filename") || t.title!=j.getString("title") ||
                     t.artist!=j.getString("artist") || t.album!=j.getString("album") ||
                     (!j.isNull("identity") && j.getString("identity")!=t.testWriteProof)) { skipped++; continue }
                 val item=r.items.firstOrNull { it.key==k } ?: TagApplyPolicy.manualField(t,k.field)
