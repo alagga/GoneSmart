@@ -338,3 +338,7 @@ Preview reads are grouped and concurrent, commits remain ordered. See ID3_TAG_CH
 ### 2026-12-18 · Interrupted batches and review
 
 See ID3_TAG_CHECKER.md for pre-journal exclusions, short-write images and Solved. Test mixed selections, shifted artwork and undo on disposable MP3s. Check whether ranges are actually used before extrapolating throughput. No per-file rejection reasons were recoverable from the earlier trace.
+
+### 2026-12-18 · Streaming range journal
+
+The 2 MiB shortcut cap is removed. See ID3_TAG_CHECKER.md for v1 recovery and v2 streaming. JVM coverage includes 5 MiB shifted artwork, torn writes, altered journal rejection and unchanged 4 MiB artwork with exact undo. Actual SD performance requires device measurement.

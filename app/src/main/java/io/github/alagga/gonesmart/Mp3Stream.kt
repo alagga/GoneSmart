@@ -337,14 +337,12 @@ internal class Mp3Stream private constructor(
         }
     }
 
-    fun shortUpdate():TagRangeUpdate? {
-        if(header.isEmpty() || audio>2097152L ||
-            header.size.toLong()+capacity+(if(footer) 10 else 0)!=audio) return null
+    fun shortUpdate(journal:File):TagRangeUpdate? {
+        if(header.isEmpty() || header.size.toLong()+capacity+(if(footer) 10 else 0)!=audio) return null
         return RandomAccessFile(source,"r").use { f ->
-            val old=read(f,0,audio.toInt())
-            val out=ByteArrayOutputStream(audio.toInt())
-            prefix(f,out,ByteArray(65536))
-            TagRangeUpdate.create(f.length(),old,out.toByteArray(),read(f,audioEnd,legacy.size),legacy)
+            TagRangeUpdate.stage(journal,source,audio,audioEnd,legacy) { out ->
+                prefix(f,out,ByteArray(65536))
+            }
         }
     }
 
