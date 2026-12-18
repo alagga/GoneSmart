@@ -55,4 +55,11 @@ class TagApplyPolicyTest {
         assertNotEquals(a,TagApplyPolicy.proof("/other/Tests/Track.mp3",bytes))
         assertNotEquals(a,TagApplyPolicy.proof("/music/Tests/Track.mp3",byteArrayOf(1,2,4)))
     }
+
+    @Test fun nonMp3AndMissingScanProofAreReadOnlyBeforeSelection() {
+        val track=TagAuditTrack("7","copy.MP3","Title","Artist","Album","Genre",testWriteProof=digest)
+        assertNull(TagApplyPolicy.readOnlyReason(track))
+        assertNotNull(TagApplyPolicy.readOnlyReason(track.copy(filename="copy.flac")))
+        assertNotNull(TagApplyPolicy.readOnlyReason(track.copy(testWriteProof=null)))
+    }
 }

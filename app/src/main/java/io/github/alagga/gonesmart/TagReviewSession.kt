@@ -12,20 +12,34 @@ import org.json.JSONObject
  * for matching findings and never provide paths, write proofs or online queries. */
 internal object TagReviewSession {
     data class Row(val track:TagAuditTrack,val findings:List<TagAuditFinding>,val query:TagAuditLookupPolicy.Query?,
-                   val manualFields:List<TagReviewPolicy.Item> = emptyList(),val written:Set<String> = emptySet()) {
+                   val manualFields:List<TagReviewPolicy.Item> = emptyList(),val written:Set<String> = emptySet(),
+                   val alreadyCurrent:Set<String> = emptySet()) {
         val canLookup get()=query!=null
         val items=TagReviewPolicy.withManualFields(TagReviewPolicy.items(track,findings,TagApplyPolicy.fields.toSet())
             .filterNot { it.key.field in written },manualFields)
 
-        fun verified(fields:Map<String,String>):Row {
+        fun verified(fields:Map<String,String>,current:Boolean=false):Row {
             val t=track
             val updated=t.copy(title=fields["Title"] ?: t.title, artist=fields["Artist"] ?: t.artist,
                 album=fields["Album"] ?: t.album, albumArtist=fields["Album artist"] ?: t.albumArtist,
                 genre=fields["Genre"] ?: t.genre, composer=fields["Composer"] ?: t.composer,
                 year=fields["Year"]?.toInt() ?: t.year, rawRemixer=fields["Remixer"] ?: t.rawRemixer)
             return copy(track=updated,query=null,written=written+fields.keys,
+                alreadyCurrent=if(current) alreadyCurrent+fields.keys else alreadyCurrent-fields.keys,
                 findings=findings.filterNot { it.field in fields },
                 manualFields=manualFields.filterNot { it.key.field in fields })
+        }
+        // Keep the rest of the track and its drafts after file/field undo.
+        // Never reselect an edit that the listener has just reversed.
+        fun restored(fields:Map<String,String>):Row {
+            val result=verified(fields)
+            val reviewed=fields.mapNotNull { (name,value) ->
+                val previous=TagApplyPolicy.manualField(track,name).finding.before
+                if(previous.isEmpty() || previous==value) null
+                else TagAuditFinding(name,value,previous,"Restored from history. Review before applying again.",TagAuditConfidence.REVIEW)
+            }
+            return result.copy(written=written-fields.keys,alreadyCurrent=alreadyCurrent-fields.keys,
+                findings=result.findings+reviewed)
         }
     }
     data class Snapshot(val rows:List<Row>,val base:List<Row>,val chosen:Set<String>,val category:Category,
@@ -60,7 +74,7 @@ internal object TagReviewSession {
         val tmp=File.createTempFile("review-",".tmp",file.parentFile)
         try {
             DataOutputStream(BufferedOutputStream(GZIPOutputStream(tmp.outputStream().buffered()))).use { o ->
-                o.writeInt(2)
+                o.writeInt(3)
                 o.str(s.category.name); o.writeInt(s.position); o.writeInt(s.offset); o.str(s.summary)
                 o.writeInt(s.chosen.size); s.chosen.forEach { o.str(it) }
                 val base=s.base.associateBy { it.track.key }
@@ -74,6 +88,7 @@ internal object TagReviewSession {
                         str(r.query?.artist); r.query?.let { str(it.title); str(it.evidence) }
                         str(s.outcomes[t.key])
                         writeInt(r.written.size); r.written.forEach { str(it) }
+                        writeInt(r.alreadyCurrent.size); r.alreadyCurrent.forEach { str(it) }
                         findings(r.findings)
                         val original=base[t.key]?.findings
                         writeBoolean(original!=null && original!=r.findings)
@@ -92,7 +107,7 @@ internal object TagReviewSession {
     }
     fun load(file:File):Snapshot=DataInputStream(BufferedInputStream(GZIPInputStream(file.inputStream().buffered()))).use { input ->
         with(input) {
-            val version=readInt(); require(version in 1..2)
+            val version=readInt(); require(version in 1..3)
             val category=Category.valueOf(value())
             val position=readInt(); val offset=readInt(); val summary=value()
             val fields=List(count(8)) { value() }.toSet()
@@ -104,8 +119,10 @@ internal object TagReviewSession {
                     dateAdded=str()?.toLong(),fileModified=str()?.toLong())
                 val query=str()?.let { TagAuditLookupPolicy.Query(it,value(),value()) }
                 str()?.let { outcomes[t.key]=it }
-                val written=if(version==2) List(count(8)){ value() }.toSet() else emptySet()
-                val row=Row(t,findings(),query,written=written)
+                val written=if(version>=2) List(count(8)){ value() }.toSet() else emptySet()
+                val current=if(version>=3) List(count(8)){ value() }.toSet() else emptySet()
+                require(written.containsAll(current))
+                val row=Row(t,findings(),query,written=written,alreadyCurrent=current)
                 base.add(if(readBoolean()) row.copy(findings=findings()) else row)
                 row
             }

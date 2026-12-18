@@ -73,4 +73,23 @@ class TagReviewSessionTest {
             assertEquals(data,TagReviewSession.load(file))
         } finally { file.delete() }
     }
+
+    @Test fun currentTagsSurviveResumeAndUndoOnlyReopensTheAffectedField() {
+        val prior=row.copy(findings=listOf(TagAuditFinding("Album","Album","Other","Check album",TagAuditConfidence.REVIEW)))
+        val solved=prior.verified(mapOf("Remixer" to "Original"),current=true)
+            .verified(mapOf("Title" to "Fixed","Artist" to "New artist"))
+        val data=session.copy(rows=listOf(solved),base=listOf(solved),category=TagReviewPolicy.Category.SOLVED)
+        val file=File.createTempFile("gonesmart","snapshot")
+        try {
+            TagReviewSession.save(file,data)
+            val result=TagReviewSession.load(file).rows.single().restored(mapOf("Title" to "Title"))
+            assertEquals(setOf("Remixer","Artist"),result.written)
+            assertEquals(setOf("Remixer"),result.alreadyCurrent)
+            assertEquals("Title",result.track.title)
+            assertEquals("New artist",result.track.artist)
+            assertTrue(result.items.any { it.key.field=="Album" })
+            assertEquals(TagReviewPolicy.Category.REVIEW,result.items.single { it.key.field=="Title" }.category)
+            assertTrue(result.verified(mapOf("Remixer" to "New")).alreadyCurrent.isEmpty())
+        } finally { file.delete() }
+    }
 }

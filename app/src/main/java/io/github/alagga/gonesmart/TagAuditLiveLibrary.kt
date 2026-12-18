@@ -113,9 +113,13 @@ internal object TagAuditLiveLibrary {
         val session = Session(UUID.randomUUID().toString(), progress, command,hash)
         synchronized(this) { check(active == null) { "Another library operation is active" }; active = session }
         try {
+            val started=android.os.SystemClock.elapsedRealtime()
             context.applicationContext.sendBroadcast(Intent(REQUEST).setPackage(GMMP)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                 .putExtra("nonce",session.nonce).putExtra("command",command).putExtra("writePayload",raw))
             check(session.acknowledged.await(25,TimeUnit.SECONDS)) { "No GMMP response. Restart GMMP and retry." }
+            val ackMs=android.os.SystemClock.elapsedRealtime()-started
+            if(ackMs>=250) Log.i("GoneSmart","TagAudit | $command ack ms=$ackMs")
             while(!session.done.await(30,TimeUnit.SECONDS)) {
                 check(android.os.SystemClock.elapsedRealtime()-session.lastContact<180000L) {
                     "GMMP stopped responding. Check Undo history before retrying."
@@ -256,6 +260,12 @@ internal object TagAuditLiveLibrary {
         data.action = RESULT
         data.component = ComponentName(COMPANION, COMPANION + ".TagAuditResultReceiver")
         data.putExtra("nonce", nonce)
+        // User-initiated control messages are small. An ordered reply still
+        // has to succeed. Leave disk-backed ledger and scan chunks alone.
+        if(data.hasExtra("writeReport") || data.hasExtra("error") ||
+            data.getStringExtra("command") in libraryCommands && data.getBooleanExtra("ack",false)) {
+            data.addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+        }
         context.sendOrderedBroadcast(data, null, end, Handler(Looper.getMainLooper()),
             Activity.RESULT_CANCELED, null, null)
         if (!done.await(20, TimeUnit.SECONDS)) {

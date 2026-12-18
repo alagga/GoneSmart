@@ -321,4 +321,36 @@ class Mp3StreamTest {
         RandomAccessFile(file,"rw").use { it.seek(it.length()-1); it.write(123) }
         assertFalse(written.unchangedTags())
     }
+
+    @Test fun channelDigestHandlesShortFinalBlocksAndReusedBuffers()=testFile { file ->
+        for(size in listOf(524289,1024,524288,0,1310721)) {
+            val bytes=ByteArray(size) { (it%251).toByte() }
+            file.writeBytes(bytes)
+            assertEquals(TagTestTransaction.hash(bytes),Mp3Stream.hash(file))
+        }
+    }
+
+    @Test fun remixerOnlyPlanAndSinglePassFullUndoMatchTheCompleteFile()=testFile { file ->
+        for(v in listOf(0,2,3,4)) for(tail in listOf(byteArrayOf(),legacy("Old",true))) {
+            val bytes=fixture(v)+ByteArray(600031)+tail
+            file.writeBytes(bytes)
+            val stamp=file.lastModified()
+            val old=Mp3Stream.open(file)
+            val fields=setOf("TPE4")
+            fun next(sample:TagDiagnosticId3.Snapshot)=old.apply(
+                TagDiagnosticId3.parse(TagDiagnosticId3.setRemixer(sample,listOf("A","B"))),fields)
+            val plan=next(old.sample(includeAudio=false))
+            assertEquals(next(old.sample()).hash(),plan.hash())
+            val patch=old.patch(fields)
+            val hashes=plan.verifiedHashes(fields,patch)
+            assertEquals(TagTestTransaction.hash(bytes),hashes.first)
+            assertEquals(plan.hash(),hashes.second)
+            plan.replace(hashes.first,hashes.second,stamp)
+            val live=Mp3Stream.open(file)
+            val undo=live.restorePlan(fields,patch)
+            assertEquals(hashes.second to hashes.first,undo.verifiedHashes(fields,live.patch(fields)))
+            undo.replace(hashes.second,hashes.first,stamp)
+            assertArrayEquals(bytes,file.readBytes())
+        }
+    }
 }

@@ -182,6 +182,7 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
 
     fun <T> rows(items: List<T>, selected: ((T) -> Boolean)? = null,
                  onSelection: ((T, Boolean) -> Unit)? = null,
+                 canSelect: ((T) -> Boolean)? = null,
                  label: (T) -> CharSequence): BaseAdapter =
         object : BaseAdapter() {
             override fun getCount() = items.size
@@ -212,7 +213,7 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
                 val item = items[position]
                 h.label.text = label(item)
                 h.check.setOnCheckedChangeListener(null)
-                h.check.visibility = if (selected == null) View.GONE else View.VISIBLE
+                h.check.visibility = if (selected == null || canSelect?.invoke(item)==false) View.GONE else View.VISIBLE
                 h.check.isChecked = selected?.invoke(item) == true
                 h.row.background = rowBackground(h.check.isChecked)
                 h.check.setOnCheckedChangeListener { _, checked ->
