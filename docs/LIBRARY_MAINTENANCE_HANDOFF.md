@@ -358,3 +358,7 @@ After restarting GMMP on f7d4653, 12 of 14 approved files failed the preview com
 ### Automatic format filtering
 
 Non-MP3 files appear once in Ignored in both review modes, even without findings. This is derived from the filename on every render, including resumed reviews. No manual ignore decision is stored. Read-only details remain available. Exclude unsupported formats from AI review, new online checks and imported decisions. An MP3 without scan evidence remains visible for rescan. Companion-only change, no new translations required. No new log events or writer changes.
+
+### Removable storage follow-up
+
+2ff25d6 verified 20/20 files (184.4 MB). Preview 83.5 s, apply 96.3 s including 56.3 s for hashes. The first backup and completion took 12.85 s combined. See ID3_TAG_CHECKER.md for descriptor lifetime, read scheduling and ledger delivery. Compare preview wall time and apply SHA time per MB on comparable batches. Concurrent preview wait and hash durations overlap. Verify first-file backup latency and stale-file rejection on device.

@@ -353,4 +353,58 @@ class Mp3StreamTest {
             assertArrayEquals(bytes,file.readBytes())
         }
     }
+
+    @Test fun retainedPreviewCannotMaskAReplacementWithTheSameTimestamp()=testFile { file ->
+        val bytes=fixture(4)+ByteArray(1024*1024)
+        file.writeBytes(bytes)
+        val stamp=file.lastModified()
+        val handles=TagPreviewHandles(2)
+        val stream=file.inputStream()
+        try {
+            val hash=Mp3Stream.hashStream(stream)
+            val proof=Mp3Stream.open(file).reviewProof(stamp,content=hash)
+            handles.retain("batch","song",stream)
+            val replacement=File(file.parentFile,"replacement.mp3")
+            replacement.writeBytes(bytes.clone().apply { this[700000]=43 })
+            Files.move(replacement.toPath(),file.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            assertTrue(file.setLastModified(stamp))
+            val live=Mp3Stream.open(file)
+            val observed=live.apply(native(),ids).verifiedHashes(ids,live.patch(ids)).first
+            assertNotEquals(proof,live.reviewProof(stamp,content=observed))
+            assertTrue(handles.release("song"))
+            assertFalse(stream.channel.isOpen)
+        } finally { handles.clear(); stream.close() }
+    }
+
+    @Test fun previewDescriptorsAreBoundedAndClosedOnReplacementOrNewBatch()=testFile { file ->
+        file.writeBytes(fixture(4))
+        val handles=TagPreviewHandles(2)
+        val streams=List(5) { file.inputStream() }
+        try {
+            handles.retain("A","one",streams[0])
+            handles.retain("A","two",streams[1])
+            handles.retain("A","three",streams[2])
+            assertFalse(streams[0].channel.isOpen)
+            handles.retain("A","three",streams[3])
+            assertFalse(streams[2].channel.isOpen)
+            assertTrue(streams[1].channel.isOpen)
+            handles.retain("B","one",streams[4])
+            assertFalse(streams[1].channel.isOpen)
+            assertFalse(streams[3].channel.isOpen)
+            assertFalse(handles.release("three"))
+            handles.clear()
+            assertFalse(streams[4].channel.isOpen)
+        } finally { handles.clear(); streams.forEach { it.close() } }
+    }
+
+    @Test fun cancelledPreviewExpiresWithoutAnApply()=testFile { file ->
+        file.writeBytes(fixture(4))
+        val handles=TagPreviewHandles(1,30)
+        file.inputStream().use { input ->
+            handles.retain("A","one",input)
+            val deadline=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(3)
+            while(input.channel.isOpen && System.nanoTime()<deadline) Thread.sleep(10)
+            assertFalse(input.channel.isOpen)
+        }
+    }
 }

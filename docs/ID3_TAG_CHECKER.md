@@ -201,3 +201,9 @@ Audit · Companion UI only, no new translations required. Same shared controls, 
 ### Automatic format filtering
 
 Non-MP3 files appear once in Ignored in both review modes, even without findings. This is derived from the filename on every render, including resumed reviews. No manual ignore decision is stored. Read-only details remain available. Exclude unsupported formats from AI review, new online checks and imported decisions. An MP3 without scan evidence remains visible for rescan. Companion-only change, no new translations required. No new log events or writer changes.
+
+### Removable storage and confirmation latency
+
+Supersedes speculative 24 MiB read-ahead and single-reader scheduling. Two concurrent whole-file previews are allowed on removable storage. Keep up to 32 read-only streams from the latest preview batch open as a kernel cache hint until fresh apply hashing, eviction or 180 seconds without another preview. There is no API to read from retained handles. A failed operation or cancelled dialog needs no cleanup broadcast. Every apply resolves the current canonical file again and computes both hashes before staging. Full range checks, recovery, native indexing and final verification remain mandatory. A retained flag in timing logs indicates handle availability, not a guaranteed page cache hit.
+
+Ledger messages use foreground delivery for interactive writes. The receiver still verifies and persists each bounded record on its worker before acknowledging. No new UI, log category or translations required.

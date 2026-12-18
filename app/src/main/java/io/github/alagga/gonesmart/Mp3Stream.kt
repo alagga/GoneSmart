@@ -95,13 +95,13 @@ internal class Mp3Stream private constructor(
                 }
             } finally { buffers.offer(block) }
         }
-        fun hash(file:File):String {
+        fun hash(file:File):String=file.inputStream().use { hashStream(it) }
+
+        fun hashStream(input:FileInputStream):String {
             val output=stream()
-            file.inputStream().use { input ->
-                val length=input.channel.size()
-                absorb(input.channel,0,length,output.messageDigest)
-                check(input.channel.size()==length) { "Source size changed" }
-            }
+            val length=input.channel.size()
+            absorb(input.channel,0,length,output.messageDigest)
+            check(input.channel.size()==length) { "Source size changed" }
             return output.finish()
         }
         private fun unsync(b:ByteArray,encode:Boolean):ByteArray {

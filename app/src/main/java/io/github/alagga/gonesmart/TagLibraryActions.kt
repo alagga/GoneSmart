@@ -252,10 +252,6 @@ internal class TagLibraryActions(
                 if(activity.isDestroyed || stopRequested) break
                 if(i==0) post { progress(label,0,work.size) }
                 try {
-                    if(command=="library-apply") work.getOrNull(i+1)?.payload?.let { next ->
-                        val edit=TagApplyJson.decode(next.getString("edit")).single()
-                        w.payload.put("nextSong",edit.id).put("nextIdentity",edit.digest)
-                    }
                     val state=call(command,w.payload)
                     if(command=="library-apply" && state.startsWith("skipped:")) {
                         failures.add(w.label.substringBefore('\n')+" · "+state.removePrefix("skipped:"))
