@@ -191,7 +191,7 @@ class Mp3StreamTest {
         val proof=old.reviewProof(stamp)
         val next=old.apply(native(),title)
         val (a,b)=next.verifiedHashes(title,old.patch(title))
-        val update=TagRangeUpdate.decode(checkNotNull(next.shortUpdate()).encode())
+        val update=checkNotNull(next.shortUpdate(File(file.parentFile,"ranges.bin")))
         assertTrue(update.commit(file,a,b,stamp))
         assertEquals(stamp,file.lastModified())
         assertEquals(b,Mp3Stream.hash(file))
@@ -209,16 +209,14 @@ class Mp3StreamTest {
         assertArrayEquals(torn,file.readBytes())
     }
 
-    @Test fun shiftedAudioAndLargeChangesRequireReplacement()=testFile { file ->
+    @Test fun shiftedAudioRequiresReplacement()=testFile { file ->
         file.writeBytes(fixture(4))
-        assertNull(Mp3Stream.open(file).apply(native(),ids).shortUpdate())
-        val size=TagRangeUpdate.LIMIT+1
-        assertNull(TagRangeUpdate.create(size+1L,ByteArray(size),ByteArray(size){1},byteArrayOf(),byteArrayOf()))
+        assertNull(Mp3Stream.open(file).apply(native(),ids).shortUpdate(File(file.parentFile,"ranges.bin")))
     }
 
     @Test fun shiftedArtworkUsesRecoverableShortWrite()=testFile { file ->
-        val body=frame(4,"TIT2","Old")+"APIC".toByteArray()+byteArrayOf(0,20,0,0,0,0)+
-            ByteArray(327680) { (it%251).toByte() }+ByteArray(32)
+        val body=frame(4,"TIT2","Old")+"APIC".toByteArray()+byteArrayOf(2,64,0,0,0,0)+
+            ByteArray(5*1024*1024) { (it%251).toByte() }+ByteArray(32)
         val original=header(4,body.size)+body+audio
         file.writeBytes(original)
         val stamp=file.lastModified()
@@ -226,12 +224,56 @@ class Mp3StreamTest {
         val old=Mp3Stream.open(file)
         val next=old.apply(native(),title)
         val (a,b)=next.verifiedHashes(title,old.patch(title))
-        val image=checkNotNull(next.shortUpdate()).encode()
-        assertTrue(image.size>524288)
-        val op=TagRangeUpdate.decode(image)
+        val image=File(file.parentFile,"ranges.bin")
+        val op=checkNotNull(next.shortUpdate(image))
+        assertTrue(image.length()>9L*1024*1024)
         assertTrue(op.commit(file,a,b,stamp))
         assertEquals(b,Mp3Stream.hash(file))
-        assertTrue(op.commit(file,a,b,stamp,true))
+        val modified=file.readBytes()
+        // Simulate process death in the middle of a later block, then reopen the journal.
+        RandomAccessFile(file,"rw").use {
+            val pos=3145751
+            it.seek(pos.toLong())
+            it.write(original,pos,original.size-pos)
+        }
+        assertNotEquals(a,Mp3Stream.hash(file))
+        assertNotEquals(b,Mp3Stream.hash(file))
+        assertTrue(TagRangeUpdate(image,op.hash).commit(file,a,b,stamp,true))
         assertArrayEquals(original,file.readBytes())
+        RandomAccessFile(image,"rw").use { it.setLength(it.length()-1) }
+        assertTrue(runCatching { op.commit(file,a,b,stamp) }.isFailure)
+        assertArrayEquals(original,file.readBytes())
+
+        // An older journal stores before and after as a single consecutive pair.
+        val n=320000
+        val oldJournal=File(file.parentFile,"old.bin")
+        java.io.DataOutputStream(oldJournal.outputStream()).use {
+            it.writeInt(1); it.writeLong(original.size.toLong()); it.writeInt(1)
+            it.writeLong(0); it.writeInt(n)
+            it.write(original,0,n); it.write(modified,0,n)
+        }
+        RandomAccessFile(file,"rw").use { it.write(modified,0,n) }
+        val mixed=Mp3Stream.hash(file)
+        RandomAccessFile(file,"rw").use { it.write(original,0,100000) }
+        assertTrue(TagRangeUpdate(oldJournal,Mp3Stream.hash(oldJournal)).commit(file,a,mixed,stamp,true))
+        assertArrayEquals(original,file.readBytes())
+    }
+
+    @Test fun unchangedLargeArtworkDoesNotFillJournal()=testFile { file ->
+        val body="APIC".toByteArray()+byteArrayOf(2,0,0,0,0,0)+ByteArray(4194304)+
+            frame(4,"TIT2","Old")+ByteArray(32)
+        file.writeBytes(header(4,body.size)+body+audio)
+        val old=Mp3Stream.open(file)
+        val title=setOf("TIT2")
+        val next=old.apply(native(),title)
+        val image=File(file.parentFile,"ranges.bin")
+        val patch=old.patch(title)
+        val op=checkNotNull(next.shortUpdate(image))
+        assertTrue(image.length() in 1L..1024L)
+        val (a,b)=next.verifiedHashes(title,old.patch(title))
+        assertTrue(op.commit(file,a,b,file.lastModified()))
+        assertEquals(b,Mp3Stream.hash(file))
+        Mp3Stream.open(file).restore(title,patch,a).replace(b,a,file.lastModified())
+        assertEquals(a,Mp3Stream.hash(file))
     }
 }

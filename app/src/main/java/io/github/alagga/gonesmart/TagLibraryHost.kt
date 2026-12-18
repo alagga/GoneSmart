@@ -326,13 +326,11 @@ internal class TagLibraryHost(
         beginStaging()
         val j=journal(root,r,file)
         check(j.dir.mkdirs()) { "Cannot create local backup" }
-        val ranges=if(!undo && hash!=candidateHash && absentFromQueue(song,file)) after.shortUpdate() else null
-        if(ranges!=null) {
-            val image=ranges.encode()
-            // Keep potentially large shifted artwork out of Binder and permanent history.
-            TagLedger.atomic(File(j.dir,"ranges.bin"),image)
-            r.put("rangeHash",TagTestTransaction.hash(image))
-        }
+        val ranges=if(!undo && hash!=candidateHash && absentFromQueue(song,file)) {
+            try { after.shortUpdate(File(j.dir,"ranges.bin")) }
+            catch(_:java.io.IOException) { log("Range staging unavailable, using replacement"); null }
+        } else null
+        if(ranges!=null) r.put("rangeHash",ranges.hash)
         val backup=TagLedger.encode(r)
         // The companion must sync and verify before the host may proceed.
         TagLedger.save(root,backup)
@@ -401,7 +399,7 @@ internal class TagLibraryHost(
         val bytes=TagLedger.encode(r.put("state",state))
         TagLedger.save(root,bytes)
         publish(bytes)
-        if(r.has("rangeHash")) File(File(root,TagLedger.id(r.getString("op"))),"ranges.bin").delete()
+        if(r.has("rangeHash") || r.has("ranges")) File(File(root,TagLedger.id(r.getString("op"))),"ranges.bin").delete()
         log("journal=$state")
     }
 
@@ -420,11 +418,13 @@ internal class TagLibraryHost(
             restoreBytes(Mp3Stream.open(file),r).replace(hash,j.originalHash,j.timestamp)
         } else if(hash!=j.originalHash) {
             check((r.has("ranges") || r.has("rangeHash")) && !submitted) { "File changed externally. Recovery stopped." }
-            val image=if(r.has("rangeHash")) File(j.dir,"ranges.bin").readBytes().also {
-                check(TagTestTransaction.hash(it)==r.getString("rangeHash"))
-            } else Base64.getDecoder().decode(r.getString("ranges"))
-            TagRangeUpdate.decode(image)
-                .commit(file,j.originalHash,j.candidateHash,j.timestamp,recover=true)
+            val image=File(j.dir,"ranges.bin")
+            val digest=if(r.has("rangeHash")) r.getString("rangeHash") else {
+                val bytes=Base64.getDecoder().decode(r.getString("ranges"))
+                TagLedger.atomic(image,bytes)
+                TagTestTransaction.hash(bytes)
+            }
+            TagRangeUpdate(image,digest).commit(file,j.originalHash,j.candidateHash,j.timestamp,recover=true)
         }
         Mp3Stream.open(file)
         if(!Host.matches(current.values,before.values) || current.albumId!=before.albumId) {
