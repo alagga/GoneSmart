@@ -26,6 +26,7 @@ internal class TagLibraryActions(
     }
     @Volatile private var stopRequested=false
     fun stopAfterFile() { stopRequested=true }
+    val applied=mutableMapOf<String,Map<String,String>>()
     private val root=TagLedger.root(activity)
     private fun uuid()=UUID.randomUUID().toString()
     private fun dialog(title:String)=AlertDialog.Builder(activity).setTitle(title)
@@ -136,14 +137,28 @@ internal class TagLibraryActions(
                 for((index,check) in checks.withIndex()) {
                     val (plan,edit,request)=check
                     val track=plan.track
-                    val verified=results[index]
+                    var verified=results[index]
+                    if(verified.has("blocked")) {
+                        val blocked=verified.getJSONObject("blocked")
+                        val allowed=edit.replacements.filterKeys { !blocked.has(it) }
+                        for(name in blocked.keys()) skipped.add(track.filename+" · "+name+" · "+blocked.getString(name))
+                        if(allowed.isEmpty()) continue
+                        val partial=edit.copy(replacements=allowed)
+                        request.put("edit",TagApplyJson.encode(listOf(partial)))
+                            .put("origin",JSONObject(plan.origins.filterKeys { it in allowed }).toString())
+                        verified=previews(listOf(Check(plan,partial,request))).single()
+                        if(verified.has("blocked")) {
+                            skipped.add(track.filename+" · Library changed. Scan again.")
+                            continue
+                        }
+                    }
                     if(verified.has("error")) {
                         skipped.add(track.filename+" · "+verified.getString("error"))
                         continue
                     }
                     request.put("proof",verified.getString("proof"))
                     val raw=verified.getJSONObject("raw")
-                    val summary=plan.values.entries.joinToString("\n") { (field,value) ->
+                    val summary=plan.values.filterKeys { raw.has(it) }.entries.joinToString("\n") { (field,value) ->
                         val previous=raw.getString(field)
                         val idx=TagApplyPolicy.indexedFields.indexOf(field)
                         val indexed=edit.indexed.getOrNull(idx)
@@ -155,6 +170,7 @@ internal class TagLibraryActions(
                 done+=group.size
                 timedProgress("Checking files",start,done,plans.size)
             }
+            android.util.Log.i("GoneSmart","TagLibrary | skipped=${skipped.size} ready=${ready.size}")
             android.util.Log.i("GoneSmart","TagLibrary | preview count=$done ms=${android.os.SystemClock.elapsedRealtime()-start}")
             ready to skipped
         }) { (ready,skipped) ->
@@ -171,7 +187,7 @@ internal class TagLibraryActions(
                 confirmation.setOnShowListener {
                     confirmation.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener {
                         val entries=ready.map { it.label.substringBefore('\n') }+
-                            skipped.map { "Skipped · "+it.substringBefore(" · ") }
+                            skipped.map { "Skipped · "+it }
                         val list=dialog("Tag changes").setItems(entries.toTypedArray(),null)
                             .setNegativeButton("Back",null).show()
                         list.listView.setOnItemClickListener { _,_,index,_ ->
@@ -194,8 +210,10 @@ internal class TagLibraryActions(
         stopRequested=false
         start(label)
         executor.execute {
+            applied.clear()
             val changed=mutableSetOf<String>()
-            val messages=mutableListOf<String>()
+            val failures=mutableListOf<String>()
+            var stopped=false
             val start=android.os.SystemClock.elapsedRealtime()
             var completed=0
             for((i,w) in work.withIndex()) {
@@ -207,13 +225,22 @@ internal class TagLibraryActions(
                         w.payload.put("nextSong",edit.id).put("nextIdentity",edit.digest)
                     }
                     val state=call(command,w.payload)
+                    if(command=="library-apply" && state.startsWith("skipped:")) {
+                        failures.add(w.label.substringBefore('\n')+" · "+state.removePrefix("skipped:"))
+                        timedProgress(label,start,i+1,work.size)
+                        continue
+                    }
                     check(state=="verified" || state=="reverted")
+                    if(command=="library-apply" && state=="verified") {
+                        val edit=TagApplyJson.decode(w.payload.getString("edit")).single()
+                        applied[edit.id.toString()]=edit.replacements
+                    }
                     changed.add(w.payload.getLong("song").toString())
-                    messages.add(w.label.substringBefore('\n')+" · "+state)
                     completed++
                     timedProgress(label,start,i+1,work.size)
                 } catch(e:Exception) {
-                    messages.add(w.label.substringBefore('\n')+" · "+(e.message ?: "Check Undo history"))
+                    stopped=true
+                    failures.add(w.label.substringBefore('\n')+" · "+(e.message ?: "Check Undo history"))
                     break
                 }
             }
@@ -221,7 +248,8 @@ internal class TagLibraryActions(
             val summary="$label · $completed of ${work.size} completed in ${elapsed/1000}.${elapsed/100%10} s"
             post {
                 finish(summary,changed)
-                if(messages.size>completed) info(summary,messages.last()+"\nCheck Undo history before retrying.")
+                if(failures.isNotEmpty()) dialog(if(stopped) "Stopped · check Undo history" else "${failures.size} skipped · $completed completed")
+                    .setItems(failures.toTypedArray(),null).setPositiveButton("Close",null).show()
                 else android.widget.Toast.makeText(activity,summary,android.widget.Toast.LENGTH_SHORT).show()
             }
         }

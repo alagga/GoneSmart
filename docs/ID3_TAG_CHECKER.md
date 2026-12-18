@@ -171,3 +171,11 @@ Previews use ordered groups of up to six, with three read-only workers. Oversize
 Preview binds path, file key when available, size, timestamp, raw tags and up to 32 KiB at each audio edge. An interior-only edit preserving this identity before apply becomes part of the baseline. Apply still hashes the entire file before journalling. A single speculative reader can warm up to 24 MiB of the next identified MP3 during commit. It never supplies authoritative bytes.
 
 Outside the queue, unchanged audio offsets and up to 16 KiB of changed spans in a prefix up to 2 MiB and existing legacy tail allow a locked in-place update after both journals store both byte images. This is recoverable, not atomic. Before mutation verify both full hashes from the descriptor. Sync and recheck the complete file before indexing and again afterwards. Interrupted recovery accepts only old/new byte combinations proving both digests before index submission. All other layouts, unavailable locks, undo and playback use staged replacement. Compare ranges vs replace in phase logs.
+
+### December 18 follow-up
+
+Three device batches stopped on the first exception before staging (4/16, 2/18, 4/24). No short writes were observed. Preview now isolates blocked album and year fields and checks the reduced selection again. Only explicit pre-journal validation rejections can continue. IPC, staging and recovery errors still halt processing. Logs record code location without path or tag values.
+
+Short updates now accept up to 2 MiB of changed spans including shifted artwork. A synced, read-back checked temporary image in GMMP private storage replaces inline range bytes for new operations. Both receipts bind its SHA-256. Retain the image through pending recovery, then discard it. Existing inline receipts remain readable. Growth, playback and uncertain queue status retain full replacement.
+
+Solved is per current scan and counts tracks with verified writes. Only written fields leave review. Independent drafts remain selectable. Saved review version 2 reads version 1. Find track prioritizes textual metadata over folder prefixes. All tags stages editable fields for confirmation.

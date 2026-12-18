@@ -146,7 +146,26 @@ internal class TagLibraryHost(
 
     private fun proof(file:File,hash:String)=TagTestTransaction.hash((file.path+"\u0000"+hash).toByteArray())
 
+    private fun diagnostic(e:Exception):String {
+        val frame=e.stackTrace.firstOrNull { it.className.startsWith("io.github.alagga.gonesmart.") }
+        return e.javaClass.simpleName+"@"+frame?.fileName+"#"+frame?.lineNumber
+    }
+
     fun run(command:String,raw:String):String {
+        var staging=false
+        return try {
+            process(command,raw) { staging=true }
+        } catch(e:Exception) {
+            log("$command failure="+diagnostic(e)+" staging="+staging)
+            // Only a definite host rejection before journal creation is skippable.
+            // IPC failures and anything after this boundary still stop the batch.
+            if(command!="library-apply" || staging ||
+                (e !is IllegalArgumentException && e !is IllegalStateException)) throw e
+            "skipped:"+(e.message?.take(180) ?: "Could not verify this track")
+        }
+    }
+
+    private fun process(command:String,raw:String,beginStaging:()->Unit):String {
         val clock=Timing()
         val request=JSONObject(raw)
         if(command=="library-previews") return previewBatch(request)
@@ -241,8 +260,21 @@ internal class TagLibraryHost(
             fields=edit.replacements.keys
             values=indexed.mapIndexed { i,name -> edit.replacements[name] ?: before.values[i] }
             val names=keys(fields)
-            verifyAlbum(before,values,names)
-            if("Year" in fields) check((before.values[6].toIntOrNull() ?: 0) in 1901..9999) { "Original year cannot be restored safely" }
+            val blocked=JSONObject()
+            try { verifyAlbum(before,values,names) }
+            catch(e:IllegalStateException) {
+                if(command!="library-review" || "album" !in names) throw e
+                for(field in fields.intersect(setOf("Album","Album artist")))
+                    blocked.put(field,e.message ?: "Album cannot be safely restored")
+            }
+            if("Year" in fields && (before.values[6].toIntOrNull() ?: 0) !in 1901..9999) {
+                check(command=="library-review") { "Original year cannot be restored safely" }
+                blocked.put("Year","Original year cannot be restored safely")
+            }
+            if(blocked.length()>0) {
+                log("preview excluded="+blocked.keys().asSequence().joinToString(","))
+                return JSONObject().put("blocked",blocked).toString()
+            }
             clock.mark("album")
             val rawBefore=JSONObject()
             for(f in fields) {
@@ -291,11 +323,16 @@ internal class TagLibraryHost(
             .put("patch",Base64.getEncoder().encodeToString(patch))
             .put("rawBefore",rawValues(old,fields)).put("rawAfter",rawValues(after,fields))
             .put("origin",if(undo) "undo" else request.getString("origin").take(512))
+        beginStaging()
         val j=journal(root,r,file)
         check(j.dir.mkdirs()) { "Cannot create local backup" }
-        val ranges=if(!undo && hash!=candidateHash && TagLedger.encode(r).size<98000 &&
-            absentFromQueue(song,file)) after.shortUpdate() else null
-        if(ranges!=null) r.put("ranges",Base64.getEncoder().encodeToString(ranges.encode()))
+        val ranges=if(!undo && hash!=candidateHash && absentFromQueue(song,file)) after.shortUpdate() else null
+        if(ranges!=null) {
+            val image=ranges.encode()
+            // Keep potentially large shifted artwork out of Binder and permanent history.
+            TagLedger.atomic(File(j.dir,"ranges.bin"),image)
+            r.put("rangeHash",TagTestTransaction.hash(image))
+        }
         val backup=TagLedger.encode(r)
         // The companion must sync and verify before the host may proceed.
         TagLedger.save(root,backup)
@@ -303,6 +340,7 @@ internal class TagLibraryHost(
             publish(backup)
         } catch(e:Exception) {
             TagLedger.save(root,TagLedger.encode(r.put("state","reverted")))
+            File(j.dir,"ranges.bin").delete()
             throw e
         }
         clock.mark("backup")
@@ -363,6 +401,7 @@ internal class TagLibraryHost(
         val bytes=TagLedger.encode(r.put("state",state))
         TagLedger.save(root,bytes)
         publish(bytes)
+        if(r.has("rangeHash")) File(File(root,TagLedger.id(r.getString("op"))),"ranges.bin").delete()
         log("journal=$state")
     }
 
@@ -380,8 +419,11 @@ internal class TagLibraryHost(
         if(hash==j.candidateHash && hash!=j.originalHash) {
             restoreBytes(Mp3Stream.open(file),r).replace(hash,j.originalHash,j.timestamp)
         } else if(hash!=j.originalHash) {
-            check(r.has("ranges") && !submitted) { "File changed externally. Recovery stopped." }
-            TagRangeUpdate.decode(Base64.getDecoder().decode(r.getString("ranges")))
+            check((r.has("ranges") || r.has("rangeHash")) && !submitted) { "File changed externally. Recovery stopped." }
+            val image=if(r.has("rangeHash")) File(j.dir,"ranges.bin").readBytes().also {
+                check(TagTestTransaction.hash(it)==r.getString("rangeHash"))
+            } else Base64.getDecoder().decode(r.getString("ranges"))
+            TagRangeUpdate.decode(image)
                 .commit(file,j.originalHash,j.candidateHash,j.timestamp,recover=true)
         }
         Mp3Stream.open(file)
