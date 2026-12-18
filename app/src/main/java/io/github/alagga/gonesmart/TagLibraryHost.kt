@@ -64,41 +64,14 @@ internal class TagLibraryHost(
 
     private companion object {
         val nativeLock=Any()
-        // Overlap tag parsing and lookup, but avoid interleaving three large
-        // sequential reads on the same removable card.
-        val removableReader=java.util.concurrent.Semaphore(1,true)
-        val warming=java.util.concurrent.atomic.AtomicBoolean()
+        // Bound independent reads while allowing the next file to make
+        // progress when a removable-storage read stalls.
+        val removableReader=java.util.concurrent.Semaphore(2,true)
+        val handles=TagPreviewHandles()
         // Only read-only previews enter this pool. No arbitrary subcommands.
         val previews=java.util.concurrent.Executors.newFixedThreadPool(3) { task ->
             Thread(task,"GoneSmart-Preview").apply { isDaemon=true }
         }
-    }
-
-    // Give the OS a head start during the current commit. Never cache or trust
-    // file contents here. Limit speculative IO to one track, even after Stop.
-    private fun warmNext(request:JSONObject) {
-        val id=request.optLong("nextSong")
-        val key=request.optString("nextIdentity")
-        if(id<=0 || key.length!=64 || !warming.compareAndSet(false,true)) return
-        try {
-            previews.execute {
-                try {
-                    val file=target(id)
-                    if(TagTestTransaction.hash(file.path.toByteArray())!=key) return@execute
-                    file.inputStream().use { input ->
-                        val buffer=ByteArray(262144)
-                        var left=24*1024*1024
-                        while(left>0) {
-                            val n=input.read(buffer,0,minOf(buffer.size,left))
-                            if(n<=0) break
-                            left-=n
-                        }
-                    }
-                } catch(_:Exception) {
-                    // The next operation independently resolves and verifies its own file.
-                } finally { warming.set(false) }
-            }
-        } catch(_:java.util.concurrent.RejectedExecutionException) { warming.set(false) }
     }
 
     private fun previewBatch(request:JSONObject):String {
@@ -310,7 +283,19 @@ internal class TagLibraryHost(
                 if(removable) removableReader.acquire()
                 val digest=try {
                     clock.mark("wait")
-                    proof(file,old.reviewProof(initialStamp,evidence))
+                    if(!removable) proof(file,old.reviewProof(initialStamp,evidence))
+                    else {
+                        val input=file.inputStream()
+                        try {
+                            val hash=Mp3Stream.hashStream(input)
+                            val result=proof(file,old.reviewProof(initialStamp,evidence,hash))
+                            handles.retain(batch,op,input)
+                            result
+                        } catch(t:Throwable) {
+                            input.close()
+                            throw t
+                        }
+                    }
                 } finally { if(removable) removableReader.release() }
                 clock.mark("sha")
                 if(clock.slow()) log("review "+clock.summary()+" bytes="+file.length()+" removable="+removable)
@@ -329,7 +314,12 @@ internal class TagLibraryHost(
         }
         val patch=old.patch(frames(fields))
         clock.mark("prepare")
-        val (hash,candidateHash)=after.verifiedHashes(frames(fields),patch)
+        var retained=false
+        val (hash,candidateHash)=try {
+            after.verifiedHashes(frames(fields),patch)
+        } finally {
+            if(!undo) retained=handles.release(op)
+        }
         if(undo) {
             check(hash==undoHash) { "File changed since this edit" }
             if(remaining.isEmpty()) check(candidateHash==restoredHash) { "Cannot reconstruct original file exactly" }
@@ -345,7 +335,6 @@ internal class TagLibraryHost(
                 error("File changed after confirmation. Scan again before retrying.")
             }
             if(hash==candidateHash && Host.matches(before.values,values)) return "current"
-            warmNext(request)
         }
         val peers=Host.peerHash(owner,before)
         val r=JSONObject().put("version",1).put("op",op).put("batch",batch).put("source",source).put("step",step)
@@ -417,7 +406,7 @@ internal class TagLibraryHost(
         } finally { probe.close() }
         finish(root,r,"verified")
         clock.mark("finish")
-        log("$command "+clock.summary()+" bytes="+file.length())
+        log("$command "+clock.summary()+" bytes="+file.length()+" retained="+retained)
         return "verified"
     }
 

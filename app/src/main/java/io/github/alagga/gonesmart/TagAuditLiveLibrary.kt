@@ -260,9 +260,9 @@ internal object TagAuditLiveLibrary {
         data.action = RESULT
         data.component = ComponentName(COMPANION, COMPANION + ".TagAuditResultReceiver")
         data.putExtra("nonce", nonce)
-        // User-initiated control messages are small. An ordered reply still
-        // has to succeed. Leave disk-backed ledger and scan chunks alone.
-        if(data.hasExtra("writeReport") || data.hasExtra("error") ||
+        // Interactive operations use the foreground broadcast queue. Ledger
+        // receipts still require durable save and ordered acknowledgement.
+        if(data.hasExtra("ledger") || data.hasExtra("writeReport") || data.hasExtra("error") ||
             data.getStringExtra("command") in libraryCommands && data.getBooleanExtra("ack",false)) {
             data.addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
         }
