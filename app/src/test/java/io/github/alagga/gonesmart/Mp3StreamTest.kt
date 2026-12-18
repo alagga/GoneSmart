@@ -290,4 +290,35 @@ class Mp3StreamTest {
         assertNotEquals(a,Mp3Stream.open(file).reviewProof(stamp,next))
         assertEquals(setOf("content"),first.keys.filter { first[it]!=next[it] }.toSet())
     }
+
+    @Test fun stableAcrossNewFileKeyButRejectMiddleAudioChange()=testFile { file ->
+        val bytes=fixture(4)+ByteArray(200000)
+        file.writeBytes(bytes)
+        val stamp=file.lastModified()
+        val proof=Mp3Stream.open(file).reviewProof(stamp)
+        val other=File(file.parentFile,"replacement.mp3")
+        other.writeBytes(bytes)
+        Files.move(other.toPath(),file.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        assertTrue(file.setLastModified(stamp))
+        val old=Mp3Stream.open(file)
+        assertEquals(proof,old.reviewProof(stamp))
+        val hashes=old.apply(native(),ids).verifiedHashes(ids,old.patch(ids))
+        assertEquals(proof,old.reviewProof(stamp,content=hashes.first))
+        RandomAccessFile(file,"rw").use { it.seek(100000); it.write(1) }
+        assertTrue(file.setLastModified(stamp))
+        assertNotEquals(proof,Mp3Stream.open(file).reviewProof(stamp))
+    }
+
+    @Test fun alreadyCurrentRequiresBothTagRegions()=testFile { file ->
+        file.writeBytes(fixture(4)+legacy("Old",true))
+        val old=Mp3Stream.open(file)
+        assertTrue(old.unchangedTags())
+        val next=old.apply(native(),ids)
+        assertFalse(next.unchangedTags())
+        next.replace(Mp3Stream.hash(file),next.hash(),file.lastModified())
+        val written=Mp3Stream.open(file)
+        assertTrue(written.apply(native(),ids).unchangedTags())
+        RandomAccessFile(file,"rw").use { it.seek(it.length()-1); it.write(123) }
+        assertFalse(written.unchangedTags())
+    }
 }
