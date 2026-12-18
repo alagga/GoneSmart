@@ -1,5 +1,8 @@
 package io.github.alagga.gonesmart
 
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import io.github.alagga.gonesmart.TagFileHistory.Change as History
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -19,15 +22,18 @@ internal class TagLibraryActions(
 ) {
     data class Plan(val track:TagAuditTrack,val values:Map<String,String>,val origins:Map<String,String>)
     private data class Work(val label:String,val payload:JSONObject)
-    private data class History(val base:JSONObject,val last:JSONObject) {
-        val fields get()=last.namesOf("remaining")
-        val pending get()=last.getString("state")=="pending"
-        val label get()=base.getString("filename")+"\n"+base.getString("path").substringBeforeLast('/')
-    }
     @Volatile private var stopRequested=false
     fun stopAfterFile() { stopRequested=true }
     val applied=mutableMapOf<String,Map<String,String>>()
     private val root=TagLedger.root(activity)
+    private val fileIndex=TagFileHistory.Index(root)
+    val currentIds=mutableSetOf<String>()
+    val restored=mutableMapOf<String,JSONObject>()
+    private fun clearResults() {
+        applied.clear()
+        currentIds.clear()
+        restored.clear()
+    }
     private fun uuid()=UUID.randomUUID().toString()
     private fun dialog(title:String)=AlertDialog.Builder(activity).setTitle(title)
     private fun info(title:String,message:String) {
@@ -36,14 +42,14 @@ internal class TagLibraryActions(
     private fun post(action:()->Unit) = activity.runOnUiThread {
         if(!activity.isFinishing && !activity.isDestroyed) action()
     }
-    private fun <T> task(label:String, action:()->T, done:(T)->Unit) {
+    private fun <T> task(label:String, action:()->T, resolve:(T)->Set<String> = { emptySet() }, done:(T)->Unit) {
         if(busy()) return
         stopRequested=false
         start(label)
         executor.execute {
             val result=runCatching(action)
             post {
-                finish(label,emptySet())
+                finish(label,result.getOrNull()?.let(resolve).orEmpty())
                 result.fold(done) { error ->
                     info("Operation stopped",error.message ?: "Check storage and Undo history before retrying.")
                 }
@@ -87,7 +93,10 @@ internal class TagLibraryActions(
         if(checks.isEmpty()) return emptyList()
         val payload=JSONObject().put("checks",JSONArray(checks.map { it.request }))
         if(payload.toString().length<=TagApplyPolicy.MAX_PAYLOAD) {
+            val started=android.os.SystemClock.elapsedRealtime()
             val result=JSONArray(call("library-previews",payload))
+            val ms=android.os.SystemClock.elapsedRealtime()-started
+            if(ms>=500) android.util.Log.i("GoneSmart","TagLibrary | preview batch files=${checks.size} ms=$ms")
             if(result.length()==checks.size) return List(result.length()) { result.getJSONObject(it) }
             check(result.length()==0)
         }
@@ -118,6 +127,7 @@ internal class TagLibraryActions(
             val skipped=mutableListOf<String>()
             var done=0
             val start=android.os.SystemClock.elapsedRealtime()
+            post { progress("Checking files",0,plans.size) }
             for(group in plans.chunked(TagApplyPolicy.PREVIEW_BATCH)) {
                 if(activity.isDestroyed || stopRequested) break
                 val checks=group.mapNotNull { plan ->
@@ -182,15 +192,17 @@ internal class TagLibraryActions(
                 done+=group.size
                 timedProgress("Checking files",start,done,plans.size)
             }
-            android.util.Log.i("GoneSmart","TagLibrary | skipped=${skipped.size} ready=${ready.size}")
+            android.util.Log.i("GoneSmart","TagLibrary | excluded=${skipped.size} current=${current.size} ready=${ready.size}")
             android.util.Log.i("GoneSmart","TagLibrary | preview count=$done ms=${android.os.SystemClock.elapsedRealtime()-start}")
             Triple(ready,skipped,current)
-        }) { (ready,skipped,current) ->
-            if(!stopRequested && current.isNotEmpty()) {
-                applied.clear()
-                applied.putAll(current)
-                finish("Already up to date · ${current.size}",current.keys.toSet())
+        },resolve={ result ->
+            clearResults()
+            if(!stopRequested) {
+                applied.putAll(result.third)
+                currentIds.addAll(applied.keys)
             }
+            currentIds.toSet()
+        }) { (ready,skipped,current) ->
             val resolved=if(current.isEmpty()) "" else "\nAlready up to date · ${current.size}"
             val skippedFiles=plans.size-ready.size-current.size
             if(stopRequested) info("Check stopped","No files were written. Your selection is kept.")
@@ -229,7 +241,7 @@ internal class TagLibraryActions(
         stopRequested=false
         start(label)
         executor.execute {
-            applied.clear()
+            clearResults()
             val changed=mutableSetOf<String>()
             val failures=mutableListOf<String>()
             var stopped=false
@@ -252,7 +264,18 @@ internal class TagLibraryActions(
                     }
                     val current=command=="library-apply" && state=="current"
                     check(current || state=="verified" || state=="reverted")
-                    if(current) currentCount++
+                    if(current) {
+                        currentCount++
+                        currentIds.add(w.payload.getLong("song").toString())
+                    }
+                    if(command=="library-undo" && state=="verified") {
+                        val receipt=TagLedger.read(root,w.payload.getString("op"))
+                        check(receipt.getString("state")=="verified" &&
+                            receipt.getLong("song")==w.payload.getLong("song") &&
+                            receipt.getString("source")==w.payload.getString("source") &&
+                            receipt.namesOf("fields")==w.payload.namesOf("fields"))
+                        restored[receipt.getLong("song").toString()]=receipt
+                    }
                     if(command=="library-apply" && (state=="verified" || current)) {
                         val edit=TagApplyJson.decode(w.payload.getString("edit")).single()
                         applied[edit.id.toString()]=edit.replacements
@@ -278,16 +301,92 @@ internal class TagLibraryActions(
         }
     }
 
+    // Opening Solved must not trigger a GMMP read or reset the list position.
+    fun fileHistory(row:TagReviewSession.Row,openTags:()->Unit) {
+        if(busy()) return
+        val track=row.track
+        val skin=LibraryToolUi(activity)
+        val content=LinearLayout(activity).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(skin.dp(16),skin.dp(8),skin.dp(16),skin.dp(4))
+        }
+        val view=ScrollView(activity).apply { addView(content) }
+        val window=dialog("File history").setView(view)
+            .setNeutralButton("All tags") { _,_ -> openTags() }
+            .setNegativeButton("Close",null).show()
+        content.addView(skin.text(track.filename,16f,LibraryToolUi.TEXT,true))
+        content.addView(skin.text(track.folder,12f))
+        val loading=skin.text("Reading saved changes…")
+        content.addView(loading)
+        executor.execute {
+            val result=runCatching { fileIndex.load(track) }
+            post {
+                if(!window.isShowing) return@post
+                content.removeView(loading)
+                val changes=result.getOrElse {
+                    content.addView(skin.text("Unable to verify saved history. Check Tag backups."))
+                    return@post
+                }
+                if(row.alreadyCurrent.isNotEmpty()) {
+                    content.addView(skin.text("Already up to date · No write",14f,LibraryToolUi.ACCENT,true))
+                    content.addView(skin.text(row.alreadyCurrent.joinToString("\n") { field ->
+                        val value=TagApplyPolicy.manualField(track,field).finding.before
+                        field+" · "+value.ifBlank { "(absent)" }
+                    }))
+                }
+                if(changes.isEmpty()) {
+                    val message=if(row.written.isNotEmpty() && row.alreadyCurrent==row.written)
+                        "No change to undo." else "No saved changes for this file. Already correct tags do not create a backup."
+                    content.addView(skin.text(message))
+                    return@post
+                }
+                val next=changes.firstOrNull { it.pending } ?: changes.firstOrNull { it.available }
+                val date=DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT)
+                for(change in changes) {
+                    for(event in change.events) {
+                        val card=LinearLayout(activity).apply {
+                            orientation=LinearLayout.VERTICAL
+                            background=skin.rounded(LibraryToolUi.SURFACE)
+                            setPadding(skin.dp(12),skin.dp(8),skin.dp(12),skin.dp(10))
+                        }
+                        val kind=when {
+                            event.getString("state")=="pending" -> "Interrupted"
+                            event.getString("state")=="reverted" -> "Rolled back"
+                            event.getInt("step")>0 -> "Restored"
+                            else -> "Updated"
+                        }
+                        card.addView(skin.text(kind+" · "+date.format(Date(event.getLong("time"))),13f,LibraryToolUi.SECONDARY,true))
+                        for(field in event.namesOf("fields")) {
+                            card.addView(skin.text(field,14f,LibraryToolUi.ACCENT,true))
+                            card.addView(skin.text(TagFileHistory.difference(event,field),14f,LibraryToolUi.TEXT))
+                        }
+                        if(change===next && event===change.last) {
+                            if(change.pending) card.addView(skin.button("Check interrupted change") {
+                                window.dismiss()
+                                details(change)
+                            }) else {
+                                card.addView(skin.text("Undo for this file · "+change.fields.joinToString(),13f))
+                                card.addView(skin.button("Undo this file") {
+                                    window.dismiss()
+                                    confirm(listOf(change to change.fields))
+                                })
+                                if(change.fields.size>1) card.addView(skin.button("Choose individual tags") {
+                                    window.dismiss()
+                                    details(change)
+                                })
+                            }
+                        }
+                        content.addView(card,LinearLayout.LayoutParams(-1,-2).apply { topMargin=skin.dp(8) })
+                    }
+                }
+            }
+        }
+    }
+
     fun history() {
         task("Reading tag history…",{
             val all=TagLedger.entries(root).map { TagLedger.read(root,it.nameWithoutExtension) }
-            val groups=all.groupBy { it.getString("source") }
-            groups.map { (id,records) ->
-                val base=records.single { it.getString("op")==id }
-                val last=records.filter { it.getString("state")!="reverted" }
-                    .maxByOrNull { it.getInt("step") } ?: base
-                History(base,last)
-            }.sortedByDescending { it.base.getLong("time") }.groupBy { it.base.getString("batch") }.values.toList()
+            TagFileHistory.changes(all).groupBy { it.base.getString("batch") }.values.toList()
         }) { batches ->
             if(batches.isEmpty()) info("Undo history","No changes recorded here. After reinstalling GoneSmart, use Tag backups to retrieve missing undo records.")
             else {
@@ -303,7 +402,7 @@ internal class TagLibraryActions(
         }
     }
 
-    private fun available(h:History) = h.last.getString("state")=="verified" && h.fields.isNotEmpty()
+    private fun available(h:History) = h.available
     private fun batch(entries:List<History>) {
         val active=entries.filter(::available)
         val titles=entries.map { h ->
@@ -333,11 +432,7 @@ internal class TagLibraryActions(
         }
         val names=h.base.namesOf("fields").toList()
         val labels=names.map { f ->
-            fun value(key:String):String {
-                val raw=h.base.getJSONObject(key)
-                return if(raw.isNull(f)) "(absent)" else raw.getString(f).replace("\u0000","; ")
-            }
-            "$f · ${value("rawBefore")} → ${value("rawAfter")}"+(if(!available(h) || f !in h.fields) " · restored" else "")
+            "$f · ${TagFileHistory.difference(h.base,f)}"+(if(!available(h) || f !in h.fields) " · restored" else "")
         }
         if(!available(h)) { info(h.label,labels.joinToString("\n")); return }
         val indices=names.indices.filter { names[it] in h.fields }
@@ -355,7 +450,10 @@ internal class TagLibraryActions(
                 .put("source",h.base.getString("op")).put("batch",h.base.getString("batch"))
                 .put("revision",h.last.getString("op")).put("fields",JSONArray(fields.toList()))
                 .put("receipt",TagTestTransaction.hash(TagLedger.encode(h.base)))
-            Work(h.label+"\n"+fields.joinToString(),request)
+            val preview=if(targets.size==1) fields.joinToString("\n") { field ->
+                field+" · "+TagFileHistory.difference(h.base,field,reverse=true)
+            } else fields.joinToString()
+            Work(h.label+"\n"+preview,request)
         }
         dialog("Undo selected changes?").setMessage("Restore these fields from history. If a file has changed, the operation stops.\n\n"+
             actions.joinToString("\n\n") { it.label })

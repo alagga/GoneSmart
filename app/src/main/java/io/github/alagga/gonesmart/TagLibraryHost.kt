@@ -64,6 +64,9 @@ internal class TagLibraryHost(
 
     private companion object {
         val nativeLock=Any()
+        // Overlap tag parsing and lookup, but avoid interleaving three large
+        // sequential reads on the same removable card.
+        val removableReader=java.util.concurrent.Semaphore(1,true)
         val warming=java.util.concurrent.atomic.AtomicBoolean()
         // Only read-only previews enter this pool. No arbitrary subcommands.
         val previews=java.util.concurrent.Executors.newFixedThreadPool(3) { task ->
@@ -221,7 +224,8 @@ internal class TagLibraryHost(
         val step:Int
         val stamp:Long
         var returnTo:Index?=null
-        val undoHash=if(undo) Mp3Stream.hash(file) else null
+        var undoHash:String?=null
+        var restoredHash:String?=null
         if(undo) {
             source=TagLedger.id(request.getString("source"))
             val base=TagLedger.read(root,source)
@@ -234,7 +238,8 @@ internal class TagLibraryHost(
             check(before.albumId==last.getLong("album") || "album" in keys(last.namesOf("fields"))) {
                 "Album identity changed since this edit"
             }
-            check(base.getString("path")==file.path && last.getString("afterHash")==undoHash &&
+            undoHash=last.getString("afterHash")
+            check(base.getString("path")==file.path &&
                 Host.matches(before.values,last.values("after"))) { "File or indexed tags changed since this edit" }
             val previous=journal(root,last,file)
             Host.verifyStats(previous,baseline(last),before,::log)
@@ -246,8 +251,10 @@ internal class TagLibraryHost(
             step=last.getInt("step")+1
             val original=baseline(base)
             values=indexed.mapIndexed { i,name -> if(name in fields) original.values[i] else before.values[i] }
-            val restored=restoreBytes(old,base)
-            after=if(remaining.isEmpty()) restored else restored.retain(old,frames(remaining))
+            after=if(remaining.isEmpty()) {
+                restoredHash=base.getString("beforeHash")
+                old.restorePlan(frames(base.namesOf("fields")),Base64.getDecoder().decode(base.getString("patch")))
+            } else restoreBytes(old,base).retain(old,frames(remaining))
             stamp=base.getLong("stamp")
             if("album" in keys(fields)) returnTo=original
         } else {
@@ -287,7 +294,7 @@ internal class TagLibraryHost(
             fun candidate():Mp3Stream {
                 val rawFields=indexed.mapIndexedNotNull { i,name -> edit.replacements[name]?.let { Host.fields[i].key to it } }.toMap()
                 val remix=edit.replacements["Remixer"]?.let { if(it.isEmpty()) emptyList() else it.split(';').map(String::trim) }
-                val sample=old.sample()
+                val sample=old.sample(includeAudio=rawFields.isNotEmpty())
                 val bytes=synchronized(nativeLock) { native.candidate(context,sample,rawFields,remix) }
                 return old.apply(TagDiagnosticId3.parse(bytes),frames(fields))
             }
@@ -296,13 +303,17 @@ internal class TagLibraryHost(
                 if(Host.matches(before.values,values) && candidate().unchangedTags()) {
                     val current=Host.index(owner,file)
                     check(file.lastModified()==initialStamp && current.id==song && Host.matches(current.values,values))
-                    log("review already current")
                     return JSONObject().put("current",true).toString()
                 }
                 val evidence=mutableMapOf<String,String>()
-                val digest=proof(file,old.reviewProof(initialStamp,evidence))
+                val removable=runCatching { android.os.Environment.isExternalStorageRemovable(file) }.getOrDefault(false)
+                if(removable) removableReader.acquire()
+                val digest=try {
+                    clock.mark("wait")
+                    proof(file,old.reviewProof(initialStamp,evidence))
+                } finally { if(removable) removableReader.release() }
                 clock.mark("sha")
-                if(clock.slow()) log("review "+clock.summary())
+                if(clock.slow()) log("review "+clock.summary()+" bytes="+file.length()+" removable="+removable)
                 return JSONObject().put("format",old.format).put("proof",digest).put("raw",rawBefore).put("checks",JSONObject(evidence)).toString()
             }
             after=candidate()
@@ -319,7 +330,10 @@ internal class TagLibraryHost(
         val patch=old.patch(frames(fields))
         clock.mark("prepare")
         val (hash,candidateHash)=after.verifiedHashes(frames(fields),patch)
-        if(undo) check(hash==undoHash) { "File changed during undo" }
+        if(undo) {
+            check(hash==undoHash) { "File changed since this edit" }
+            if(remaining.isEmpty()) check(candidateHash==restoredHash) { "Cannot reconstruct original file exactly" }
+        }
         clock.mark("sha")
         if(!undo) {
             val evidence=mutableMapOf<String,String>()
@@ -403,7 +417,7 @@ internal class TagLibraryHost(
         } finally { probe.close() }
         finish(root,r,"verified")
         clock.mark("finish")
-        log("$command "+clock.summary())
+        log("$command "+clock.summary()+" bytes="+file.length())
         return "verified"
     }
 

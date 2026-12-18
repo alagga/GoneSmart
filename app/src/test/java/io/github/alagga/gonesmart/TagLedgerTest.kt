@@ -57,4 +57,44 @@ class TagLedgerTest {
             assertThrows(IllegalArgumentException::class.java) { TagLedger.id("../escape") }
         } finally { root.deleteRecursively() }
     }
+
+    @Test fun fileHistoryRequiresSongAndExactPathAndRefreshesCachedReceipts() {
+        val root=Files.createTempDirectory("history-index").toFile()
+        try {
+            val r=record()
+            val track=TagAuditTrack("1","song.mp3","Title","Artist","Album","Genre",folder="/storage/music",
+                testWriteProof=TagTestTransaction.hash("/storage/music/song.mp3".toByteArray()))
+            val index=TagFileHistory.Index(root)
+            TagLedger.save(root,TagLedger.encode(r))
+            TagLedger.save(root,TagLedger.encode(record().put("song",2)))
+            TagLedger.save(root,TagLedger.encode(record().put("path","/storage/other/song.mp3")))
+            assertTrue(index.load(track).single().pending)
+            assertTrue(index.load(track.copy(testWriteProof=null)).isEmpty())
+            assertTrue(index.load(track.copy(key="3")).isEmpty())
+            TagLedger.save(root,TagLedger.encode(r.put("state","verified")))
+            assertTrue(index.load(track).single().available)
+            val undo=record().put("source",r.getString("op")).put("step",1)
+                .put("batch",r.getString("batch")).put("remaining",JSONArray()).put("state","verified")
+            TagLedger.save(root,TagLedger.encode(undo))
+            val history=index.load(track).single()
+            assertFalse(history.available)
+            assertEquals(listOf(1,0),history.events.map { it.getInt("step") })
+            assertEquals("old → new",TagFileHistory.difference(history.base,"Title"))
+            assertEquals("new → old",TagFileHistory.difference(history.base,"Title",reverse=true))
+            assertEquals(mapOf("Title" to "new"),TagFileHistory.values(history.base))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun rolledBackUndoDoesNotHideTheActiveEditOrFabricateRawChanges() {
+        val r=record().put("state","verified")
+        r.getJSONObject("rawBefore").put("Title","new")
+        val failed=record().put("state","reverted").put("step",1).put("source",r.getString("op"))
+        val h=TagFileHistory.changes(listOf(failed,r)).single()
+        assertTrue(h.available)
+        assertSame(r,h.last)
+        assertEquals("GMMP · old → new",TagFileHistory.difference(h.base,"Title"))
+        assertThrows(IllegalStateException::class.java) {
+            TagFileHistory.changes(listOf(failed.put("song",999),r))
+        }
+    }
 }

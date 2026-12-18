@@ -22,6 +22,12 @@ internal object TagApplyPolicy {
             TagReviewPolicy.Category.OPTIONAL,manualOnly=true)
     }
 
+    fun readOnlyReason(track:TagAuditTrack):String? = when {
+        !track.filename.endsWith(".mp3",true) -> "Read-only · Writing requires an MP3 file"
+        track.testWriteProof.isNullOrBlank() -> "Read-only · Scan again to verify this file"
+        else -> null
+    }
+
     fun baseline(track: TagAuditTrack) = listOf(track.title,track.artist,track.album,track.albumArtist,
         track.composer,track.genre,track.year.toString())
 

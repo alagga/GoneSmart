@@ -1,6 +1,8 @@
 package io.github.alagga.gonesmart
 
 import java.io.*
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.DigestOutputStream
@@ -69,7 +71,39 @@ internal class Mp3Stream private constructor(
             }
         }
         private fun digest(action:(OutputStream)->Unit)=stream().also(action).finish()
-        fun hash(file:File)=digest { out -> file.inputStream().use { it.copyTo(out,262144) } }
+        // One sequential channel read feeds both hashes. Direct buffers let
+        // Android's native SHA provider consume blocks without a heap copy.
+        private val buffers=java.util.concurrent.ArrayBlockingQueue<ByteBuffer>(2)
+        private fun absorb(channel:FileChannel,start:Long,length:Long,
+                           original:MessageDigest,projected:MessageDigest?=null) {
+            val block=buffers.poll() ?: ByteBuffer.allocateDirect(512*1024)
+            try {
+                channel.position(start)
+                var left=length
+                while(left>0) {
+                    block.clear()
+                    block.limit(minOf(left,block.capacity().toLong()).toInt())
+                    val n=channel.read(block)
+                    if(n<=0) throw EOFException("Incomplete audio read")
+                    block.flip()
+                    original.update(block)
+                    if(projected!=null) {
+                        block.rewind()
+                        projected.update(block)
+                    }
+                    left-=n
+                }
+            } finally { buffers.offer(block) }
+        }
+        fun hash(file:File):String {
+            val output=stream()
+            file.inputStream().use { input ->
+                val length=input.channel.size()
+                absorb(input.channel,0,length,output.messageDigest)
+                check(input.channel.size()==length) { "Source size changed" }
+            }
+            return output.finish()
+        }
         private fun unsync(b:ByteArray,encode:Boolean):ByteArray {
             val out=ByteArrayOutputStream()
             for(i in b.indices) {
@@ -197,8 +231,11 @@ internal class Mp3Stream private constructor(
 
     // GMMP writes and reopens only a bounded private v2.4 staging sample.
     // The sample's audio never becomes part of the output.
-    fun sample():TagDiagnosticId3.Snapshot {
-        val clip=RandomAccessFile(source,"r").use { read(it,audio,minOf(524288L,audioEnd-audio).toInt()) }
+    fun sample(includeAudio:Boolean=true):TagDiagnosticId3.Snapshot {
+        // A TPE4-only plan edits an in-memory frame and never opens GMMP's decoder.
+        val clip=if(includeAudio) RandomAccessFile(source,"r").use {
+            read(it,audio,minOf(524288L,audioEnd-audio).toInt())
+        } else byteArrayOf()
         // Keep a valid tag even when the only requested edit removes a field.
         val pad=ByteArray(1024)
         "TXXX".toByteArray().copyInto(pad)
@@ -296,6 +333,10 @@ internal class Mp3Stream private constructor(
     fun restore(ids:Set<String>,patch:ByteArray,expected:String):Mp3Stream =
         inverse(ids,patch).also { check(it.hash()==expected) { "Cannot reconstruct original file exactly" } }
 
+    // A full undo can verify the expected original in the same pass as
+    // the live source. Partial undo and rollback still use restore().
+    fun restorePlan(ids:Set<String>,patch:ByteArray)=inverse(ids,patch)
+
     private fun inverse(ids:Set<String>,patch:ByteArray):Mp3Stream {
         val list=parts.filterNot { it.key in ids }.toMutableList()
         return DataInputStream(patch.inputStream()).use { input ->
@@ -337,7 +378,9 @@ internal class Mp3Stream private constructor(
         if(f.length()!=audioEnd+legacy.size ||
             !read(f,audioEnd,legacy.size).contentEquals(legacy)) return@use false
         val buffer=ByteArray(65536)
-        digest { copy(f,0,audio,it,buffer) } == digest { prefix(f,it,buffer) }
+        val window=prefixWindow(f)
+        digest { if(window!=null) it.write(window) else copy(f,0,audio,it,buffer) } ==
+            digest { prefix(f,it,buffer,window) }
     }
 
     fun shortUpdate(journal:File):TagRangeUpdate? {
@@ -359,26 +402,23 @@ internal class Mp3Stream private constructor(
             check(f.length()==audioEnd+legacy.size) { "Source size changed" }
             // The inverse shares the exact audio interval. Validate its
             // prefix and tail separately instead of hashing audio a third time.
+            val window=prefixWindow(f)
             val originalPrefix=stream()
-            copy(f,0,audio,object:OutputStream() {
+            if(window!=null) {
+                originalPrefix.write(window)
+                raw.write(window)
+            } else copy(f,0,audio,object:OutputStream() {
                 override fun write(b:Int) { raw.write(b); originalPrefix.write(b) }
                 override fun write(b:ByteArray,off:Int,len:Int) {
                     raw.write(b,off,len); originalPrefix.write(b,off,len)
                 }
             },buffer)
-            check(originalPrefix.finish()==digest { undo.prefix(f,it,buffer) }) {
+            check(originalPrefix.finish()==digest { undo.prefix(f,it,buffer,window) }) {
                 "Cannot reconstruct original file exactly"
             }
-            prefix(f,candidate,buffer)
-            f.seek(audio)
-            var remaining=audioEnd-audio
-            while(remaining>0) {
-                val n=minOf(remaining,buffer.size.toLong()).toInt()
-                f.readFully(buffer,0,n)
-                raw.write(buffer,0,n)
-                candidate.write(buffer,0,n)
-                remaining-=n
-            }
+            prefix(f,candidate,buffer,window)
+            absorb(f.channel,audio,audioEnd-audio,raw.messageDigest,candidate.messageDigest)
+            check(f.length()==audioEnd+legacy.size) { "Source size changed" }
             val tail=read(f,audioEnd,legacy.size)
             check(tail.contentEquals(undo.legacy)) { "Cannot reconstruct original file exactly" }
             raw.write(tail)
@@ -388,11 +428,20 @@ internal class Mp3Stream private constructor(
         return original to candidate.finish()
     }
 
-    private fun prefix(f:RandomAccessFile,out:OutputStream,buffer:ByteArray) {
+    // Reuse a single bounded read of common tag layouts for all projections.
+    // Large covers keep the existing streamed path without a size restriction.
+    private fun prefixWindow(f:RandomAccessFile):ByteArray? =
+        if(audio<=512*1024L) read(f,0,audio.toInt()) else null
+
+    private fun prefix(f:RandomAccessFile,out:OutputStream,buffer:ByteArray,window:ByteArray?=null) {
         out.write(header)
         out.write(extra)
         for(part in parts) {
-            if(part.data!=null) out.write(part.data) else copy(f,part.offset,part.size.toLong(),out,buffer)
+            when {
+                part.data!=null -> out.write(part.data)
+                window!=null -> out.write(window,part.offset.toInt(),part.size)
+                else -> copy(f,part.offset,part.size.toLong(),out,buffer)
+            }
         }
         var padding=capacity-extra.size-parts.sumOf { it.size }
         require(padding>=0)

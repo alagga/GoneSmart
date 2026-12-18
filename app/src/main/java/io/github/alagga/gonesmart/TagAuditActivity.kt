@@ -26,7 +26,7 @@ class TagAuditActivity : AppCompatActivity() {
         val METADATA = listOf("Title", "Artist", "Album", "Album artist", "Composer", "Remixer", "Year")
         val saves=Executors.newSingleThreadExecutor()
     }
-    private data class ReviewRow(val track: TagAuditTrack, val items: List<TagReviewPolicy.Item>)
+    private data class ReviewRow(val track: TagAuditTrack, val items: List<TagReviewPolicy.Item>, val solved:Row?=null)
     private val worker = Executors.newSingleThreadExecutor()
     private var task: Future<*>? = null
     private var generation = 0
@@ -34,7 +34,15 @@ class TagAuditActivity : AppCompatActivity() {
     private var writeBusy = false
     private lateinit var libraryActions:TagLibraryActions
     private lateinit var writeActions:LinearLayout
+    private var readOnly = emptySet<String>()
+    private var visibleReadOnly = 0
     private var rows = emptyList<Row>()
+        set(value) {
+            field=value
+            readOnly=value.mapNotNullTo(hashSetOf()) { row ->
+                row.track.key.takeIf { TagApplyPolicy.readOnlyReason(row.track)!=null }
+            }
+        }
     private var visible = emptyList<ReviewRow>()
     private val selected = mutableSetOf<TagReviewPolicy.Key>()
     private val ignored = mutableSetOf<TagReviewPolicy.Key>()
@@ -126,7 +134,7 @@ class TagAuditActivity : AppCompatActivity() {
     }
     private fun restore(data:TagReviewSession.Snapshot) {
         rows=data.rows; genreBaseRows=data.base; chosenFields=data.chosen
-        selected.clear(); selected.addAll(data.selected)
+        selected.clear(); selected.addAll(data.selected.filterNot { it.track in readOnly })
         manual.clear(); manual.putAll(data.manual)
         aiDrafts.clear(); aiDrafts.putAll(data.ai)
         ignored.clear(); ignored.addAll(data.ignored)
@@ -238,19 +246,32 @@ class TagAuditActivity : AppCompatActivity() {
             writeBusy=false
             if(changed.isNotEmpty()) {
                 val applied=libraryActions.applied
+                val restored=mutableMapOf<String,Map<String,String>>()
                 fun updated(source:List<Row>)=source.mapNotNull { row ->
                     val id=row.track.key
-                    if(id !in changed) row else applied[id]?.let { row.verified(it) }
+                    val undo=libraryActions.restored[id]
+                    when {
+                        id !in changed -> row
+                        undo!=null -> if(TagFileHistory.matches(undo,row.track))
+                            row.restored(restored.getOrPut(id) { TagFileHistory.values(undo) }) else row
+                        else -> applied[id]?.let { row.verified(it,id in libraryActions.currentIds) }
+                    }
                 }
+                val shared=rows===genreBaseRows
                 rows=updated(rows)
-                genreBaseRows=updated(genreBaseRows)
-                fun completed(k:TagReviewPolicy.Key)=k.track in changed &&
-                    (k.track !in applied || k.field in applied.getValue(k.track))
+                genreBaseRows=if(shared) rows else updated(genreBaseRows)
+                fun completed(k:TagReviewPolicy.Key)=when {
+                    k.track !in changed -> false
+                    k.track in libraryActions.restored -> k.field in restored[k.track].orEmpty()
+                    else -> k.track !in applied || k.field in applied.getValue(k.track)
+                }
                 selected.removeAll(::completed)
                 manual.keys.removeAll(::completed)
                 ignored.removeAll(::completed)
                 aiDrafts.keys.removeAll(::completed)
                 changed.forEach { lookupOutcomes.remove(it) }
+                if(category==TagReviewPolicy.Category.SELECTED && selected.isEmpty() && applied.isNotEmpty())
+                    category=TagReviewPolicy.Category.SOLVED
                 if(rows.isEmpty()) { visible=emptyList(); render() }
                 if(rows.isEmpty()) saves.execute { savedReview.delete() } else checkpoint()
             }
@@ -318,7 +339,12 @@ class TagAuditActivity : AppCompatActivity() {
         list = ListView(this).apply {
             skin.list(this)
             choiceMode = ListView.CHOICE_MODE_NONE
-            setOnItemClickListener { _, _, position, _ -> visible.getOrNull(position)?.let { if(category==TagReviewPolicy.Category.SOLVED) allTags(it.track) else showDetails(it) } }
+            setOnItemClickListener { _, _, position, _ ->
+                visible.getOrNull(position)?.let { row ->
+                    if(row.solved!=null) libraryActions.fileHistory(row.solved) { allTags(row.track) }
+                    else showDetails(row)
+                }
+            }
         }
         results.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         results.addView(writeActions)
@@ -492,7 +518,7 @@ class TagAuditActivity : AppCompatActivity() {
     private fun proposed(item: TagReviewPolicy.Item): String? =
         manual[item.key] ?: item.finding.proposed.takeUnless { item.key in aiDrafts }
     private fun selectable(item: TagReviewPolicy.Item): Boolean =
-        inScope(item) && (!item.manualOnly || item.key in manual) && item.key !in ignored && (item.key !in aiDrafts || item.key in manual) &&
+        item.key.track !in readOnly && inScope(item) && (!item.manualOnly || item.key in manual) && item.key !in ignored && (item.key !in aiDrafts || item.key in manual) &&
             (proposed(item).isNullOrBlank() || proposed(item) != item.finding.before)
 
     private fun isRemoval(item: TagReviewPolicy.Item) =
@@ -516,8 +542,10 @@ class TagAuditActivity : AppCompatActivity() {
         else activeCategory(item) == category
 
     private fun counts(): Map<TagReviewPolicy.Category, Int> {
+        val seen=java.util.EnumSet.noneOf(TagReviewPolicy.Category::class.java)
         val counts=TagReviewPolicy.fileCounts(rows) { row ->
-            row.items.mapNotNullTo(mutableSetOf(),::activeCategory)
+            seen.clear()
+            row.items.mapNotNullTo(seen,::activeCategory)
         }
         counts[TagReviewPolicy.Category.SOLVED]=rows.count { it.written.isNotEmpty() }
         counts[TagReviewPolicy.Category.SELECTED] = TagReviewPolicy.selectedFiles(selected)
@@ -564,16 +592,17 @@ class TagAuditActivity : AppCompatActivity() {
         val totals = counts()
         summary.text = "${rows.size} tracks · ${totals[TagReviewPolicy.Category.SAFE] ?: 0} safe · ${totals[TagReviewPolicy.Category.REVIEW] ?: 0} to review"
         val solved = totals[TagReviewPolicy.Category.AI_SOLVED] ?: 0
-        if(category==TagReviewPolicy.Category.SOLVED) summary.text="Verified tags · Other fields may still need review"
+        if(category==TagReviewPolicy.Category.SOLVED) summary.text="Tap a file for changes and undo"
         if (solved > 0) summary.append(" · $solved AI solved")
         aiActions.visibility = if (!genreMode && category == TagReviewPolicy.Category.REVIEW) View.VISIBLE else View.GONE
         categoryButton.text = styledCategory(category, " (" + (totals[category] ?: 0) + ")  ▾")
         visible = if(category==TagReviewPolicy.Category.SOLVED)
-            rows.filter { it.written.isNotEmpty() }.map { ReviewRow(it.track,emptyList()) }
+            rows.filter { it.written.isNotEmpty() }.map { ReviewRow(it.track,emptyList(),it) }
         else rows.mapNotNull { row ->
             val items = row.items.filter(::shown)
             if (items.isEmpty()) null else ReviewRow(row.track, items)
         }
+        visibleReadOnly=visible.count { it.track.key in readOnly }
         val hasSelection = category != TagReviewPolicy.Category.IGNORED && category != TagReviewPolicy.Category.SOLVED
         list.adapter = skin.rows(visible,
             selected = if (hasSelection) { row: ReviewRow ->
@@ -583,7 +612,8 @@ class TagAuditActivity : AppCompatActivity() {
             onSelection = if (hasSelection) { row: ReviewRow, checked: Boolean ->
                 row.items.filter(::selectable).forEach { if (checked) selected.add(it.key) else selected.remove(it.key) }
                 if (category == TagReviewPolicy.Category.SELECTED) render() else updateSelection()
-            } else null
+            } else null,
+            canSelect = { row -> row.items.any(::selectable) }
         ) { row -> compactReview(row) }
         empty.visibility = if (visible.isEmpty()) View.VISIBLE else View.GONE
         empty.text = when (category) {
@@ -605,7 +635,9 @@ class TagAuditActivity : AppCompatActivity() {
         selectVisible.setIconResource(if(clear) R.drawable.gs_clear_shown else R.drawable.gs_select_shown)
         selectVisible.contentDescription=if(clear) "Deselect all shown" else "Select all shown"
         androidx.appcompat.widget.TooltipCompat.setTooltipText(selectVisible,selectVisible.contentDescription)
-        selection.text = "${visible.size} tracks shown" + if(!genreMode && category==TagReviewPolicy.Category.REVIEW) " · AI export includes Needs review only" else ""
+        selection.text = "${visible.size} tracks shown" +
+            (if(visibleReadOnly>0) " · $visibleReadOnly read-only" else "") +
+            if(!genreMode && category==TagReviewPolicy.Category.REVIEW) " · AI export includes Needs review only" else ""
         writeActions.visibility=if(selected.isEmpty()) View.GONE else View.VISIBLE
         val fileCount=TagReviewPolicy.selectedFiles(selected)
         reviewSelected.text = "Selected ($fileCount)"
@@ -621,6 +653,14 @@ class TagAuditActivity : AppCompatActivity() {
         val text = android.text.SpannableStringBuilder()
         text.append(row.track.artist.ifBlank { "Unknown artist" }).append(" — ")
             .append(row.track.title.ifBlank { row.track.filename })
+        row.solved?.let { solved ->
+            val start=text.length
+            val label=if(solved.alreadyCurrent==solved.written) "Already up to date" else "Verified"
+            text.append("\n✓ ").append(label).append(" · ").append(solved.written.joinToString())
+            text.setSpan(android.text.style.ForegroundColorSpan(categoryColor(TagReviewPolicy.Category.SOLVED)),
+                start,text.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if(row.track.key in readOnly) text.append("\n").append(TagApplyPolicy.readOnlyReason(row.track))
         row.items.forEach { item ->
             val c = activeCategory(item) ?: TagReviewPolicy.Category.OPTIONAL
             text.append("\n")
@@ -869,6 +909,8 @@ class TagAuditActivity : AppCompatActivity() {
         val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         content.addView(skin.text(track.filename,16f,LibraryToolUi.TEXT,true))
         content.addView(skin.text(track.folder,12f))
+        val issue=TagApplyPolicy.readOnlyReason(track)
+        if(issue!=null) content.addView(skin.text(issue))
         val inputs=items.associateWith { item ->
             val name=item.key.field
             val original=item.finding.before
@@ -887,7 +929,7 @@ class TagAuditActivity : AppCompatActivity() {
                 setPadding(skin.dp(14),skin.dp(12),skin.dp(14),skin.dp(12))
                 minimumHeight=skin.dp(48)
                 hint=if(name=="Remixer" && track.rawRemixer==null) "Unavailable" else "Empty"
-                isEnabled=name!="Remixer" || track.rawRemixer!=null
+                isEnabled=issue==null && (name!="Remixer" || track.rawRemixer!=null)
                 setText(manual[item.key] ?: display)
             }
             content.addView(field,LinearLayout.LayoutParams(-1,-2))
@@ -903,11 +945,11 @@ class TagAuditActivity : AppCompatActivity() {
                     }
                 })
             }
-            if(item.key in manual) offer("Original",display)
+            if(field.isEnabled && item.key in manual) offer("Original",display)
             if(field.isEnabled) item.finding.proposed?.takeIf { it!=original }?.let { offer("Proposed",it) }
             field to display
         }
-        content.addView(skin.button("Select edits",true) {
+        if(issue==null) content.addView(skin.button("Select edits",true) {
             val updates=mutableMapOf<TagReviewPolicy.Item,String?>()
             for((item,pair) in inputs) {
                 val (field,original)=pair
@@ -997,7 +1039,15 @@ class TagAuditActivity : AppCompatActivity() {
         if(!genreMode) {
             content.addView(skin.button("All tags") { allTags(row.track) })
         }
-        content.addView(skin.text("Set tags verifies the current file before you confirm."))
+        val issue=TagApplyPolicy.readOnlyReason(row.track)
+        if(issue==null) {
+            content.addView(skin.button("File history") {
+                rows.firstOrNull { it.track.key==row.track.key }?.let { saved ->
+                    libraryActions.fileHistory(saved) { allTags(row.track) }
+                }
+            })
+        }
+        content.addView(skin.text(issue ?: "Set tags verifies the current file before you confirm."))
         for (item in row.items) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1018,20 +1068,20 @@ class TagAuditActivity : AppCompatActivity() {
                 else -> {
                     if (!requested(item)) card.addView(skin.text("Not requested originally; select explicitly to include this tag."))
                     val actions=linkedMapOf<String,()->Unit>()
-                    actions["Edit value"]={ editValue(row,item) }
+                    if(issue==null) actions["Edit value"]={ editValue(row,item) }
                     if(!item.manualOnly) actions["Ignore finding"]={
                         ignored.add(item.key); selected.remove(item.key); manual.remove(item.key); aiDrafts.remove(item.key)
                         refreshDetails(row)
                     }
-                    if(item.key.field in setOf("Genre","Remixer") && item.finding.before.isNotBlank())
+                    if(issue==null && item.key.field in setOf("Genre","Remixer") && item.finding.before.isNotBlank())
                         actions["Remove tag"]={
                             retainManual(item); manual[item.key]=""; aiDrafts.remove(item.key); selected.add(item.key); refreshDetails(row)
                         }
                     if(item.key in manual || item.key in aiDrafts) actions["Discard draft"]={
                         manual.remove(item.key); aiDrafts.remove(item.key); selected.remove(item.key); refreshDetails(row)
                     }
-                    val edit=skin.button("Edit") {
-                        if(actions.size==1) editValue(row,item)
+                    val edit=skin.button(if(actions.size==1) actions.keys.first() else "Edit") {
+                        if(actions.size==1) actions.values.first().invoke()
                         else AlertDialog.Builder(this).setTitle(item.key.field)
                             .setItems(actions.keys.toTypedArray()) { _,i -> actions.values.elementAt(i).invoke() }.show()
                     }
@@ -1040,7 +1090,7 @@ class TagAuditActivity : AppCompatActivity() {
                             if(!selected.add(item.key)) selected.remove(item.key)
                             refreshDetails(row)
                         },edit))
-                    else card.addView(edit)
+                    else if(actions.isNotEmpty()) card.addView(edit)
                 }
             }
             content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = skin.dp(8) })
