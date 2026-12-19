@@ -132,18 +132,25 @@ internal class TagLibraryHost(
 
     fun run(command:String,raw:String):String {
         var staging=false
+        var liveInput:java.io.FileInputStream?=null
         return try {
-            process(command,raw) { staging=true }
+            process(command,raw,{ file ->
+                // Keep one reader alive across the short gaps between verification
+                // passes on removable storage. Never use it as identity evidence.
+                liveInput=runCatching { file.inputStream() }.getOrNull()
+            }) { staging=true }
         } catch(e:Exception) {
             log("$command failure="+diagnostic(e)+" staging="+staging)
             // Exceptions escaping staging (including unconfirmed recovery) stop the batch.
             if(command!="library-apply" || staging ||
                 (e !is IllegalArgumentException && e !is IllegalStateException)) throw e
             "skipped:"+(e.message?.take(180) ?: "Could not verify this track")
+        } finally {
+            try { liveInput?.close() } catch(_:java.io.IOException) { log("reader close failed") }
         }
     }
 
-    private fun process(command:String,raw:String,beginStaging:()->Unit):String {
+    private fun process(command:String,raw:String,keepReader:(File)->Unit,beginStaging:()->Unit):String {
         val clock=Timing()
         val request=JSONObject(raw)
         if(command=="library-previews") return previewBatch(request)
@@ -278,7 +285,7 @@ internal class TagLibraryHost(
                 val id=TagUndoPatch.frames.getValue(f)
                 val value=old.display(id)
                 check(value.length<=4096) { "Tag too large for safe confirmation" }
-                if(direct && f=="Remixer" && request.has("remixerBefore")) {
+                if(f=="Remixer" && request.has("remixerBefore")) {
                     check(value==request.getString("remixerBefore")) { "Remixer changed. Reopen All tags." }
                 }
                 rawOriginal.put(f,if(value.isEmpty() && command!="library-review") JSONObject.NULL else value)
@@ -288,7 +295,7 @@ internal class TagLibraryHost(
                 val remix=replacements["Remixer"]?.let { if(it.isEmpty()) emptyList() else it.split(';').map(String::trim) }
                 fun build(compact:Boolean):Mp3Stream {
                     val sample=old.sample(includeAudio=rawFields.isNotEmpty(),reuseProbe=compact)
-                    val bytes=synchronized(nativeLock) { native.candidate(context,sample,rawFields,remix) }
+                    val bytes=synchronized(nativeLock) { native.candidate(context,sample,rawFields,remix) { log("sample audio differs · projecting selected tags only") } }
                     return old.apply(TagDiagnosticId3.parse(bytes),frames(fields))
                 }
                 if(!direct || rawFields.isEmpty()) return build(false)
@@ -353,6 +360,8 @@ internal class TagLibraryHost(
         val capture:((String)->Unit)?=if(quick) { value -> quickContent=value } else null
         var retained=false
         val timing=Mp3Stream.HashTiming()
+        if(direct && runCatching { android.os.Environment.isExternalStorageRemovable(file) }.getOrDefault(false))
+            keepReader(file)
         val (hash,candidateHash)=try {
             after.verifiedHashes(frames(fields),patch,timing,capture)
         } finally {
@@ -418,8 +427,8 @@ internal class TagLibraryHost(
             Host.verifyStats(j,before,recent,::log)
             check(file.lastModified()==initialStamp && recent.copy(stats=before.stats)==before && Host.peerHash(owner,before)==peers) { "Library changed during staging" }
             started=true
-            val patched=outside && ranges?.commit(file,hash,candidateHash,stamp)==true
-            if(patched) clock.mark("ranges")
+            val patched=outside && ranges?.commit(file,hash,candidateHash,stamp,mark=clock::mark)==true
+            if(patched) clock.mark("rangeReadback")
             else if(hash!=candidateHash) after.replace(hash,candidateHash,stamp)
             else check(Mp3Stream.hash(file)==hash) { "File changed before index update" }
             clock.mark("replace")
@@ -449,7 +458,9 @@ internal class TagLibraryHost(
             }
             check(Host.peerHash(owner,before)==peers) { "Other album tracks changed" }
             check(file.lastModified()==stamp) { "File timestamp changed" }
+            clock.mark("indexCheck")
             check(Mp3Stream.hash(file)==candidateHash) { "File verification failed" }
+            clock.mark("finalRead")
             if(!outside || !absentFromQueue(song,file)) runCatching { probe.sample("library-after"); log(probe.summary()) }
             verifiedArtist?.let { spelling ->
                 val confirmed=Host.index(owner,file)

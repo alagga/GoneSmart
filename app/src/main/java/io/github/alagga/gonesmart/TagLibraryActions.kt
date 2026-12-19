@@ -155,6 +155,13 @@ internal class TagLibraryActions(
             }.show()
     }
 
+    private fun guardRemixer(request:JSONObject,plan:Plan) {
+        if("Remixer" !in plan.values) return
+        val current=plan.track.rawRemixer
+        if(current!=null) request.put("remixerBefore",current)
+        else if(plan.origins["Remixer"]=="Manual") request.put("remixerBefore","")
+    }
+
     private fun prepareDirect(w:Work) {
         val plan=checkNotNull(w.plan)
         val track=plan.track
@@ -162,7 +169,7 @@ internal class TagLibraryActions(
             checkNotNull(track.testWriteProof),TagApplyPolicy.baseline(track),plan.values)
         w.payload.put("song",edit.id).put("op",uuid())
             .put("edit",TagApplyJson.encode(listOf(edit))).put("origin",JSONObject(plan.origins).toString())
-        if("Remixer" in plan.values && track.rawRemixer!=null) w.payload.put("remixerBefore",track.rawRemixer)
+        guardRemixer(w.payload,plan)
         require(w.payload.toString().length<=TagApplyPolicy.MAX_PAYLOAD)
     }
 
@@ -197,6 +204,7 @@ internal class TagLibraryActions(
                             TagApplyPolicy.baseline(track),plan.values)
                         val request=JSONObject().put("song",edit.id).put("batch",batch).put("op",uuid())
                             .put("quickPreview",quick).put("edit",TagApplyJson.encode(listOf(edit))).put("origin",JSONObject(plan.origins).toString())
+                        guardRemixer(request,plan)
                         Check(plan,edit,request)
                     } catch(e:Exception) {
                         val reason=when {

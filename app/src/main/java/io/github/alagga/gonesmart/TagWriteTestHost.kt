@@ -151,7 +151,8 @@ internal object TagWriteTestHost {
                 check(save.invoke(t)==true) { "Native save failed" }
             }
         }
-        fun candidate(context:Context, original:TagDiagnosticId3.Snapshot, values:Map<String,String>, remix:List<String>?):ByteArray {
+        fun candidate(context:Context, original:TagDiagnosticId3.Snapshot, values:Map<String,String>, remix:List<String>?,
+                      sampleMismatch:(()->Unit)?=null):ByteArray {
             check(original.version==4) { "Only verified plain ID3v2.4 is enabled" }
             val chosen=fields.filter { it.key in values }
             check(chosen.size==values.size && (chosen.isNotEmpty() || remix!=null))
@@ -172,7 +173,7 @@ internal object TagWriteTestHost {
                             "Native raw verification: "+f.frame
                         }
                     }
-                    merged=TagDiagnosticId3.parse(TagDiagnosticId3.mergeNative(original,native,ids))
+                    merged=TagDiagnosticId3.parse(TagDiagnosticId3.mergeNative(original,native,ids,sampleMismatch))
                 }
                 check(original.changedFrames(merged).all { it in ids })
                 val result=if(remix!=null) TagDiagnosticId3.setRemixer(merged,remix) else merged.bytes

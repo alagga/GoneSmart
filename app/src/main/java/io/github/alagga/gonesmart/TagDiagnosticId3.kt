@@ -96,14 +96,20 @@ internal object TagDiagnosticId3 {
         return result
     }
     /** Keep the original frame order and bytes, replacing only explicitly requested fields. */
-    fun mergeNative(source: Snapshot, native: Snapshot, selected: Set<String>): ByteArray {
+    fun mergeNative(source: Snapshot, native: Snapshot, selected: Set<String>,
+                    sampleMismatch: (() -> Unit)? = null): ByteArray {
         require(source.version == 4 && native.version == 4)
         require(selected.isNotEmpty())
         fun v1Start(s: Snapshot): Int = s.bytes.size.let { n ->
             if (n >= s.end + 128 && s.bytes.copyOfRange(n-128,n-125).contentEquals("TAG".toByteArray())) n-128 else n
         }
         val a = v1Start(source); val b = v1Start(native)
-        require(source.bytes.copyOfRange(source.end,a).contentEquals(native.bytes.copyOfRange(native.end,b))) { "Audio changed" }
+        // Whole-track diagnostics require identical decoder output. The library
+        // uses a truncated scratch clip only to encode selected metadata. Its
+        // native audio is discarded and the source clip is copied below.
+        if(!source.bytes.copyOfRange(source.end,a).contentEquals(native.bytes.copyOfRange(native.end,b))) {
+            requireNotNull(sampleMismatch) { "Audio changed" }.invoke()
+        }
         // If a legacy tag exists, copy only the native-produced bytes for requested fields.
         // Never introduce a new ID3v1 tag on a source that did not have one.
         val legacy = source.bytes.copyOfRange(a,source.bytes.size)

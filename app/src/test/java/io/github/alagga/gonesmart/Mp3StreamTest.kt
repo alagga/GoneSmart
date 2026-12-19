@@ -212,6 +212,25 @@ class Mp3StreamTest {
         assertEquals(b,Mp3Stream.hash(file))
     }
 
+    @Test fun addMissingRemixerAndUndoAcrossTagVersions()=testFile { file ->
+        val ids=setOf("TPE4")
+        for(v in listOf(0,2,3,4)) {
+            val original=fixture(v)
+            file.writeBytes(original)
+            val old=Mp3Stream.open(file)
+            assertEquals("",old.display("TPE4"))
+            val proposal=TagDiagnosticId3.parse(TagDiagnosticId3.setRemixer(old.sample(false),listOf("New artist")))
+            val next=old.apply(proposal,ids)
+            val patch=old.patch(ids)
+            val (a,b)=next.verifiedHashes(ids,patch)
+            next.replace(a,b,file.lastModified())
+            val current=Mp3Stream.open(file)
+            assertEquals("New artist",current.display("TPE4"))
+            current.restorePlan(ids,patch).replace(b,a,file.lastModified())
+            assertArrayEquals(original,file.readBytes())
+        }
+    }
+
     @Test fun smallWriteAndInterruptedRecovery()=testFile { file ->
         val title=setOf("TIT2")
         val original=fixture(4)+legacy("Old",true)
