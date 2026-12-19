@@ -2,6 +2,23 @@ package io.github.alagga.gonesmart
 
 /** Local-only import artefact detection. Never treats a filename as verified recording identity. */
 internal object TagAuditImportPolicy {
+    private val editionSuffixPattern = Regex("""(?i)\s*[\[(](?:(?:19|20)\d{2}\s+)?(?:extended|radio|club|original|vocal|instrumental)?\s*(?:edit|mix|version)[\])]\s*$""")
+    private val genericVersionPattern = Regex("""(?i)(?:original|extended|radio|club|vocal|instrumental|dub)\s+(?:mix|edit|version)""")
+    private val trackNumberPattern = Regex("""^(?:\d{1,2}-\d{1,3}\s+|\d{1,3}(?:[.)]\s+|\s+[-–—]\s+))""")
+    private val spacedNumberPattern = Regex("""^\d{1,3}\s+""")
+    private val looseAmpPattern = Regex("""(?i)\s+amp\s+""")
+    private val bracketVersionPattern = Regex("""(?i)[(\[][^()\[\]]*\b(?:mix|remix|bootleg|edit|version)[)\]]$""")
+    private val audioExtPattern = Regex("""(?i).+\.(mp3|wav|flac|m4a|aac|ogg|opus|aiff|wma)""")
+    private val platformIdPattern = Regex("""(?i)(?:_+\d{7,15}_soundcloud|_+[A-Za-z0-9_-]{11}_youtube)\.(?:mp3|wav|flac|m4a|aac|ogg|opus)$""")
+    private val versionWordPattern = Regex("""(?i)\b(?:mix|edit|version|dub|remix|bootleg|rework)\s*$""")
+    private val dottedNumberPattern = Regex("""^\d{1,3}[.)]\s+""")
+    private val qualityPattern = Regex("""(?i)[(\[]\s*(?:hq|hd|4k|1080p|720p|official)\s*[)\]]\s*$""")
+    private val numericNamePattern = Regex("""\d{2,3}""")
+    private val punctuationPattern = Regex("""[&+/;()\[\]]""")
+    private val commaPattern = Regex("""\s*,\s*""")
+    private val spacePattern = Regex("""\s+""")
+    private val underscoreNumberPattern = Regex("""^\d{1,3}_+""")
+
     private val possibleJoin = Regex("""\s+[&+]\s+""")
     private val separator = Regex("""\s+[-–—]\s+""")
 
@@ -41,10 +58,10 @@ internal object TagAuditImportPolicy {
         val title = value.substring(range.last + 1).trim()
         if (missing(artist) || missing(title) || artist.all { it.isDigit() }) return null
         // "Midnight Dream - Kygo Remix" is title + version, not artist + title.
-        val bareVersion = title.replace(Regex("""(?i)\s*[\[(](?:(?:19|20)\d{2}\s+)?(?:extended|radio|club|original|vocal|instrumental)?\s*(?:edit|mix|version)[\])]\s*$"""),"").trim()
+        val bareVersion = title.replace(editionSuffixPattern,"").trim()
         if (!bareVersion.contains('(') && !bareVersion.contains('[') &&
             (MetadataTextRules.versionCredit(bareVersion) != null ||
-                bareVersion.matches(Regex("""(?i)(?:original|extended|radio|club|vocal|instrumental|dub)\s+(?:mix|edit|version)""")))) return null
+                bareVersion.matches(genericVersionPattern))) return null
         return PairCandidate(artist, title)
     }
 
@@ -55,13 +72,13 @@ internal object TagAuditImportPolicy {
         }
         val clean = cleanTitle(MetadataTextRules.decodeImportEntities(track.title))
         val file = cleanTitle(MetadataTextRules.decodeImportEntities(track.filename))
-        fun numbered(value: String) = value.replace(Regex("""^(?:\d{1,2}-\d{1,3}\s+|\d{1,3}(?:[.)]\s+|\s+[-–—]\s+))"""), "")
+        fun numbered(value: String) = value.replace(trackNumberPattern, "")
         val fromTitle = split(numbered(clean))
         val plainFile = split(numbered(file))
         // A bare track-number prefix is ambiguous (e.g. 2 Unlimited).
         // Strip it from the filename only when the complete artist prefix
         // agrees with the indexed title and the unstripped prefix does not.
-        val spacedNumber = Regex("""^\d{1,3}\s+""").find(file)
+        val spacedNumber = spacedNumberPattern.find(file)
         val numberedFile = spacedNumber?.let { split(file.substring(it.range.last+1)) }
         fun indexedName(name: String) = track.artist.split(';').any { same(it,name) } ||
             evidence.canonicalName(name,track) != null
@@ -90,9 +107,9 @@ internal object TagAuditImportPolicy {
         fun known(name: String) = currentCredits.any { same(it, name) } || evidence.canonicalName(name,track) != null || evidence.repeatedLiteralName(name) || evidence.recurringRoleParticipant(name)
         fun creditsOf(value: String): List<String>? {
             val text = TagAuditTextCleanup.artistText(value,::known)
-            if (Regex("""(?i)\s+amp\s+""").containsMatchIn(text) ||
+            if (looseAmpPattern.containsMatchIn(text) ||
                 TagAuditTextCleanup.hasLink(text) ||
-                Regex("""(?i)[(\[][^()\[\]]*\b(?:mix|remix|bootleg|edit|version)[)\]]$""").containsMatchIn(text)) return null
+                bracketVersionPattern.containsMatchIn(text)) return null
             return (TagAuditCreditRules.explicitFeatureCredits(text, ::known)
                 ?: TagAuditCreditRules.names(text, ::known))?.map { evidence.canonicalName(it,track) ?: it }
         }
@@ -131,7 +148,7 @@ internal object TagAuditImportPolicy {
         val fileIsTitleOnly = fromTitle != null &&
             same(numbered(file),fromTitle.title)
         val literalFilename = same(track.title,track.filename) &&
-            track.title.trim().matches(Regex("""(?i).+\.(mp3|wav|flac|m4a|aac|ogg|opus|aiff|wma)"""))
+            track.title.trim().matches(audioExtPattern)
         val trustedPrefix = (artistMatches || explicitPrefix) && (corroborated || fileHasPrefix || fileIsTitleOnly)
         val roleNames = explicitRemix?.let { TagAuditCreditRules.names(it.name,::known) }.orEmpty()
         val explicitlyNamedCurrentRemixer = explicitRemix != null && currentCredits.isNotEmpty() &&
@@ -148,7 +165,7 @@ internal object TagAuditImportPolicy {
             fromTitle != null && TagAuditCreditRules.cleanLiteralNames(fromTitle.artist,::known) != null &&
             fromTitle.title.isNotBlank()
         val platformImport = corroborated && embeddedKnown &&
-            Regex("""(?i)(?:_+\d{7,15}_soundcloud|_+[A-Za-z0-9_-]{11}_youtube)\.(?:mp3|wav|flac|m4a|aac|ogg|opus)$""").containsMatchIn(track.filename)
+            platformIdPattern.containsMatchIn(track.filename)
         val exactLiteralTitle = (literalFilename || platformImport) && corroborated && embeddedKnown &&
             fromTitle != null && !MetadataTextRules.channel.containsMatchIn(fromTitle.artist) &&
             !TagAuditTextCleanup.hasLink(fromTitle.artist)
@@ -167,7 +184,7 @@ internal object TagAuditImportPolicy {
         // text without declaring the recovered performer independently verified.
         val filenameTitle = placeholderCredit && corroborated && fromTitle != null &&
             same(track.title,track.filename) &&
-            track.title.trim().matches(Regex("""(?i).+\.(mp3|wav|flac|m4a|aac|ogg|opus|aiff|wma)""")) &&
+            track.title.trim().matches(audioExtPattern) &&
             fromTitle.artist.any(Char::isLetter) &&
             !MetadataTextRules.channel.containsMatchIn(fromTitle.artist) &&
             !TagAuditTextCleanup.hasLink(fromTitle.artist) &&
@@ -176,7 +193,7 @@ internal object TagAuditImportPolicy {
         // A version-labelled left side can be a reversed title/artist pair.
         // Never suggest a recording title as the Artist.
         val reversed = fromTitle != null && corroborated && placeholderCredit &&
-            Regex("""(?i)[(\[][^()\[\]]*\b(?:mix|remix|bootleg|edit|version)[)\]]$""").containsMatchIn(fromTitle.artist) &&
+            bracketVersionPattern.containsMatchIn(fromTitle.artist) &&
             creditsOf(fromTitle.title)?.all(::known) == true
         // A known artist on the right with an unsupported left credit is
         // a plausible reversed import, not evidence that the song is an artist.
@@ -187,7 +204,7 @@ internal object TagAuditImportPolicy {
             TagAuditCreditRules.cleanLiteralNames(fromTitle.artist,::known)?.size == 1 &&
             creditsOf(fromTitle.title)?.let { it.size == 1 && it.all(::known) } == true
         val reversedShape = fromTitle != null &&
-            Regex("""(?i)[(\[][^()\[\]]*\b(?:mix|remix|bootleg|edit|version)[)\]]$""").containsMatchIn(fromTitle.artist)
+            bracketVersionPattern.containsMatchIn(fromTitle.artist)
         // A numbered album filename may repeat a genuine title containing
         // a dash. Without independent artist/role evidence its left side
         // is not an embedded performer (e.g. Hey Honey - I'm Packin' You In!).
@@ -197,7 +214,7 @@ internal object TagAuditImportPolicy {
         // A named/generic dash mix is a version label, not a second track.
         val dashMix = fromTitle != null && !artistMatches && !embeddedKnown &&
             !placeholderCredit && !indexedMissingArtist && !channelLike &&
-            Regex("""(?i)\b(?:mix|edit|version|dub|remix|bootleg|rework)\s*$""").containsMatchIn(fromTitle.title)
+            versionWordPattern.containsMatchIn(fromTitle.title)
         val uploaderAlias = fromTitle != null && corroborated && embeddedKnown &&
             currentCredits.size == 1 && (key(track.artist) == key(fromTitle.artist)+"videos" ||
                 key(track.artist) == key(fromTitle.artist)+"vevo" || TagAuditTextCleanup.isStandaloneSite(track.artist)) &&
@@ -262,12 +279,12 @@ internal object TagAuditImportPolicy {
                 } == true
                 val candidate = clean.takeIf { !missing(it) && balanced &&
                     (versionDash || dashMix || !separator.containsMatchIn(it)) }
-                    ?.replace(Regex("""^\d{1,3}[.)]\s+"""), "")?.trim()
+                    ?.replace(dottedNumberPattern, "")?.trim()
                     ?.takeIf { it.isNotBlank() && it != track.title }
                 finding("Title", track.title, candidate,
                     "Filename-like title; preserve complete version, verify any recovered text",
                     if (candidate != null && (candidate == clean || (same(track.title,track.filename) && !indexedMissingArtist && candidate == numbered(clean))) &&
-                        track.title.trim().matches(Regex("""(?i).+\.(mp3|wav|flac|m4a|aac|ogg|opus|aiff|wma)""")) &&
+                        track.title.trim().matches(audioExtPattern) &&
                         !TagAuditTextCleanup.hasLink(clean) &&
                         !MetadataTextRules.looseMarker.containsMatchIn(clean)) TagAuditConfidence.CLEAR_TEXT
                     else TagAuditConfidence.REVIEW)
@@ -275,7 +292,7 @@ internal object TagAuditImportPolicy {
             else if (clean.isNotBlank() && clean != track.title) {
                 val qualityWithFilename = fromFile != null && same(fromFile.title,clean) &&
                     creditsOf(fromFile.artist)?.all { name -> currentCredits.any { sameCredit(it,name) } } == true &&
-                    Regex("""(?i)[(\[]\s*(?:hq|hd|4k|1080p|720p|official)\s*[)\]]\s*$""").containsMatchIn(track.title)
+                    qualityPattern.containsMatchIn(track.title)
                 val onlyExplicit = (clean == TagAuditTextCleanup.safeTitle(track.title) || qualityWithFilename) &&
                     !MetadataTextRules.looseMarker.containsMatchIn(clean) && !TagAuditTextCleanup.hasLink(clean)
                 finding("Title", track.title, clean, "Possible download or formatting suffix",
@@ -331,8 +348,8 @@ internal object TagAuditImportPolicy {
                 val explicit = featured + remixers
                 val parts = commaCredits.associateWith { it.split(',').map(String::trim) }
                 fun simpleList(pieces: List<String>): Boolean = pieces.size in 2..8 && pieces.all { name ->
-                    !missing(name) && (name.any(Char::isLetter) || name.matches(Regex("""\d{2,3}"""))) &&
-                        !name.contains(Regex("""[&+/;()\[\]]""")) &&
+                    !missing(name) && (name.any(Char::isLetter) || name.matches(numericNamePattern)) &&
+                        !name.contains(punctuationPattern) &&
                         !MetadataTextRules.explicitJoin.containsMatchIn(name) &&
                         !MetadataTextRules.channel.containsMatchIn(name) &&
                         !TagAuditTextCleanup.hasLink(name)
@@ -344,9 +361,9 @@ internal object TagAuditImportPolicy {
                     // Some downloads flatten the exact complete credit and
                     // title to underscores without a dash. Compare only.
                     fun importKey(value: String) = key(value.replace('_',' '))
-                        .replace(Regex("""\s*,\s*"""),", ").replace(Regex("""\s+""")," ")
+                        .replace(commaPattern,", ").replace(spacePattern," ")
                     return file.contains('_') &&
-                        importKey(numbered(file.replace(Regex("""^\d{1,3}_+"""),""))) == importKey("$whole $clean")
+                        importKey(numbered(file.replace(underscoreNumberPattern,""))) == importKey("$whole $clean")
                 }
                 fun corroborated(pieces: List<String>) = pieces.all { name ->
                     known(name) || key(name) in explicit

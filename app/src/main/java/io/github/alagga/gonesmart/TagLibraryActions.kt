@@ -125,8 +125,7 @@ internal class TagLibraryActions(
     private fun guardRemixer(request:JSONObject,plan:Plan) {
         if("Remixer" !in plan.values) return
         val current=plan.track.rawRemixer
-        if(current!=null) request.put("remixerBefore",current)
-        else if(plan.origins["Remixer"]=="Manual") request.put("remixerBefore","")
+        request.put("remixerBefore",current.orEmpty())
     }
 
     private fun prepareDirect(w:Work) {
@@ -233,6 +232,7 @@ internal class TagLibraryActions(
                             failures.add(w.label+" · "+blocked.joinToString(" · ") { it+" · "+excluded.getString(it) })
                             edit.replacements.filterKeys { it in allowed }
                         }
+                        if(current) android.util.Log.i("GoneSmart","TagLibrary | already current fields="+accepted.keys.sorted().joinToString(","))
                         applied[edit.id.toString()]=if(nativeCase) {
                             val receipt=TagLedger.read(root,w.payload.getString("op"))
                             check(receipt.getLong("song")==edit.id && receipt.getString("state")=="verified")

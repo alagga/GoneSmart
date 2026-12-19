@@ -474,21 +474,17 @@ class TagAuditActivity : AppCompatActivity() {
         val token = begin("Reading current GMMP library…")
         task = worker.submit {
             try {
+                val scanStart=android.os.SystemClock.elapsedRealtime()
                 val tracks = TagAuditLiveLibrary.request(applicationContext) { label, done, total ->
                     post(token) { status.text = label; skin.progress(progress, done, total) }
                 }
-                val evidence = TagAuditArtistEvidence(tracks)
-                val recordings = TagAuditRecordingEvidence(tracks)
-                val inspected = tracks.mapIndexed { index, track ->
-                    if (Thread.currentThread().isInterrupted) throw InterruptedException()
-                    val local = TagAuditImportPolicy.inspect(track, evidence)
-                    val findings = recordings.enrich(track, TagAuditPolicy.inspect(track, evidence, local))
-                    if (index % 250 == 0 || index == tracks.lastIndex) post(token) {
-                        status.text = "Checking tags · " + (index + 1) + " / " + tracks.size
-                        skin.progress(progress, index + 1, tracks.size)
+                val readMs=android.os.SystemClock.elapsedRealtime()-scanStart
+                val inspected=TagScanCheck.scan(applicationContext,tracks,genresOnly,{ count ->
+                    post(token) {
+                        status.text = "Checking tags · " + count + " / " + tracks.size
+                        skin.progress(progress,count,tracks.size)
                     }
-                    Row(track, findings, TagAuditLookupPolicy.query(track, local, evidence))
-                }
+                }) { metrics -> Log.i("GoneSmart","TagAudit | revision="+BuildConfig.GIT_REVISION+" | readMs="+readMs+" "+metrics) }
                 // Keep the first view a pure local audit; online evidence is
                 // applied only on an explicit refresh/start after that scan.
                 post(token) {

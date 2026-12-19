@@ -145,7 +145,15 @@ internal class Mp3Stream private constructor(
             return (pos-start).toInt()
         }
         private fun header(v:Int,size:Int):ByteArray = byteArrayOf(73,68,51,v.toByte(),0,0,0,0,0,0).also { put(it,6,4,size,true) }
-        fun open(file:File,keepProbe:Boolean=false):Mp3Stream=RandomAccessFile(file,"r").use { f ->
+        fun open(file:File,keepProbe:Boolean=false):Mp3Stream=parse(file,keepProbe,false)
+
+        // Scan only. The prefix-only object cannot escape to a write or an undo.
+        fun scanRemixer(file:File):Pair<String,Boolean> {
+            val tag=parse(file,false,true)
+            return tag.display("TPE4") to (tag.version in 2..3)
+        }
+
+        private fun parse(file:File,keepProbe:Boolean,prefixOnly:Boolean):Mp3Stream=RandomAccessFile(file,"r").use { f ->
             val length=f.length()
             require(length>=4)
             val h=if(String(read(f,0,3),Charsets.US_ASCII)=="ID3") read(f,0,10) else byteArrayOf()
@@ -187,13 +195,20 @@ internal class Mp3Stream private constructor(
                 pos+=total
             }
             require(pos<=end)
-            val pad=ByteArray(65536)
+            val pad=ByteArray(minOf(65536L,end-pos).toInt())
             f.seek(pos)
             while(pos<end) {
                 val n=minOf(end-pos,pad.size.toLong()).toInt()
                 f.readFully(pad,0,n)
                 check((0 until n).all { pad[it].toInt()==0 }) { "Nonzero ID3 padding" }
                 pos+=n
+            }
+            if(prefixOnly) {
+                val remix=parts.filter { it.key=="TPE4" }.map {
+                    require(it.size<=60000)
+                    it.copy(data=read(f,it.offset,it.size))
+                }
+                return@use Mp3Stream(file,audio,length,h,ext,remix,byteArrayOf())
             }
             val tail=if(length-audio>=128 && String(read(f,length-128,3),Charsets.US_ASCII)=="TAG")
                 read(f,length-128,128) else byteArrayOf()

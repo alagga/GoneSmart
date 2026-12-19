@@ -231,6 +231,17 @@ class Mp3StreamTest {
         }
     }
 
+    @Test fun scanRemixerMatchesWriterForEveryLayout()=testFile { file ->
+        for(v in listOf(0,2,3,4)) {
+            file.writeBytes(fixture(v))
+            assertEquals("",Mp3Stream.scanRemixer(file).first)
+            val old=Mp3Stream.open(file)
+            val next=old.apply(native(),ids)
+            next.replace(old.hash(),next.hash(),file.lastModified())
+            assertEquals(Mp3Stream.open(file).display("TPE4") to (v in 2..3),Mp3Stream.scanRemixer(file))
+        }
+    }
+
     @Test fun regionReplacementAndUndoAcrossLayouts()=testFile { file ->
         for(v in listOf(0,2,3,4)) for(tail in listOf(byteArrayOf(),legacy("Old",true))) {
             val original=fixture(v)+tail

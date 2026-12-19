@@ -38,6 +38,7 @@ internal object TagLedger {
     }
     fun pendingImage(record:JSONObject)=JSONObject(record.toString()).apply {
         remove("verifiedArtist")
+        remove("scanIdentity")
         put("state","pending")
     }
     fun region(record:JSONObject,after:Boolean):TagRegion? {
@@ -52,6 +53,8 @@ internal object TagLedger {
         check(TagTestTransaction.hash(data)==String(bytes,0,64,Charsets.US_ASCII)) { "Damaged backup" }
         val record=JSONObject(data.toString(Charsets.UTF_8))
         require(record.getInt("version")==1)
+        if(record.has("scanIdentity")) require(record.getString("state")=="verified" &&
+            record.has("regionV1") && record.getString("scanIdentity").matches(Regex("[a-f0-9]{64}")))
         val beforeRegion=region(record,false)
         val afterRegion=region(record,true)
         if(record.has("rangeHash") || record.has("ranges")) require(beforeRegion==afterRegion)

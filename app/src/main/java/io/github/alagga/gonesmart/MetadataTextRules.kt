@@ -4,6 +4,17 @@ import java.util.Locale
 
 /** Shared text evidence; consumers decide whether it is safe for matching or tag review. */
 internal object MetadataTextRules {
+    private val openSpacePattern = Regex("""([(\[])\s+""")
+    private val closeSpacePattern = Regex("""\s+([)\]])""")
+    private val quotedVersionPattern = Regex("""(?i)['’](bootleg|remix|rework)['’]""")
+    private val leadingEditionPattern = Regex("""(?i)^(?:extended|radio|club|original|vocal|instrumental)\s+(.+)$""")
+    private val genericPrefixPattern = Regex("""(?i)(?:official|unofficial|original|extended|radio|club|instrumental|vocal|dub|unknown|mix|edit)""")
+    private val collaborationPattern = Regex("""[&,+/;]|(?i:\s+(?:and|vs\.?|versus|x)\s+)""")
+    private val anyBracketPattern = Regex("""[\[\]()]""")
+    private val dashEditPattern = Regex("""(?i)\s+[-–—]\s+(edit|mix|version)$""")
+    private val mashupPattern = Regex("""(?i)\bmashup\b""")
+    private val trailingEditPattern = Regex("""(?i)\s*[\[(](?:(?:19|20)\d{2}\s+)?(?:extended|radio|club|original|vocal|instrumental|edit)?\s*(?:edit|mix|version)[\])]\s*$""")
+
     private val absent = setOf("", "unknown", "unknown artist", "unknown title", "<unknown>", "unbekannt", "none", "?")
     private const val SPECIFIC_MARKER = "(?:official (?:music video|video|audio|lyrics? video|visuali[sz]er|music visuali[sz]er)(?: hd| hq| 4k)?|offizielles? (?:musikvideo|video|audio)|hq audio|hd audio|full song|lyrics? video|free ?(?:download|dl)|kostenloser download|out now!?|download (?:now|link)|stream/download|official upload|official musicvideo|premiere|video clip)"
     private const val MARKER = "$SPECIFIC_MARKER|official|audio|free|visuali[sz]er|lyrics?|hd|hq|4k|1080p|720p"
@@ -21,8 +32,8 @@ internal object MetadataTextRules {
     private val encodedAmp = Regex("""(?i)&amp[;_]|&amp(?=\s)""")
     fun decodeImportEntities(s: String) = encodedAmp.replace(s, "&")
     fun cleanDisplayWhitespace(s: String) = white.replace(s.trim(), " ")
-        .replace(Regex("""([(\[])\s+"""), "$1")
-        .replace(Regex("""\s+([)\]])"""), "$1")
+        .replace(openSpacePattern, "$1")
+        .replace(closeSpacePattern, "$1")
 
     fun missing(s: String) = s.trim().lowercase(Locale.ROOT) in absent
     fun key(s: String) = white.replace(s.trim(), " ").lowercase(Locale.ROOT)
@@ -65,7 +76,7 @@ internal object MetadataTextRules {
      * removing modifiers. Unknown named editions are never silently guessed. */
     fun versionCredit(label: String, known: (String) -> Boolean = { false }): Credit? {
         val raw = label.trim().trim('\'', '"', '’', '“', '”')
-        val normalized = raw.replace(Regex("""(?i)['’](bootleg|remix|rework)['’]"""), "$1")
+        val normalized = raw.replace(quotedVersionPattern, "$1")
         val prefix = versionLabel.matchEntire(normalized)?.groupValues?.get(1)?.trim()
             ?: return null
         fun valid(name: String) = name.isNotBlank() && !missing(name) &&
@@ -75,11 +86,11 @@ internal object MetadataTextRules {
             !name.startsWith("ft.", true) && !name.contains(" - ") && !name.contains(';')
         // "Extended Skrillex Bootleg": a leading edition word is not part
         // of a name only when the complete remainder is independently known.
-        val leadingEdition = Regex("""(?i)^(?:extended|radio|club|original|vocal|instrumental)\s+(.+)$""")
+        val leadingEdition = leadingEditionPattern
             .matchEntire(prefix)?.groupValues?.get(1)?.trim()
         if (!known(prefix) && leadingEdition != null && known(leadingEdition) && valid(leadingEdition))
             return Credit(leadingEdition, true)
-        if (!valid(prefix) || prefix.matches(Regex("""(?i)(?:official|unofficial|original|extended|radio|club|instrumental|vocal|dub|unknown|mix|edit)"""))) return null
+        if (!valid(prefix) || prefix.matches(genericPrefixPattern)) return null
         if (known(prefix)) return Credit(prefix, true)
         var stripped = prefix
         repeat(8) {
@@ -104,8 +115,8 @@ internal object MetadataTextRules {
         // Never substitute a prefix for a complete credit. A known first
         // name is not evidence that the rest is an edition (Prince Fatty,
         // Avicii vs. Philgood, Alex Gaudino & Jason Rooney).
-        val plain = stripped.any(Char::isLetter) && !stripped.contains(Regex("""[&,+/;]|(?i:\s+(?:and|vs\.?|versus|x)\s+)""")) &&
-            !stripped.contains(Regex("""[\[\]()]"""))
+        val plain = stripped.any(Char::isLetter) && !stripped.contains(collaborationPattern) &&
+            !stripped.contains(anyBracketPattern)
         return Credit(stripped, plain && knownPrefix == null)
     }
 
@@ -121,18 +132,18 @@ internal object MetadataTextRules {
                     featureParts(label.substring(feature.range.last + 1))?.edition.orEmpty()
                 else label.substring(0, feature.range.first).trim()
             }
-            .map { it.replace(Regex("""(?i)\s+[-–—]\s+(edit|mix|version)$"""), " $1") }
-            .filter { hasRemixMarker(it) && !it.contains(Regex("""(?i)\bmashup\b""")) }.toList()
+            .map { it.replace(dashEditPattern, " $1") }
+            .filter { hasRemixMarker(it) && !it.contains(mashupPattern) }.toList()
         if (labels.size > 1) return null
         if (labels.size == 1) return versionCredit(labels.single(), known)
         // A bare dash-suffix is weaker than a bracketed credit; require
         // local catalogue corroboration before treating it as clear.
         // An explicitly generic final edit bracket can follow the named
         // dash remix without changing the remixer identity.
-        val withoutTrailingEdit = Regex("""(?i)\s*[\[(](?:(?:19|20)\d{2}\s+)?(?:extended|radio|club|original|vocal|instrumental|edit)?\s*(?:edit|mix|version)[\])]\s*$""")
+        val withoutTrailingEdit = trailingEditPattern
             .replace(clean, "").trim()
         val bare = dashVersion.find(withoutTrailingEdit)?.groupValues?.get(1) ?: return null
-        if (bare.contains(Regex("""(?i)\bmashup\b"""))) return null
+        if (bare.contains(mashupPattern)) return null
         return versionCredit(bare, known)?.let { it.copy(clear = it.clear && known(it.name)) }
     }
 
