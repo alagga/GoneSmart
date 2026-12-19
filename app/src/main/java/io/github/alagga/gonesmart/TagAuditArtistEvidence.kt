@@ -2,6 +2,8 @@ package io.github.alagga.gonesmart
 
 /** Evidence from the same fresh GMMP catalogue, not a global artist whitelist. */
 internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList()) {
+    private val diacriticsPattern = Regex("""\p{M}+""")
+
     private fun key(s: String) = MetadataTextRules.key(java.text.Normalizer.normalize(s,java.text.Normalizer.Form.NFC))
     private val counts = mutableMapOf<String, Int>()
     private val recordings = mutableMapOf<Pair<String,Set<String>>,MutableSet<String>>()
@@ -30,7 +32,7 @@ internal class TagAuditArtistEvidence(tracks: List<TagAuditTrack> = emptyList())
     private val pairSeparator = Regex("""\s+[-–—]\s+""")
     private fun literalKey(name: String) = key(name)
     private fun folded(name: String) = java.text.Normalizer.normalize(literalKey(name),java.text.Normalizer.Form.NFD)
-        .replace(Regex("""\p{M}+"""),"")
+        .replace(diacriticsPattern,"")
     private fun literalName(name: String): Boolean = name.any(Char::isLetter) &&
         (!namedJoin.containsMatchIn(name) || atomicAmpersand.matches(name)) &&
         !editionName.containsMatchIn(name) && !timeLabel.containsMatchIn(name) &&

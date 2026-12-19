@@ -33,6 +33,15 @@ internal data class TagAuditFinding(
 )
 
 internal object TagAuditPolicy {
+    private val webLinkPattern = Regex("""(?i)(?:https?://|www\.)[^\s]+""")
+    private val remixerPattern = Regex("""(?i)\b(?:remix|bootleg|rework)\b""")
+    private val ambiguousEditionPattern = Regex("""(?i)['’]s\s+|(?:\b(?:vip|remix|bootleg|mix|edit|official|festival|hardstyle|dnb)\b)""")
+    private val editionWordPattern = Regex("""(?i)\b(?:mix|edit|version|live|acoustic|vip)\b""")
+    private val endLabelPattern = Regex("""\s*[\[(]([^()\[\]]+)[\])]\s*$""")
+    private val mashupPattern = Regex("""(?i)\bmashup\b""")
+    private val uploaderFeaturePattern = Regex("""(?i)\s+(?:feat(?:uring)?\.?|ft\.?)\s+([^()\[\]]+?)\s*[\[(][^()\[\]]+[\])]\s+(?:by\s+\S.*|b)$""")
+    private val uploaderTailPattern = Regex("""(?i)\s{2,}(?:by\s+\S.*|b)$""")
+
     private fun absent(value: String) = TagAuditImportPolicy.missing(value)
     private val suspicious = Regex("""(?i)\b(?:speedy\s*edm|free\s+download|official\s+(?:music\s+video|audio)|(?:https?://|www\.))""")
     private val ambiguousCredit = Regex("""(?i)[&,/+]|\s+(?:and|vs\.?|versus|x|meets|with|pres(?:ents)?\.?|feat\.?|ft\.?)\s+""")
@@ -42,7 +51,7 @@ internal object TagAuditPolicy {
     private val removableAlbum = Regex("""(?i)(?:speedy\s*edm(?:\s+(?:19|20)\d{2})?|free\s*(?:download|dl)|official\s+(?:music\s+video|video|audio|lyrics?\s+video))""")
     fun isRemovableAlbum(value: String): Boolean =
         removableAlbum.matches(MetadataTextRules.cleanDisplayWhitespace(value)) ||
-            value.trim().matches(Regex("""(?i)(?:https?://|www\.)[^\s]+"""))
+            value.trim().matches(webLinkPattern)
 
     // Indexed artist entries are semicolon-separated. Normalize evidenced
     // comma delimiters, preserving genuine compound names. Raw TPE4 is not read yet.
@@ -75,7 +84,7 @@ internal object TagAuditPolicy {
         fun resolveNames(value: String): List<String>? =
             (TagAuditCreditRules.names(value, ::known) ?: TagAuditCreditRules.names(value, ::roleKnown) ?: evidence.repeatedExplicitCollaboration(value))
                 ?.map { canonical(it) ?: it }
-        val remixerMarker = Regex("""(?i)\b(?:remix|bootleg|rework)\b""")
+        val remixerMarker = remixerPattern
         val hasRemix = remixerMarker.containsMatchIn(track.title) || remixerMarker.containsMatchIn(track.filename)
         val cleanTitle = TagAuditTextCleanup.title(track.title)
         val cleanFile = TagAuditTextCleanup.title(track.filename)
@@ -89,7 +98,7 @@ internal object TagAuditPolicy {
                 // but never proves ambiguous join or edition boundaries.
                 else if (evidence.recurringRemixCredit(credit.name) &&
                     !ambiguousCredit.containsMatchIn(credit.name) &&
-                    !Regex("""(?i)['’]s\s+|(?:\b(?:vip|remix|bootleg|mix|edit|official|festival|hardstyle|dnb)\b)""").containsMatchIn(credit.name))
+                    !ambiguousEditionPattern.containsMatchIn(credit.name))
                     credit.copy(clear=true)
                 else credit
             }
@@ -97,9 +106,9 @@ internal object TagAuditPolicy {
         // artist/title prefix agrees with the indexed identity. Review only.
         // Never substitute a different version or append this to Artist.
         val filenameRemix = if (remix == null && !MetadataTextRules.hasRemixMarker(track.title) &&
-            !track.title.contains(Regex("""(?i)\b(?:mix|edit|version|live|acoustic|vip)\b"""))) {
+            !track.title.contains(editionWordPattern)) {
             val file = TagAuditTextCleanup.title(track.filename)
-            val label = Regex("""\s*[\[(]([^()\[\]]+)[\])]\s*$""").find(file)
+            val label = endLabelPattern.find(file)
             val prefix = label?.let { file.substring(0, it.range.first).trim() }
             val matches = prefix != null && originalCredits.any { name ->
                 MetadataTextRules.same(prefix, name + " - " + track.title) ||
@@ -121,7 +130,7 @@ internal object TagAuditPolicy {
             (remix.clear || (remixNames.size > 1 && remixNames.all(::roleKnown)) || remixNames.all(::known) || evidence.repeatedExplicitCollaboration(remix.name) != null || literalCollaboration != null)
         // Safe denotes the extracted identity, not permission to overwrite an
         // unknown raw TPE4. The eventual writer must read/compare raw frames.
-        if ((hasRemix || remix != null) && !track.title.contains(Regex("""(?i)\bmashup\b"""))) {
+        if ((hasRemix || remix != null) && !track.title.contains(mashupPattern)) {
             val proposal = remixNames?.joinToString("; ") ?: remix?.name ?: filenameRemix?.name
             if (track.rawRemixer == null || proposal != track.rawRemixer) add(TagAuditFinding("Remixer", track.rawRemixer.orEmpty(), proposal,
                 if (filenameRemix != null) "Filename suggests a different recording version; verify title and raw remixer tag"
@@ -144,13 +153,13 @@ internal object TagAuditPolicy {
                 additions.addAll(remixNames)
                 clear = clear && clearRemix
             } else if (remix != null) clear = false
-            val featureBeforeUploader = Regex("""(?i)\s+(?:feat(?:uring)?\.?|ft\.?)\s+([^()\[\]]+?)\s*[\[(][^()\[\]]+[\])]\s+(?:by\s+\S.*|b)$""")
+            val featureBeforeUploader = uploaderFeaturePattern
                 .find(cleanTitle)?.groupValues?.get(1)?.trim()
             val features = MetadataTextRules.featuredCredits(cleanTitle).mapNotNull { feature ->
                 // Blanked version brackets may leave an uploader fragment
                 // attached to the singer. Recover only the explicit prefix
                 // actually written before that bracket.
-                val tail = Regex("""(?i)\s{2,}(?:by\s+\S.*|b)$""").find(feature)
+                val tail = uploaderTailPattern.find(feature)
                 if (tail == null || known(feature)) feature
                 else featureBeforeUploader?.takeIf {
                     MetadataTextRules.same(it,feature.substring(0,tail.range.first).trim()) &&

@@ -12,6 +12,27 @@ class TagReviewSessionTest {
     private val row=TagReviewSession.Row(t,emptyList(),TagAuditLookupPolicy.Query("Artist","Title","local"))
     private val session=TagReviewSession.Snapshot(listOf(row),listOf(row),setOf("Title","Artist"),TagReviewPolicy.Category.SELECTED,
         15,-6,emptySet(),emptySet(),emptyMap(),emptyMap(),emptyMap(),"")
+    @Test fun rescanUsesRealRemixerAndKeepsOtherFindings() {
+        val proposal=TagAuditFinding("Remixer","","North; South","version",TagAuditConfidence.CLEAR_TEXT)
+        val title=TagAuditFinding("Title","Title","Song","title",TagAuditConfidence.CLEAR_TEXT)
+        val input=row.copy(findings=listOf(proposal,title))
+        for((raw,legacy) in listOf("North; South" to false,"North/South" to true)) {
+            val result=TagScanCheck.reconcile(input,raw,legacy,setOf("Remixer","Title"))
+            assertEquals(listOf(title),result.findings)
+            assertEquals(setOf("Remixer"),result.written)
+            assertEquals(raw,result.track.rawRemixer)
+            assertTrue(result.items.any { it.key.field=="Title" })
+        }
+        val changed=TagScanCheck.reconcile(input,"Other",false,emptySet())
+        assertEquals("Other",changed.findings.first().before)
+        assertEquals(TagAuditConfidence.REVIEW,changed.findings.first().confidence)
+        val missing=TagScanCheck.reconcile(input,"",false,emptySet())
+        assertEquals(TagAuditConfidence.CLEAR_TEXT,missing.findings.first().confidence)
+        val unknown=TagScanCheck.reconcile(input,null,false,setOf("Remixer"))
+        assertTrue(unknown.written.isEmpty())
+        assertEquals(TagAuditConfidence.REVIEW,unknown.findings.first().confidence)
+    }
+
     @Test fun privateReviewRoundTripPreservesOnlineAndManualDecisions() {
         val edited=row.copy(findings=listOf(TagAuditFinding("Title","Title","Song","online",TagAuditConfidence.REVIEW)))
         val file=File.createTempFile("gonesmart","snapshot")

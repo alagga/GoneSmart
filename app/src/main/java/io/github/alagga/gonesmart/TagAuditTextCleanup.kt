@@ -2,6 +2,8 @@ package io.github.alagga.gonesmart
 
 /** Audit-only import suffixes. Never use these to simplify playback identity. */
 internal object TagAuditTextCleanup {
+    private val qualityDashPattern = Regex("""(?i)\s+[-–—]\s+[\[(](?:HQ|HD|Free|Official|Audio)[\])]\s*$""")
+
     private val url = """(?:(?:https?://|www\.)[^\s\[\]()]+|(?:deepdj\.org|dancedj\.club|cmp3\.eu|technobase\.fm|bacauhousemafia\.ro|cahulhousemafia\.net|mp3strefa\.pl|clubowe\.pl|4clubbers\.com\.pl|djwitek\.prv\.pl|drunkenbeat\.net|music-team\.net|online-audio-converter\.com|miasto-muzyki\.com|facebook\.com/[a-z0-9._-]+)(?:/[^\s\[\]()]*)?)"""
     private val trailingUrl = Regex("""(?i)(?:\s+|\s*_\s*|\s*[–—-]\s+)(?:(?:by|@)\s*)?(?:\[\s*$url\s*\]|\(\s*$url\s*\)|$url)\s*$""")
     // Explicit, observed download-site suffixes may be glued to a
@@ -32,7 +34,7 @@ internal object TagAuditTextCleanup {
             val next = supportedBy.replace(barePromo.replace(promoSuffix.replace(
                 trailingUrl.replace(attachedSite.replace(promoIndex.replace(platformId.replace(audioExt.replace(withoutSuffix,""),""),"$1"),""),""),""),""),"").trim()
             val quality = explicitQuality.replace(next,"").trim()
-            val cleaned = if (quality != current && current.contains(Regex("""(?i)\s+[-–—]\s+[\[(](?:HQ|HD|Free|Official|Audio)[\])]\s*$""")))
+            val cleaned = if (quality != current && current.contains(qualityDashPattern))
                 orphanDash.replace(quality,"") else quality
             if (cleaned == current || cleaned.isBlank()) return current
             current = cleaned
@@ -42,7 +44,7 @@ internal object TagAuditTextCleanup {
     fun title(value: String): String {
         val raw = explicit(value)
         val clean = MetadataTextRules.cleanTitle(raw)
-        return if (clean != raw && raw.contains(Regex("""(?i)\s+[-–—]\s+[\[(](?:HQ|HD|Free|Official|Audio)[\])]\s*$"""))) orphanDash.replace(clean,"") else clean
+        return if (clean != raw && raw.contains(qualityDashPattern)) orphanDash.replace(clean,"") else clean
     }
     fun safeTitle(value: String): String = MetadataTextRules.cleanMatchingSuffixes(explicit(value))
     fun artistText(value: String, known: (String)->Boolean): String {

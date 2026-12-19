@@ -2,6 +2,9 @@ package io.github.alagga.gonesmart
 
 /** Local evidence only; never fuzzy-split real artist names. */
 internal object TagAuditCreditRules {
+    private val doubleSpacePattern = Regex("""\s{2,}""")
+    private val bracketedCreditPattern = Regex("""(?i)^(.+?)\s*[\[(]\s*(?:feat(?:uring)?\.?|ft\.?)\s+([^()\[\]]+)[\])]\s*$""")
+
     private val feature = Regex("""(?i)\s+(?:feat(?:uring)?\.?|ft\.?)\s+""")
     private val join = Regex("""(?i)\s+(?:&|\+|x|vs\.?|versus|and|meets|with)\s+|,\s*""")
     private val ambiguous = Regex("""(?i)[&,/+;]|\s+(?:and|vs\.?|versus|x|feat\.?|ft\.?|with|meets|pres(?:ents)?\.?)\s+""")
@@ -32,7 +35,7 @@ internal object TagAuditCreditRules {
                 !TagAuditTextCleanup.hasLink(part) && !MetadataTextRules.channel.containsMatchIn(part) &&
                 !part.contains('_') && part.none { it in "[]()" } &&
                 !part.contains(" - ") && !part.contains(" – ") && !part.contains(" — ") &&
-                !Regex("""\s{2,}""").containsMatchIn(part) &&
+                !doubleSpacePattern.containsMatchIn(part) &&
                 (known(part) || !ambiguous.containsMatchIn(part))
         } }
     }
@@ -84,7 +87,7 @@ internal object TagAuditCreditRules {
     fun explicitFeatureCredits(value: String, known: (String) -> Boolean): List<String>? {
         // Explicit parenthesized feature credits belong to the same artist
         // list, not a literal performer named "The Him (feat LissA)".
-        val bracket = Regex("""(?i)^(.+?)\s*[\[(]\s*(?:feat(?:uring)?\.?|ft\.?)\s+([^()\[\]]+)[\])]\s*$""").matchEntire(value.trim())
+        val bracket = bracketedCreditPattern.matchEntire(value.trim())
         val pieces = (bracket?.let { listOf(it.groupValues[1],it.groupValues[2]) }
             ?: feature.split(value)).map(String::trim)
         if (pieces.size < 2) return null

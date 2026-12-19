@@ -1,5 +1,13 @@
 # ID3 Tag Checker — live GMMP review milestone
 
+## Fresh local reviews and Solved (2026-12-19)
+
+Every live scan starts from GMMP. After catalogue inference, read only candidate MP3 remixer frames via bounded, nonce-bound batches of song IDs and path digests resolved in GMMP. Skip audio for remixer-only reads. Drop matching suggestions, preserve the actual value as a write precondition, and send conflicting or unreadable tags to review. Never infer an empty field from failed I/O.
+
+For a new scan, Solved requires the same latest verified receipt in both private histories, active fields, matching indexed values and path, matching file identity (device, inode, length, mtime and ctime), and the regionV1 digest. Never resurrect an older success after undo, interruption or ambiguity. Existing receipts without the new identity stay available for undo. Unrecorded no-op checks do not create undo records. Conflicting fresh findings take precedence. Audio changes outside samples with identical filesystem metadata cannot be ruled out. No additional full audio pass. Scan checks are read-only and cannot authorize writes.
+
+Compile constant expressions once and share immutable catalogue evidence across at most three inspection workers. Preserve order and serialize GMMP exchanges. The companion summary and Logcat timings distinguish library transfer, evidence construction and overlapping file checks. Diagnostics log counts and field names, never tag values or paths. No new translations required. Device timing, cancellation and removable-storage acceptance pending.
+
 ## Current library write contract (2026-12-19)
 
 This supersedes historical preview modes and whole-file verification for new library edits. One confirmation starts per-file work. Keep native candidate generation, queue safeguards, synced backups, index and peer checks, readback and recovery. No preview setting or preview IPC. The regionV1 receipt records input and output prefix lengths, audio length and ID3v1 size. Hash complete ID3 regions, layout and up to three 16 KiB audio windows (start, middle, end). Same-size audio-only changes outside those windows can go undetected. Never label this full audio verification.

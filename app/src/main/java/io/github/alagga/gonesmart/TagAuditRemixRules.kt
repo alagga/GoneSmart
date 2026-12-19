@@ -2,6 +2,9 @@ package io.github.alagga.gonesmart
 
 /** Catalogue-backed version modifier cleanup for audit only (not playback matching). */
 internal object TagAuditRemixRules {
+    private val doubleSpacePattern = Regex("""\s{2,}""")
+    private val pairedCreditPattern = Regex("""(?i)[(\[]([^()\[\]]+?\s+(?:&|vs\.?|and|x)\s+(?:19|20)\d{2})\s+remix[)\]]""")
+
     private val modifiers = setOf(
         "killer","rolling","encore","speed","stadium","new generation extended fmif",
         "born to do it","work machine","at huggeland","lovefest","paradise garage",
@@ -33,7 +36,7 @@ internal object TagAuditRemixRules {
         // Some imports lose a literal ampersand, leaving a doubled space.
         // Restore only a unique split into independently known artists.
         val spaced = credit.name.trim()
-        val gap = Regex("""\s{2,}""").findAll(spaced).toList()
+        val gap = doubleSpacePattern.findAll(spaced).toList()
         if (gap.size == 1) {
             val a = spaced.substring(0,gap.single().range.first).trim()
             val b = spaced.substring(gap.single().range.last+1).trim()
@@ -88,7 +91,7 @@ internal object TagAuditRemixRules {
         quotedOwner(title,known)?.let { return it }
         // Preserve numeric artists such as 1991 when the shared parser would
         // otherwise strip a year immediately after an explicit join.
-        val numeric = Regex("""(?i)[(\[]([^()\[\]]+?\s+(?:&|vs\.?|and|x)\s+(?:19|20)\d{2})\s+remix[)\]]""")
+        val numeric = pairedCreditPattern
             .find(title)?.groupValues?.get(1)
         val parsed = MetadataTextRules.remixerCreditFromTitle(TagAuditTextCleanup.title(title),known) ?: return null
         if (numeric != null && (parsed.name.endsWith("&") || MetadataTextRules.same(parsed.name,numeric))) {

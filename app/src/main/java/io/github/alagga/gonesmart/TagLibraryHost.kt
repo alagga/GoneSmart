@@ -16,7 +16,7 @@ internal class TagLibraryHost(
     private val context:Context, private val owner:Any, private val queue:()->QueueContext?,
     private val publish:(ByteArray)->Unit
 ) {
-    private val native = Host.binding(context)
+    private val native by lazy { Host.binding(context) }
     private val jobs by lazy { TagNativeIndexWorker(context) }
     private val indexed = TagApplyPolicy.indexedFields
     private fun log(message:String) = Unit.also {
@@ -118,6 +118,7 @@ internal class TagLibraryHost(
     private fun process(command:String,raw:String,beginStaging:()->Unit):String {
         val clock=Timing()
         val request=JSONObject(raw)
+        if(command=="library-inspect") return TagScanCheck.inspect(context,owner,request)
         if(command=="library-sync") {
             var count=0
             for(dir in TagLedger.root(context).listFiles().orEmpty().filter { it.isDirectory && it.name.toLongOrNull()!=null }) {
@@ -334,6 +335,7 @@ internal class TagLibraryHost(
         }
         clock.mark("backup")
         var verifiedArtist:String?=null
+        var scanIdentity:String?=null
         var started=false
         val probe=TagPlaybackProbe(context,owner,queue,song,file.path,::log)
         try {
@@ -376,7 +378,9 @@ internal class TagLibraryHost(
             check(Host.peerHash(owner,before)==peers) { "Other album tracks changed" }
             check(file.lastModified()==stamp) { "File timestamp changed" }
             clock.mark("indexCheck")
+            val identity=if(regional) TagScanCheck.identity(file) else null
             check((outputRegion?.hash(file) ?: Mp3Stream.hash(file))==candidateHash) { "File verification failed" }
+            if(identity!=null && identity==TagScanCheck.identity(file)) scanIdentity=identity
             clock.mark("finalRead")
             if(!outside || !absentFromQueue(song,file)) runCatching { probe.sample("library-after"); log(probe.summary()) }
             verifiedArtist?.let { spelling ->
@@ -405,6 +409,7 @@ internal class TagLibraryHost(
             error("Change failed. Original file and index verified after rollback.")
         } finally { probe.close() }
         verifiedArtist?.let { r.put("verifiedArtist",it) }
+        if(scanIdentity!=null && TagLedger.encode(r).size+128<TagLedger.LIMIT) r.put("scanIdentity",scanIdentity)
         finish(root,r,"verified")
         clock.mark("finish")
         log("$command "+clock.summary()+" bytes="+file.length()+
