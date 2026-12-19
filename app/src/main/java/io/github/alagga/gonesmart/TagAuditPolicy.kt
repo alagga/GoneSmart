@@ -121,7 +121,7 @@ internal object TagAuditPolicy {
             (remix.clear || (remixNames.size > 1 && remixNames.all(::roleKnown)) || remixNames.all(::known) || evidence.repeatedExplicitCollaboration(remix.name) != null || literalCollaboration != null)
         // Safe denotes the extracted identity, not permission to overwrite an
         // unknown raw TPE4. The eventual writer must read/compare raw frames.
-        if (hasRemix && !track.title.contains(Regex("""(?i)\bmashup\b"""))) {
+        if ((hasRemix || remix != null) && !track.title.contains(Regex("""(?i)\bmashup\b"""))) {
             val proposal = remixNames?.joinToString("; ") ?: remix?.name ?: filenameRemix?.name
             if (track.rawRemixer == null || proposal != track.rawRemixer) add(TagAuditFinding("Remixer", track.rawRemixer.orEmpty(), proposal,
                 if (filenameRemix != null) "Filename suggests a different recording version; verify title and raw remixer tag"

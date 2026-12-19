@@ -13,6 +13,24 @@ class TagDiagnosticId3Test {
         return "ID3".toByteArray() + byteArrayOf(version.toByte(),0,0,0,0,0,body.size.toByte()) + body +
             byteArrayOf(0xff.toByte(),0xfb.toByte(),3,4,5,6,7)
     }
+    @Test fun onlyScratchProjectionCanDiscardNativeAudio() {
+        val source=TagDiagnosticId3.parse(fixture(4))
+        val bytes=fixture(4)
+        bytes[21]='X'.code.toByte()
+        bytes[bytes.lastIndex]=99
+        val native=TagDiagnosticId3.parse(bytes)
+        val fields=setOf("TIT2")
+        assertThrows(IllegalArgumentException::class.java) {
+            TagDiagnosticId3.mergeNative(source,native,fields)
+        }
+        var reported=false
+        val projected=TagDiagnosticId3.parse(TagDiagnosticId3.mergeNative(source,native,fields) { reported=true })
+        assertTrue(reported)
+        assertTrue(source.unchangedTail(projected))
+        assertEquals("Xitle",projected.text("TIT2"))
+        assertEquals(fields,source.changedFrames(projected))
+    }
+
     @Test fun isolatedTpe4RoundTripPreservesAllOtherFramesAndTail() {
         for (version in 3..4) for (padding in listOf(0, 40)) {
             val original = TagDiagnosticId3.parse(fixture(version, padding = padding))

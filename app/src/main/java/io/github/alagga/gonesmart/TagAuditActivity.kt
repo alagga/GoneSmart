@@ -943,8 +943,8 @@ class TagAuditActivity : AppCompatActivity() {
                 textSize=16f
                 setPadding(skin.dp(14),skin.dp(12),skin.dp(14),skin.dp(12))
                 minimumHeight=skin.dp(48)
-                hint=if(name=="Remixer" && track.rawRemixer==null) "Unavailable" else "Empty"
-                isEnabled=issue==null && (name!="Remixer" || track.rawRemixer!=null)
+                hint=if(name=="Remixer" && track.rawRemixer==null && issue==null) "Add if empty" else "Empty"
+                isEnabled=issue==null
                 setText(manual[item.key] ?: display)
             }
             content.addView(field,LinearLayout.LayoutParams(-1,-2))
@@ -1015,13 +1015,21 @@ class TagAuditActivity : AppCompatActivity() {
         val request=org.json.JSONObject().put("song",t.key.toLong()).put("identity",t.testWriteProof)
         val loading=CompanionDialogBuilder(this).setTitle("Reading tags…").setNegativeButton("Cancel",null).show()
         worker.execute {
-            val raw=runCatching { TagAuditLiveLibrary.library(applicationContext,"library-remixer",request) }.getOrNull()
+            val read=runCatching { TagAuditLiveLibrary.library(applicationContext,"library-remixer",request) }
+            val raw=read.getOrNull()
             runOnUiThread {
                 if(!isDestroyed && !isFinishing && loading.isShowing) {
                     loading.dismiss()
-                    if(raw==null) Toast.makeText(this,"Remixer unavailable. Verify before writing.",Toast.LENGTH_LONG).show()
-                    val updated=t.copy(rawRemixer=raw ?: t.rawRemixer)
-                    if(raw!=null) {
+                    if(raw==null) {
+                        val error=read.exceptionOrNull()
+                        android.util.Log.w("GoneSmart","TagAudit | remixer read failed · "+error?.javaClass?.simpleName)
+                        val message=if(error?.message?.contains("different GoneSmart version")==true)
+                            "Restart GMMP after updating GoneSmart. Reopen All tags."
+                        else "Could not read the remix artist. New entries will only fill an empty tag."
+                        Toast.makeText(this,message,Toast.LENGTH_LONG).show()
+                    }
+                    val updated=t.copy(rawRemixer=raw)
+                    if(raw!=t.rawRemixer || raw!=null) {
                         fun refresh(source:List<Row>)=source.map { row ->
                             if(row.track.key!=t.key) row else row.copy(track=updated,
                                 manualFields=row.manualFields.map { item ->

@@ -69,7 +69,23 @@ internal object TagAuditRemixRules {
         // when no competing known prefix/compound or edition ambiguity exists.
         return credit.copy(name=raw)
     }
+    private val quotedMix = Regex("""(?i)[(\[]([^()\[\]]{1,160}?)\s+(?:'[^']{1,100}'|"[^"]{1,100}"|‘[^’]{1,100}’|“[^”]{1,100}”)\s+mix[)\]]""")
+    private val mixWord=Regex("""(?i)\bmix\b""")
+    private val possessive=Regex("""(?i)['’]s$""")
+    private fun quotedOwner(title:String,known:(String)->Boolean):MetadataTextRules.Credit? {
+        if(!mixWord.containsMatchIn(title) || MetadataTextRules.hasRemixMarker(title)) return null
+        val match=quotedMix.findAll(title).singleOrNull() ?: return null
+        if(mixWord.containsMatchIn(title.removeRange(match.range))) return null
+        val literal=match.groupValues[1].trim()
+        val name=if(known(literal)) literal else literal.replace(possessive,"").trim()
+        if(name.isBlank() || isGenericRole(name) || MetadataTextRules.missing(name)) return null
+        val names=TagAuditCreditRules.names(name,known) ?: return null
+        if(names.isEmpty() || !names.all(known)) return null
+        return MetadataTextRules.Credit(name,true)
+    }
+
     fun fromTitle(title: String,known: (String)->Boolean): MetadataTextRules.Credit? {
+        quotedOwner(title,known)?.let { return it }
         // Preserve numeric artists such as 1991 when the shared parser would
         // otherwise strip a year immediately after an explicit join.
         val numeric = Regex("""(?i)[(\[]([^()\[\]]+?\s+(?:&|vs\.?|and|x)\s+(?:19|20)\d{2})\s+remix[)\]]""")

@@ -134,7 +134,7 @@ internal class TagRangeUpdate(private val image:File,val hash:String) {
         check(f.length()==length && hex(a)==original && hex(b)==candidate) { "File changed before tag update" }
     }
 
-    fun commit(file:File,original:String,candidate:String,stamp:Long,recover:Boolean=false):Boolean {
+    fun commit(file:File,original:String,candidate:String,stamp:Long,recover:Boolean=false,mark:((String)->Unit)?=null):Boolean {
         check(file.isFile && Mp3Stream.hash(image)==hash) { "Recovery data changed" }
         RandomAccessFile(image,"r").use { input ->
             RandomAccessFile(file,"rw").use { f ->
@@ -146,12 +146,14 @@ internal class TagRangeUpdate(private val image:File,val hash:String) {
                 try {
                     val length=f.length()
                     validate(input,f,length,original,candidate,recover)
+                    mark?.invoke("rangeCheck")
                     visit(input,length) { offset,before,after,n ->
                         f.seek(offset)
                         f.write(if(recover) before else after,0,n)
                     }
                     check(f.length()==length && file.setLastModified(stamp))
                     f.fd.sync()
+                    mark?.invoke("rangeSync")
                     check(Mp3Stream.hash(file)==if(recover) original else candidate) { "Tag verification failed" }
                     Mp3Stream.open(file)
                     return true

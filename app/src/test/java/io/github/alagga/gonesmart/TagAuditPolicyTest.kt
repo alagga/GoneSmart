@@ -8,6 +8,27 @@ class TagAuditPolicyTest {
         genre: String = "house", filename: String = "Artist - Song.mp3") =
         TagAuditTrack("key", filename, title, artist, album, genre)
 
+    @Test fun quotedMixUsesKnownArtistAndPreservesFeature() {
+        val catalog=listOf("Avicii","Negin","Another Artist","Second Artist").mapIndexed { i,name ->
+            track(artist=name).copy(key="catalog-$i")
+        }
+        val song=track("Derezzed (feat. Negin) [Avicii 'So Amazing' Mix]","Daft Punk")
+        val findings=TagAuditPolicy.inspect(song,TagAuditArtistEvidence(catalog+song))
+        assertEquals("Avicii",findings.single { it.field=="Remixer" }.proposed)
+        assertEquals(setOf("Daft Punk","Negin","Avicii"),
+            findings.single { it.field=="Artist" }.proposed!!.split("; ").toSet())
+        val known=catalog.map { it.artist }.toSet()
+        for((version,owner) in listOf("Avicii’s ‘Tour’ Mix" to "Avicii",
+            "Avicii 'Another Version' Mix" to "Avicii","Second Artist “New Edition” Mix" to "Second Artist",
+            "Another Artist & Avicii 'New Edition' Mix" to "Another Artist & Avicii")) {
+            assertEquals(owner,TagAuditRemixRules.fromTitle("Track ($version)",known::contains)?.name)
+        }
+        for(label in listOf("Original Mix","Extended Mix","Unknown 'Sun' Mix",
+            "Avicii & Unknown 'Sun' Mix","Avicii 'Sun' Mix] [Second Artist 'Moon' Mix")) {
+            assertNull(TagAuditRemixRules.fromTitle("Track [$label]",known::contains))
+        }
+    }
+
     @Test fun explicitFeatureDoesNotAppendDuplicateToAnAggregate() {
         val t = track(title = "Collide (feat. Nino Lucarelli)", artist = "Helix, Nino Lucarelli")
         val evidence = TagAuditArtistEvidence(listOf(t, t.copy(key = "peer")))
