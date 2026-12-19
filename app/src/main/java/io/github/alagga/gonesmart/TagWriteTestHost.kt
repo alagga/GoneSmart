@@ -203,7 +203,9 @@ internal object TagWriteTestHost {
 
     internal fun awaitIndex(owner:Any,j:TagTestTransaction.Journal,before:Index,values:List<String>,restore:Boolean,log:(String)->Unit):Boolean {
         var last:Index?=null
-        repeat(8) {
+        // Poll early for quick native updates and check once at the full four-second deadline.
+        for(delay in longArrayOf(0,100,200,300,400,500,500,500,500,500,500)) {
+            if(delay>0) Thread.sleep(delay)
             val current=runCatching { index(owner,j.target) }.getOrNull()
             last=current
             if(current!=null) verifyStats(j,before,current,log)
@@ -213,7 +215,6 @@ internal object TagWriteTestHost {
                 log("indexed fields=ALL PASS | identity/stats=PASS"+if(restore) " | original album=PASS" else "")
                 return true
             }
-            Thread.sleep(500)
         }
         val row=last
         log("indexed fields="+fields.mapIndexed { i,f -> f.key to (row!=null && norm(f,row.values[i])==norm(f,values[i])) }.toMap()+

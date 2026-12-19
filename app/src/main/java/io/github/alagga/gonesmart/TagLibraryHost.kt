@@ -128,14 +128,15 @@ internal class TagLibraryHost(
         return e.javaClass.simpleName+"@"+frame?.fileName+"#"+frame?.lineNumber
     }
 
+    private class IndexMismatch(message:String):IllegalStateException(message)
+
     fun run(command:String,raw:String):String {
         var staging=false
         return try {
             process(command,raw) { staging=true }
         } catch(e:Exception) {
             log("$command failure="+diagnostic(e)+" staging="+staging)
-            // Only a definite host rejection before journal creation is skippable.
-            // IPC failures and anything after this boundary still stop the batch.
+            // Exceptions escaping staging (including unconfirmed recovery) stop the batch.
             if(command!="library-apply" || staging ||
                 (e !is IllegalArgumentException && e !is IllegalStateException)) throw e
             "skipped:"+(e.message?.take(180) ?: "Could not verify this track")
@@ -176,7 +177,8 @@ internal class TagLibraryHost(
             check(r.getString("path")==file.path && r.getLong("song")==song)
             if(r.getString("state")=="pending") {
                 checkQueue(song,file)
-                rollback(root,r,file)
+                check(pending.size==1) { "Multiple interrupted edits. Check backups." }
+                rollback(root,r,file,request)?.let { return it }
             }
             else publish(TagLedger.encode(r))
             return r.getString("state")
@@ -389,7 +391,14 @@ internal class TagLibraryHost(
             clock.mark("job")
             native.refresh(file)
             val expected=returnTo?.copy(stats=before.stats) ?: before
-            check(Host.awaitIndex(owner,j,expected,values,returnTo!=null || "album" !in names,::log)) { "GMMP index verification failed" }
+            if(!Host.awaitIndex(owner,j,expected,values,returnTo!=null || "album" !in names,::log)) {
+                val actual=Host.index(owner,file).values
+                if(TagApplyPolicy.artistOnly(actual,values)) {
+                    log("artist mismatch "+TagApplyPolicy.artistDifference(values[1],actual[1]))
+                    throw IndexMismatch("Artist differs in GMMP")
+                }
+                throw IndexMismatch("GMMP index verification failed")
+            }
             check(Host.peerHash(owner,before)==peers) { "Other album tracks changed" }
             check(file.lastModified()==stamp) { "File timestamp changed" }
             check(Mp3Stream.hash(file)==candidateHash) { "File verification failed" }
@@ -401,7 +410,14 @@ internal class TagLibraryHost(
                 finish(root,r,"reverted")
                 throw e
             }
-            try { rollback(root,r,file) } catch(_:Exception) { error("Verification incomplete. Check Undo history before retrying.") }
+            try { rollback(root,r,file) } catch(failure:Exception) {
+                log("rollback pending "+diagnostic(failure))
+                error("Verification incomplete. Check Undo history before retrying.")
+            }
+            if(command=="library-apply" && e is IndexMismatch) {
+                log("batch continuing after verified rollback")
+                return "rolled-back:"+e.message+". Original restored and verified."
+            }
             error("Change failed. Original file and index verified after rollback.")
         } finally { probe.close() }
         finish(root,r,"verified")
@@ -426,7 +442,7 @@ internal class TagLibraryHost(
         log("journal=$state")
     }
 
-    private fun rollback(root:File,r:JSONObject,file:File) {
+    private fun rollback(root:File,r:JSONObject,file:File,recovery:JSONObject?=null):String? {
         val j=journal(root,r,file)
         val submitted=j.dir.listFiles().orEmpty().any { it.name.startsWith("job-") }
         if(submitted) jobs.waitOutstanding(j,::log)
@@ -435,8 +451,36 @@ internal class TagLibraryHost(
         Host.verifyStats(j,before,current,::log)
         val after=r.values("after")
         val names=keys(r.namesOf("fields"))
-        check(Host.matches(current.values,before.values) || submitted && Host.matches(current.values,after)) { "External index conflict" }
+        val known=Host.matches(current.values,before.values) || submitted && Host.matches(current.values,after)
         val hash=Mp3Stream.hash(file)
+        if(!known) {
+            check(submitted && "artist" in names && current.albumId==before.albumId &&
+                current.albumYear==before.albumYear && current.albumArt==before.albumArt &&
+                (hash==j.originalHash || hash==j.candidateHash) &&
+                (TagApplyPolicy.artistOnly(current.values,after) || TagApplyPolicy.artistOnly(current.values,before.values)) &&
+                Host.peerHash(owner,before)==r.getString("peers")) { "External index conflict. Recovery stopped." }
+            val artist=current.values[1]
+            val difference=TagApplyPolicy.artistDifference(after[1],artist)
+            log("rollback artist "+difference)
+            // A native relation can collapse duplicate credits or choose the
+            // existing spelling. Never accept this as a verified write.
+            val sameNames=TagApplyPolicy.sameArtistNames(after[1],artist)
+            if(!sameNames) {
+                check(recovery!=null) { "Artist conflict requires confirmation in Undo history." }
+                val token=TagTestTransaction.hash(JSONArray(current.values).toString().toByteArray()+hash.toByteArray())
+                if(!recovery.has("artistApproval")) {
+                    val reply="artist-review:"+JSONObject().put("artist",artist).put("token",token).toString()
+                    check(reply.length<=4096) { "Artist conflict too large to display safely." }
+                    return reply
+                }
+                check(recovery.getString("artistApproval")==token) { "Artist changed again. Check history." }
+            }
+        }
+        val live=Host.index(owner,file)
+        Host.verifyStats(j,before,live,::log)
+        check(live.copy(stats=current.stats)==current && (known || file.lastModified()==j.timestamp)) {
+            "File or library changed during recovery."
+        }
         if(hash==j.candidateHash && hash!=j.originalHash) {
             restoreBytes(Mp3Stream.open(file),r).replace(hash,j.originalHash,j.timestamp)
         } else if(hash!=j.originalHash) {
@@ -458,5 +502,6 @@ internal class TagLibraryHost(
         check(Host.awaitIndex(owner,j,before,before.values,true,::log))
         check(Host.peerHash(owner,before)==r.getString("peers") && Mp3Stream.hash(file)==j.originalHash)
         finish(root,r,"reverted")
+        return null
     }
 }

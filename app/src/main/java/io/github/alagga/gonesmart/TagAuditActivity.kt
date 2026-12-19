@@ -244,6 +244,10 @@ class TagAuditActivity : AppCompatActivity() {
             skin.progress(progress,done,total)
         },{ label,changed ->
             writeBusy=false
+            if("completed" in label && libraryActions.revertedIds.isNotEmpty()) {
+                selected.removeAll { it.track in libraryActions.revertedIds }
+                if(changed.isEmpty()) checkpoint()
+            }
             if(changed.isNotEmpty()) {
                 val applied=libraryActions.applied
                 val restored=mutableMapOf<String,Map<String,String>>()

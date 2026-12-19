@@ -362,3 +362,9 @@ Non-MP3 files appear once in Ignored in both review modes, even without findings
 ### Removable storage follow-up
 
 2ff25d6 verified 20/20 files (184.4 MB). Preview 83.5 s, apply 96.3 s including 56.3 s for hashes. The first backup and completion took 12.85 s combined. See ID3_TAG_CHECKER.md for descriptor lifetime, read scheduling and ledger delivery. Compare preview wall time and apply SHA time per MB on comparable batches. Concurrent preview wait and hash durations overlap. Verify first-file backup latency and stale-file rejection on device.
+
+### Interrupted artist update and retry timing
+
+Device evidence on 5ef5662 showed 20 previews in 75.446 s, seven confirmed writes and an eighth with an Artist-only native index mismatch. The other twelve were unattempted. The exact artist values are unknown. Check the pending entry in Undo history after restarting GMMP. Keep the seven verified changes. Only allow additional recovery for a submitted Artist edit with matching file evidence, album, peers, statistics and otherwise matching index. Require explicit review of different names and recheck the approved state. Never log artist text. Only a verified, mirrored rollback after an index mismatch allows automatic continuation after staging. Unresolved edits stop the run.
+
+Retry previews in the same activity may reuse up to 32 complete plans for five minutes until attempted. Assign fresh request IDs and retain the full apply checks. No shortcut for partial, current or failed previews. Device acceptance pending for the recovery prompt, changed-file rejection, persistence after restart, reused count, cold preview and native update timings. Companion-only strings, no new translations required. Existing log categories and platform dialogs. No release, Auto-DJ or Date Added changes.

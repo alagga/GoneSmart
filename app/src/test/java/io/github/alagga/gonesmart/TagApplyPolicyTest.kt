@@ -11,6 +11,32 @@ class TagApplyPolicyTest {
     private fun rejected(block:()->Unit) {
         try { block(); fail("Expected validation failure") } catch (_:IllegalArgumentException) { }
     }
+    @Test fun recoveryRequiresIsolatedArtistConflict() {
+        val actual=baseline.toMutableList().apply { set(1,"Other") }
+        assertTrue(TagApplyPolicy.artistOnly(actual,baseline))
+        assertFalse(TagApplyPolicy.artistOnly(baseline,baseline))
+        assertFalse(TagApplyPolicy.artistOnly(actual.dropLast(1),baseline))
+        for(i in baseline.indices.filter { it!=1 }) {
+            assertFalse(TagApplyPolicy.artistOnly(actual.toMutableList().apply { set(i,"Unrelated") },baseline))
+        }
+        assertTrue(TagApplyPolicy.sameArtistNames("One; Two","two; ONE; One"))
+        assertFalse(TagApplyPolicy.sameArtistNames("One; Two","One"))
+        assertFalse(TagApplyPolicy.sameArtistNames("One",""))
+        assertEquals("different expected=2 actual=1",TagApplyPolicy.artistDifference("One; Two","One"))
+        assertEquals("duplicates expected=2 actual=1",TagApplyPolicy.artistDifference("One; One","One"))
+    }
+    @Test fun recentPreviewsExpireAndOnlyMatchExactPlans() {
+        val cache=TagApplyPolicy.PreviewCache<TagApplyPolicy.Edit,String>()
+        cache.remember(edit(),"first",1)
+        assertNull(cache.lookup(edit(values=mapOf("Title" to "Another")),2))
+        assertEquals("first",cache.lookup(edit(),300001))
+        assertNull(cache.lookup(edit(),300002))
+        for(i in 1L..33L) cache.remember(edit(i),"new",4)
+        assertNull(cache.lookup(edit(),5))
+        assertEquals("new",cache.lookup(edit(2),5))
+        cache.forget(edit(2))
+        assertNull(cache.lookup(edit(2),5))
+    }
     @Test fun selectedOnlyAndMultiRemixer() {
         val changes=mapOf("Remixer" to "Remi; 第二","Artist" to "Artist; Remi")
         assertEquals(changes,TagApplyPolicy.checked(listOf(edit(values=changes))).single().replacements)
