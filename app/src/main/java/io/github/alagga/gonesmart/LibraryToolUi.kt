@@ -4,8 +4,6 @@ import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.InsetDrawable
-import androidx.appcompat.app.AlertDialog
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
@@ -174,24 +172,6 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
         // Each row owns a shape-masked Material-style ripple instead.
         view.selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         view.setDrawSelectorOnTop(false)
-    }
-
-    // History is a single dialog surface. Preserve the theme's outside margins.
-    fun showHistory(dialog: AlertDialog): AlertDialog {
-        dialog.window?.let { window ->
-            val bounds = android.graphics.Rect()
-            window.decorView.background?.getPadding(bounds)
-            window.setBackgroundDrawable(InsetDrawable(rounded(SURFACE),
-                bounds.left, bounds.top, bounds.right, bounds.bottom))
-        }
-        dialog.show()
-        dialog.listView?.apply {
-            setBackgroundColor(SURFACE)
-            selector = ColorDrawable(Color.TRANSPARENT)
-            divider = InsetDrawable(ColorDrawable(0x24BEBAC5), dp(24), 0, dp(24), 0)
-            dividerHeight = dp(1).coerceAtLeast(1)
-        }
-        return dialog
     }
 
     private fun rowBackground(selected: Boolean) = RippleDrawable(

@@ -6,7 +6,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import io.github.alagga.gonesmart.TagFileHistory.Change as History
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import io.github.alagga.gonesmart.TagLedger.namesOf
 import org.json.JSONArray
@@ -40,7 +39,7 @@ internal class TagLibraryActions(
         restored.clear()
     }
     private fun uuid()=UUID.randomUUID().toString()
-    private fun dialog(title:String)=AlertDialog.Builder(activity).setTitle(title)
+    private fun dialog(title:String)=CompanionDialogBuilder(activity).setTitle(title)
     private fun info(title:String,message:String) {
         dialog(title).setMessage(message).setPositiveButton("OK",null).show()
     }
@@ -124,7 +123,23 @@ internal class TagLibraryActions(
         post { progress(label+eta,done,total) }
     }
 
+    private val previewPrefs by lazy { activity.getSharedPreferences("tag-preview",0) }
+    private fun quickPreview()=previewPrefs.getBoolean("quick",false)
+
+    fun previewSettings() {
+        if(busy()) return
+        val current=if(quickPreview()) "Fast" else "Full"
+        fun saveMode(quick:Boolean) { previewPrefs.edit().putBoolean("quick",quick).apply() }
+        dialog("Preview speed · $current")
+            .setMessage("Full compares the entire file across confirmation.\n\nFast checks all tags and samples the audio. It can miss changes between samples. Use it only when no other app is editing your music.\n\nBoth read the entire file before writing and verify the result.")
+            .setNeutralButton("Cancel",null)
+            .setNegativeButton("Full") { _,_ -> saveMode(false) }
+            .setPositiveButton("Fast") { _,_ -> saveMode(true) }
+            .show()
+    }
+
     fun review(plans:List<Plan>) {
+        val quick=quickPreview()
         val batch=uuid()
         var reused=0
         task("Checking selected files…",{
@@ -138,7 +153,7 @@ internal class TagLibraryActions(
                 if(activity.isDestroyed || stopRequested) break
                 val checks=group.mapNotNull { plan ->
                     val track=plan.track
-                    val cached=cache.lookup(plan,android.os.SystemClock.elapsedRealtime())
+                    val cached=if(quick) null else cache.lookup(plan,android.os.SystemClock.elapsedRealtime())
                     if(cached!=null) {
                         val fresh=JSONObject(cached.payload.toString()).put("batch",batch).put("op",uuid())
                         ready.add(cached.copy(payload=fresh))
@@ -150,7 +165,7 @@ internal class TagLibraryActions(
                             track.testWriteProof ?: error("Only indexed MP3s are supported. Rescan if needed."),
                             TagApplyPolicy.baseline(track),plan.values)
                         val request=JSONObject().put("song",edit.id).put("batch",batch).put("op",uuid())
-                            .put("edit",TagApplyJson.encode(listOf(edit))).put("origin",JSONObject(plan.origins).toString())
+                            .put("quickPreview",quick).put("edit",TagApplyJson.encode(listOf(edit))).put("origin",JSONObject(plan.origins).toString())
                         Check(plan,edit,request)
                     } catch(e:Exception) {
                         val reason=when {
@@ -202,14 +217,14 @@ internal class TagLibraryActions(
                     }
                     val work=Work(track.filename+" · "+verified.getString("format")+"\n"+track.folder+"\n"+summary,request,plan)
                     ready.add(work)
-                    if(plan.values.keys.all { raw.has(it) })
+                    if(!quick && plan.values.keys.all { raw.has(it) })
                         cache.remember(plan,work,android.os.SystemClock.elapsedRealtime())
                 }
                 done+=group.size
                 timedProgress("Checking files",start,done,plans.size)
             }
             android.util.Log.i("GoneSmart","TagLibrary | excluded=${skipped.size} current=${current.size} ready=${ready.size}")
-            android.util.Log.i("GoneSmart","TagLibrary | preview count=$done reused=$reused ms=${android.os.SystemClock.elapsedRealtime()-start}")
+            android.util.Log.i("GoneSmart","TagLibrary | preview count=$done reused=$reused quick=$quick ms=${android.os.SystemClock.elapsedRealtime()-start}")
             if(reused>0) {
                 val order=plans.mapIndexed { i,p -> p.track.key to i }.toMap()
                 ready.sortBy { order.getValue(checkNotNull(it.plan).track.key) }
@@ -230,7 +245,8 @@ internal class TagLibraryActions(
             else {
                 val count=if(ready.size==1) "1 file" else "${ready.size} files"
                 val skip=resolved+(if(skippedFiles==0) "" else "\nSkipped files · $skippedFiles") + if(skipped.isNotEmpty()) "\nSee Details for excluded tags." else ""
-                val note=if(reused>0) "\nRecent previews reused · $reused. Each file is checked again before writing." else ""
+                val note=if(quick) "\nFast preview · Audio sampled. Each file is fully read before writing."
+                    else if(reused>0) "\nRecent previews reused · $reused. Each file is checked again before writing." else ""
                 val confirmation=dialog("Write tags to $count?")
                     .setMessage("Original tags are backed up automatically. You can restore them in Undo history."+skip+note)
                     .setNegativeButton("Cancel",null)
@@ -292,7 +308,7 @@ internal class TagLibraryActions(
                                 .setPositiveButton("Restore original") { _,_ ->
                                     w.payload.put("artistApproval",response.getString("token"))
                                     execute(command,listOf(w))
-                                }.showHistory()
+                                }.show()
                         }
                         return@operation
                     }
@@ -351,8 +367,6 @@ internal class TagLibraryActions(
         }
     }
 
-    private fun AlertDialog.Builder.showHistory()=historyUi.showHistory(create())
-
     // Opening Solved must not trigger a GMMP read or reset the list position.
     fun fileHistory(row:TagReviewSession.Row,openTags:()->Unit) {
         if(busy()) return
@@ -365,7 +379,7 @@ internal class TagLibraryActions(
         val view=ScrollView(activity).apply { addView(content) }
         val window=dialog("File history").setView(view)
             .setNeutralButton("All tags") { _,_ -> openTags() }
-            .setNegativeButton("Close",null).showHistory()
+            .setNegativeButton("Close",null).show()
         content.addView(skin.text(track.filename,16f,LibraryToolUi.TEXT,true))
         content.addView(skin.text(track.folder,12f))
         val loading=skin.text("Reading saved changes…")
@@ -471,7 +485,7 @@ internal class TagLibraryActions(
             val all=TagLedger.entries(root).map { TagLedger.read(root,it.nameWithoutExtension) }
             TagFileHistory.batches(TagFileHistory.changes(all))
         }) { batches ->
-            if(batches.isEmpty()) dialog("Undo history").setMessage("No changes recorded here. After reinstalling GoneSmart, use Tag backups to retrieve missing undo records.").setPositiveButton("OK",null).showHistory()
+            if(batches.isEmpty()) dialog("Undo history").setMessage("No changes recorded here. After reinstalling GoneSmart, use Tag backups to retrieve missing undo records.").setPositiveButton("OK",null).show()
             else overview(batches)
         }
     }
@@ -502,7 +516,7 @@ internal class TagLibraryActions(
         }
         val title=if(pending.isEmpty()) "Undo history" else "Undo history · "+pending.size+" to check"
         dialog(title).setAdapter(historyUi.historyRows(rows) { it.label }) { _,i -> rows[i].open() }
-            .setNegativeButton("Close",null).showHistory()
+            .setNegativeButton("Close",null).show()
     }
 
     private fun batch(entries:List<History>,back:()->Unit) {
@@ -514,14 +528,14 @@ internal class TagLibraryActions(
             .setOnCancelListener { back() }.setNegativeButton("Back") { _,_->back() }
         if(active.isNotEmpty() && entries.none { it.pending })
             builder.setPositiveButton("Undo batch ("+active.size+")") { _,_-> confirm(active.map { it to it.fields }) { batch(entries,back) } }
-        builder.showHistory()
+        builder.show()
     }
 
     private fun details(h:History,back:(()->Unit)?=null) {
         val names=h.base.namesOf("fields").toList()
         val title=SpannableStringBuilder().append(badge(h.status))
         val header=h.label+"\n"+time(h)
-        val builder=AlertDialog.Builder(activity).setTitle(title)
+        val builder=CompanionDialogBuilder(activity).setTitle(title)
             .setOnCancelListener { back?.invoke() }
             .setNegativeButton(if(back==null) "Close" else "Back") { _,_->back?.invoke() }
         if(h.pending) {
@@ -532,13 +546,13 @@ internal class TagLibraryActions(
                 .setPositiveButton("Recover") { _,_->
                     val request=JSONObject().put("op",r.getString("op")).put("song",r.getLong("song"))
                     execute("library-recover",listOf(Work(h.label,request,receipt=r)))
-                }.showHistory()
+                }.show()
             return
         }
         fun difference(f:String)=f+"\n"+TagFileHistory.difference(h.base,f)
         if(!h.available) {
             val note=if(h.status==Status.ROLLED_BACK) "Attempt rolled back. No action needed." else "Original tags restored."
-            builder.setMessage(header+"\n\n"+note+"\n\n"+names.joinToString("\n\n",transform=::difference)).showHistory()
+            builder.setMessage(header+"\n\n"+note+"\n\n"+names.joinToString("\n\n",transform=::difference)).show()
             return
         }
         val active=names.filter { it in h.fields }
@@ -571,7 +585,7 @@ internal class TagLibraryActions(
             }
             body.addView(check)
         }
-        historyUi.showHistory(window)
+        window.show()
     }
 
     private fun confirm(targets:List<Pair<History,Set<String>>>,back:(()->Unit)?=null) {
@@ -586,6 +600,6 @@ internal class TagLibraryActions(
         }
         dialog("Undo selected changes?").setMessage("Restore these fields from history. If a file has changed, the operation stops.\n\n"+
             actions.joinToString("\n\n") { it.label })
-            .setOnCancelListener { back?.invoke() }.setNegativeButton("Cancel") { _,_->back?.invoke() }.setPositiveButton("Undo") { _,_->execute("library-undo",actions) }.showHistory()
+            .setOnCancelListener { back?.invoke() }.setNegativeButton("Cancel") { _,_->back?.invoke() }.setPositiveButton("Undo") { _,_->execute("library-undo",actions) }.show()
     }
 }

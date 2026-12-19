@@ -173,12 +173,12 @@ class TagAuditActivity : AppCompatActivity() {
                 post(token) {
                     restore(data)
                     result.fold({ imported ->
-                        AlertDialog.Builder(this).setTitle("Import review decisions?")
+                        CompanionDialogBuilder(this).setTitle("Import review decisions?")
                             .setMessage("${imported.matched} matching tags · ${imported.skipped} skipped. Replace selections, drafts and ignored flags for matching tags only. No files will be written.")
                             .setNegativeButton("Cancel",null)
                             .setPositiveButton("Import") { _,_-> restore(imported.snapshot); checkpoint() }.show()
                     },{
-                        AlertDialog.Builder(this).setTitle("Report not imported")
+                        CompanionDialogBuilder(this).setTitle("Report not imported")
                             .setMessage("Choose a matching GoneSmart review ZIP for this scan. Invalid or duplicate entries and unmatched reports are rejected.")
                             .setPositiveButton("OK",null).show()
                     })
@@ -285,10 +285,11 @@ class TagAuditActivity : AppCompatActivity() {
             if(rows.isNotEmpty()) showResults()
         })
         toolbar.menu.add("Undo history").setOnMenuItemClickListener { libraryActions.history(); true }
+        toolbar.menu.add("Preview speed").setOnMenuItemClickListener { libraryActions.previewSettings(); true }
         toolbar.menu.add("Tag backups").setOnMenuItemClickListener { libraryActions.archive(); true }
         toolbar.menu.add("Review reports").setOnMenuItemClickListener {
             if(busy || rows.isEmpty()) Toast.makeText(this,"Scan or resume a review first.",Toast.LENGTH_SHORT).show()
-            else AlertDialog.Builder(this).setTitle("Review reports")
+            else CompanionDialogBuilder(this).setTitle("Review reports")
                 .setItems(arrayOf("Export review report","Import review report")) { _,n ->
                     if(n==0) exportReview() else reportPicker.launch(arrayOf("*/*"))
                 }.show()
@@ -416,7 +417,7 @@ class TagAuditActivity : AppCompatActivity() {
         when {
             detail != null -> closeDetails()
             results.visibility == View.VISIBLE -> { rememberPosition(); showSetup() }
-            busy -> AlertDialog.Builder(this).setTitle("Cancel scan?")
+            busy -> CompanionDialogBuilder(this).setTitle("Cancel scan?")
                 .setMessage("Leaving cancels the current check.")
                 .setNegativeButton("Keep checking", null)
                 .setPositiveButton("Leave") { _, _ -> cancelWork(); finish() }.show()
@@ -447,7 +448,7 @@ class TagAuditActivity : AppCompatActivity() {
     }
     private fun chooseFields() {
         val choices = METADATA.map { it in chosenFields }.toBooleanArray()
-        AlertDialog.Builder(this).setTitle("Tags to check")
+        CompanionDialogBuilder(this).setTitle("Tags to check")
             .setMultiChoiceItems(METADATA.toTypedArray(), choices) { _, i, checked -> choices[i] = checked }
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Save") { _, _ ->
@@ -460,7 +461,7 @@ class TagAuditActivity : AppCompatActivity() {
     private fun confirmScan(genresOnly: Boolean) {
         if (busy) return
         if (rows.isNotEmpty()) {
-            AlertDialog.Builder(this).setTitle("Start a new check?")
+            CompanionDialogBuilder(this).setTitle("Start a new check?")
                 .setMessage("The current review selections and drafts will be discarded. Previously written changes remain in history.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Start check") { _, _ -> startScan(genresOnly) }.show()
@@ -586,7 +587,7 @@ class TagAuditActivity : AppCompatActivity() {
             it != TagReviewPolicy.Category.TEST && (!genreMode || it != TagReviewPolicy.Category.AI_SOLVED)
         }
         val totals = counts()
-        AlertDialog.Builder(this).setTitle("Filter tags")
+        CompanionDialogBuilder(this).setTitle("Filter tags")
             .setSingleChoiceItems(categories.map { styledCategory(it, " (" + (totals[it] ?: 0) + ")") }.toTypedArray(),
                 categories.indexOf(category)) { dialog, index ->
                 dialog.dismiss()
@@ -698,7 +699,7 @@ class TagAuditActivity : AppCompatActivity() {
         if (items.isEmpty()) return
         val missing = items.count(::needsValue)
         if (missing > 0) {
-            AlertDialog.Builder(this).setTitle("Complete missing values")
+            CompanionDialogBuilder(this).setTitle("Complete missing values")
                 .setMessage(missing.toString() + " selected tags need a value. Enter one or deselect the tag. Other selections are kept.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Review missing") { _, _ ->
@@ -737,13 +738,13 @@ class TagAuditActivity : AppCompatActivity() {
         val cases = TagAiReviewPolicy.exportCases(eligible, selected)
         val scope = if (cases.size == eligible.size) "All eligible findings" else "Selected findings"
         if (cases.isEmpty() || cases.size > TagAiReviewPolicy.MAX_CASES) {
-            AlertDialog.Builder(this).setTitle("Choose review findings")
+            CompanionDialogBuilder(this).setTitle("Choose review findings")
                 .setMessage(if (cases.isEmpty()) "No unresolved Needs review findings are available for AI export."
                     else "Select at most " + TagAiReviewPolicy.MAX_CASES + " review findings for one AI export.")
                 .setPositiveButton("OK", null).show()
             return
         }
-        AlertDialog.Builder(this).setTitle("Export ${cases.size} from Needs review?")
+        CompanionDialogBuilder(this).setTitle("Export ${cases.size} from Needs review?")
             .setMessage("$scope from Needs review only. Other categories and manual drafts are excluded. The JSON includes a prompt, filenames and relevant tags. Share only with a trusted service. Import its response here to review the results in AI solved.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Export") { _, _ ->
@@ -773,7 +774,7 @@ class TagAuditActivity : AppCompatActivity() {
                     status.text = summary
                     finishWork()
                     showResults(if (solved > 0) TagReviewPolicy.Category.AI_SOLVED else TagReviewPolicy.Category.REVIEW)
-                    AlertDialog.Builder(this).setTitle("AI review imported")
+                    CompanionDialogBuilder(this).setTitle("AI review imported")
                         .setMessage(summary + " No tags were selected or written. Review the suggestions before choosing changes.")
                         .setPositiveButton("OK", null).show()
                 }
@@ -782,7 +783,7 @@ class TagAuditActivity : AppCompatActivity() {
                     status.text = "Invalid AI response. No review changes imported."
                     report("AI review import rejected")
                     finishWork()
-                    AlertDialog.Builder(this).setTitle("Import failed")
+                    CompanionDialogBuilder(this).setTitle("Import failed")
                         .setMessage("Use the response JSON specified in the export prompt. Duplicate cases, oversized or malformed files are rejected.")
                         .setPositiveButton("OK", null).show()
                 }
@@ -800,7 +801,7 @@ class TagAuditActivity : AppCompatActivity() {
         val mode = genreMode
         val outcomes = lookupOutcomes.toMap()
         val onlineState = runCatching { genreStore.state() }.getOrNull()
-        AlertDialog.Builder(this).setTitle("Export complete review?")
+        CompanionDialogBuilder(this).setTitle("Export complete review?")
             .setMessage("Includes local filenames, artist/title and all reviewed tag values, selections and reasons. Only share with people you trust.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Export") { _, _ ->
@@ -1012,7 +1013,7 @@ class TagAuditActivity : AppCompatActivity() {
         }
         if(genreMode || t.testWriteProof==null) { open(t); return }
         val request=org.json.JSONObject().put("song",t.key.toLong()).put("identity",t.testWriteProof)
-        val loading=AlertDialog.Builder(this).setTitle("Reading tags…").setNegativeButton("Cancel",null).show()
+        val loading=CompanionDialogBuilder(this).setTitle("Reading tags…").setNegativeButton("Cancel",null).show()
         worker.execute {
             val raw=runCatching { TagAuditLiveLibrary.library(applicationContext,"library-remixer",request) }.getOrNull()
             runOnUiThread {
@@ -1096,7 +1097,7 @@ class TagAuditActivity : AppCompatActivity() {
                     }
                     val edit=skin.button(if(actions.size==1) actions.keys.first() else "Edit") {
                         if(actions.size==1) actions.values.first().invoke()
-                        else AlertDialog.Builder(this).setTitle(item.key.field)
+                        else CompanionDialogBuilder(this).setTitle(item.key.field)
                             .setItems(actions.keys.toTypedArray()) { _,i -> actions.values.elementAt(i).invoke() }.show()
                     }
                     if(selectable(item)) card.addView(skin.buttonRow(
@@ -1138,7 +1139,7 @@ class TagAuditActivity : AppCompatActivity() {
             setPadding(skin.dp(20), skin.dp(8), skin.dp(20), skin.dp(8))
             addView(field, ViewGroup.LayoutParams(-1, -2))
         }
-        val dialog = AlertDialog.Builder(this).setTitle("Enter " + item.key.field)
+        val dialog = CompanionDialogBuilder(this).setTitle("Enter " + item.key.field)
             .setMessage("Save a manual draft for this tag. Nothing is written.")
             .setView(holder).setNegativeButton("Cancel", null).setPositiveButton("Save draft", null).create()
         dialog.setOnShowListener {
@@ -1187,7 +1188,7 @@ class TagAuditActivity : AppCompatActivity() {
         content.addView(stateText)
         content.addView(bar)
         content.addView(skin.text("Checks continue in the background. Load results to update your review. Your files stay unchanged."))
-        val dialog = AlertDialog.Builder(this).setTitle(providerName).setView(ScrollView(this).apply { addView(content) })
+        val dialog = CompanionDialogBuilder(this).setTitle(providerName).setView(ScrollView(this).apply { addView(content) })
             .setNegativeButton("Close",null).create()
         val newCheck = skin.button("Start new check",primary = true) { dialog.dismiss(); chooseOnlineMode() }
         fun control(command:String) {
@@ -1209,7 +1210,7 @@ class TagAuditActivity : AppCompatActivity() {
         content.addView(newCheck)
         val discard = CompanionActionButtons.destructive(this,"Cancel check") {
             val current=genreStore.state() ?: return@destructive
-            AlertDialog.Builder(this).setTitle("Cancel online check?")
+            CompanionDialogBuilder(this).setTitle("Cancel online check?")
                 .setMessage("Remove the remaining queue and progress. Completed lookups stay cached. Your review and files are unchanged.")
                 .setNegativeButton("Keep check",null)
                 .setPositiveButton("Cancel check") { _,_ ->
@@ -1255,12 +1256,12 @@ class TagAuditActivity : AppCompatActivity() {
 
     private fun chooseOnlineMode() {
         if (genreMode && BuildConfig.LASTFM_API_KEY.isBlank()) {
-            AlertDialog.Builder(this).setTitle("Online lookup unavailable")
+            CompanionDialogBuilder(this).setTitle("Online lookup unavailable")
                 .setMessage("Last.fm is not configured in this build.").setPositiveButton("OK",null).show()
             return
         }
         if (genreBaseRows.isEmpty()) {
-            AlertDialog.Builder(this).setTitle("Complete the local check first")
+            CompanionDialogBuilder(this).setTitle("Complete the local check first")
                 .setMessage("Read your current GMMP library before choosing an online check.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Check locally") { _,_ -> confirmScan(genreMode) }.show()
             return
@@ -1279,7 +1280,7 @@ class TagAuditActivity : AppCompatActivity() {
                 it.key !in ignored && it.key !in manual && it.category != TagReviewPolicy.Category.SAFE && aiDrafts[it.key]?.solved!=true }
         }
         val counts = modes.indices.map { i -> scope.count { eligible(i,it) } }
-        AlertDialog.Builder(this).setTitle("$providerName · Choose tracks")
+        CompanionDialogBuilder(this).setTitle("$providerName · Choose tracks")
             .setItems(modes.mapIndexed { i,m -> m + " (" + counts[i] + ")" }.toTypedArray()) { _, i ->
                 val mode = modes[i]
                 val targets = scope.filter { eligible(i,it) }
@@ -1293,7 +1294,7 @@ class TagAuditActivity : AppCompatActivity() {
                         setTextColor(LibraryToolUi.TEXT)
                         setPadding(skin.dp(20),0,skin.dp(20),0)
                     }
-                    AlertDialog.Builder(this).setTitle(mode)
+                    CompanionDialogBuilder(this).setTitle(mode)
                         .setMessage("${queries.size} eligible · $blocked skipped (uncertain identity)\n\n"+
                             "Send artist and title to $providerName. Matches are suggestions only. "+
                             "Reuse results for 30 days. A new check replaces the saved queue.")
@@ -1324,7 +1325,7 @@ class TagAuditActivity : AppCompatActivity() {
                 post(token) {
                     status.text = "Could not start online check. Retry."
                     finishWork()
-                    AlertDialog.Builder(this).setTitle("Could not start online check")
+                    CompanionDialogBuilder(this).setTitle("Could not start online check")
                         .setMessage("The saved queue can be restarted. "+e.javaClass.simpleName).setPositiveButton("OK",null).show()
                 }
             }
