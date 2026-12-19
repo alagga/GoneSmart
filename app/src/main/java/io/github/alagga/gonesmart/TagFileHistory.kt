@@ -7,10 +7,17 @@ import org.json.JSONObject
 /** Read-only projection of the companion's checked receipts. A display row
  * alone never authorizes undo. The host verifies the source and revision. */
 internal object TagFileHistory {
+    enum class Status { INTERRUPTED, ROLLED_BACK, AVAILABLE, RESTORED }
     data class Change(val base:JSONObject,val last:JSONObject,val events:List<JSONObject>) {
         val fields get()=last.namesOf("remaining")
         val pending get()=last.getString("state")=="pending"
         val available get()=last.getString("state")=="verified" && fields.isNotEmpty()
+        val status get()=when {
+            pending -> Status.INTERRUPTED
+            base.getString("state")=="reverted" -> Status.ROLLED_BACK
+            available -> Status.AVAILABLE
+            else -> Status.RESTORED
+        }
         val label get()=base.getString("filename")+"\n"+base.getString("path").substringBeforeLast('/')
     }
 
@@ -22,6 +29,10 @@ internal object TagFileHistory {
             val last=events.firstOrNull { it.getString("state")!="reverted" } ?: base
             Change(base,last,events)
         }.sortedByDescending { it.base.getLong("time") }
+
+    fun batches(changes:List<Change>)=changes.groupBy { it.base.getString("batch") }.values
+        .map { batch -> batch.sortedBy { it.status.ordinal } }
+        .sortedByDescending { batch -> batch.any { it.pending } }
 
     fun matches(record:JSONObject,track:TagAuditTrack):Boolean =
         record.getLong("song").toString()==track.key &&
@@ -61,8 +72,13 @@ internal object TagFileHistory {
         val old=raw(r,if(reverse) "rawAfter" else "rawBefore",field)
         val new=raw(r,if(reverse) "rawBefore" else "rawAfter",field)
         val i=TagApplyPolicy.indexedFields.indexOf(field)
-        val a=if(i<0) null else r.getJSONArray(if(reverse) "after" else "before").getString(i)
-        val b=if(i<0) null else r.getJSONArray(if(reverse) "before" else "after").getString(i)
+        fun indexed(key:String)=when {
+            i<0 -> null
+            field=="Artist" && key=="after" && r.has("verifiedArtist") -> r.getString("verifiedArtist")
+            else -> r.getJSONArray(key).getString(i)
+        }
+        val a=indexed(if(reverse) "after" else "before")
+        val b=indexed(if(reverse) "before" else "after")
         fun display(s:String?)=s?.ifEmpty { "(empty)" } ?: "(absent)"
         return buildString {
             if(old!=new) append(display(old)+" → "+display(new))
