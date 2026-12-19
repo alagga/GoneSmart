@@ -182,6 +182,36 @@ class Mp3StreamTest {
         assertEquals(observed,Mp3Stream.hash(file))
     }
 
+    @Test fun directProbeAndRangeUndoPreserveAllOriginalBytes()=testFile { file ->
+        val title=setOf("TIT2")
+        val bytes=fixture(4)+ByteArray(650000) { (it%251).toByte() }+legacy("Old",true)
+        file.writeBytes(bytes)
+        val stamp=file.lastModified()
+        val old=Mp3Stream.open(file,keepProbe=true)
+        val compact=old.sample(reuseProbe=true).bytes
+        val extended=old.sample().bytes
+        assertEquals(524288-65536,extended.size-compact.size)
+        assertArrayEquals(extended.take( compact.size-128 ).toByteArray(),compact.copyOf(compact.size-128))
+        assertArrayEquals(legacy("Old",true),compact.takeLast(128).toByteArray())
+        val patch=old.patch(title)
+        val next=old.apply(native(),title)
+        val timing=Mp3Stream.HashTiming()
+        val (a,b)=next.verifiedHashes(title,patch,timing)
+        assertEquals(TagTestTransaction.hash(bytes),a)
+        assertEquals(next.hash(),b)
+        val forward=checkNotNull(next.shortUpdate(File(file.parentFile,"apply.bin")))
+        assertTrue(forward.commit(file,a,b,stamp))
+        val live=Mp3Stream.open(file)
+        val undo=live.restorePlan(title,patch)
+        assertEquals(b to a,undo.verifiedHashes(title,live.patch(title)))
+        val reverse=checkNotNull(undo.shortUpdate(File(file.parentFile,"undo.bin")))
+        assertTrue(reverse.commit(file,b,a,stamp))
+        assertArrayEquals(bytes,file.readBytes())
+        // An interrupted undo must be able to recover the prior edited image.
+        assertTrue(reverse.commit(file,b,a,stamp,recover=true))
+        assertEquals(b,Mp3Stream.hash(file))
+    }
+
     @Test fun smallWriteAndInterruptedRecovery()=testFile { file ->
         val title=setOf("TIT2")
         val original=fixture(4)+legacy("Old",true)

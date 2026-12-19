@@ -124,22 +124,53 @@ internal class TagLibraryActions(
     }
 
     private val previewPrefs by lazy { activity.getSharedPreferences("tag-preview",0) }
-    private fun quickPreview()=previewPrefs.getBoolean("quick",false)
+    private fun mode()=previewPrefs.getString("mode","Direct") ?: "Direct"
 
     fun previewSettings() {
         if(busy()) return
-        val current=if(quickPreview()) "Fast" else "Full"
-        fun saveMode(quick:Boolean) { previewPrefs.edit().putBoolean("quick",quick).apply() }
-        dialog("Preview speed · $current")
-            .setMessage("Full compares the entire file across confirmation.\n\nFast checks all tags and samples the audio. It can miss changes between samples. Use it only when no other app is editing your music.\n\nBoth read the entire file before writing and verify the result.")
-            .setNeutralButton("Cancel",null)
-            .setNegativeButton("Full") { _,_ -> saveMode(false) }
-            .setPositiveButton("Fast") { _,_ -> saveMode(true) }
+        fun saveMode(value:String) { previewPrefs.edit().putString("mode",value).apply() }
+        dialog("Write mode · "+mode())
+            .setMessage("Direct starts after confirmation and checks each file as it goes.\n\nFast previews tags and samples the audio. Full previews the entire file. Use Full to detect changes between preview and writing.\n\nAll modes verify the complete file when writing and save the original tags.")
+            .setNeutralButton("Full") { _,_ -> saveMode("Full") }
+            .setNegativeButton("Fast") { _,_ -> saveMode("Fast") }
+            .setPositiveButton("Direct") { _,_ -> saveMode("Direct") }
             .show()
     }
 
+    private fun direct(plans:List<Plan>) {
+        val count=if(plans.size==1) "1 file" else plans.size.toString()+" files"
+        dialog("Write tags to $count?")
+            .setMessage("Replace the selected tags with your changes? Files are checked as they are written. Unsafe changes are skipped. Original tags are backed up in Undo history.")
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Write tags") { _,_->
+                val batch=uuid()
+                // Build each IPC request only when its file reaches the worker.
+                execute("library-apply",object:AbstractList<Work>() {
+                    override val size get()=plans.size
+                    override fun get(index:Int):Work {
+                        val plan=plans[index]
+                        return Work(plan.track.filename,JSONObject().put("batch",batch).put("direct",true),plan)
+                    }
+                })
+            }.show()
+    }
+
+    private fun prepareDirect(w:Work) {
+        val plan=checkNotNull(w.plan)
+        val track=plan.track
+        val edit=TagApplyPolicy.Edit(track.key.toLong(),track.filename,
+            checkNotNull(track.testWriteProof),TagApplyPolicy.baseline(track),plan.values)
+        w.payload.put("song",edit.id).put("op",uuid())
+            .put("edit",TagApplyJson.encode(listOf(edit))).put("origin",JSONObject(plan.origins).toString())
+        if("Remixer" in plan.values && track.rawRemixer!=null) w.payload.put("remixerBefore",track.rawRemixer)
+        require(w.payload.toString().length<=TagApplyPolicy.MAX_PAYLOAD)
+    }
+
     fun review(plans:List<Plan>) {
-        val quick=quickPreview()
+        if(busy() || plans.isEmpty()) return
+        val selectedMode=mode()
+        if(selectedMode=="Direct") return direct(plans)
+        val quick=selectedMode=="Fast"
         val batch=uuid()
         var reused=0
         task("Checking selected files…",{
@@ -284,6 +315,7 @@ internal class TagLibraryActions(
             var stopped=false
             val start=android.os.SystemClock.elapsedRealtime()
             var currentCount=0
+            var partialCount=0
             var completed=0
             for((i,w) in work.withIndex()) {
                 if(activity.isDestroyed || stopRequested) break
@@ -291,7 +323,18 @@ internal class TagLibraryActions(
                 try {
                     w.plan?.let { cache.forget(it) }
                     w.receipt?.let { w.payload.put("receipt",TagTestTransaction.hash(TagLedger.encode(it))) }
-                    val state=call(command,w.payload)
+                    val direct=command=="library-apply" && w.payload.optBoolean("direct")
+                    if(direct) try {
+                        prepareDirect(w)
+                    } catch(e:Exception) {
+                        failures.add(w.label+" · Invalid selection. Scan again.")
+                        timedProgress(label,start,i+1,work.size)
+                        continue
+                    }
+                    val reply=call(command,w.payload)
+                    val partial=if(direct && reply.startsWith("partial:"))
+                        JSONObject(reply.removePrefix("partial:")) else null
+                    val state=partial?.getString("state") ?: reply
                     if(command=="library-recover" && state.startsWith("artist-review:")) {
                         val response=JSONObject(state.removePrefix("artist-review:"))
                         val record=TagLedger.read(root,w.payload.getString("op"))
@@ -336,11 +379,20 @@ internal class TagLibraryActions(
                     }
                     if(command=="library-apply" && (state=="verified" || nativeCase || current)) {
                         val edit=TagApplyJson.decode(w.payload.getString("edit")).single()
+                        val accepted=if(partial==null) edit.replacements else {
+                            val excluded=partial.getJSONObject("excluded")
+                            val blocked=excluded.keys().asSequence().toSet()
+                            val allowed=TagApplyPolicy.allowedFields(edit.replacements.keys,blocked)
+                            check(allowed.isNotEmpty())
+                            partialCount++
+                            failures.add(w.label+" · "+blocked.joinToString(" · ") { it+" · "+excluded.getString(it) })
+                            edit.replacements.filterKeys { it in allowed }
+                        }
                         applied[edit.id.toString()]=if(nativeCase) {
                             val receipt=TagLedger.read(root,w.payload.getString("op"))
                             check(receipt.getLong("song")==edit.id && receipt.getString("state")=="verified")
-                            edit.replacements+("Artist" to receipt.getString("verifiedArtist"))
-                        } else edit.replacements
+                            accepted+("Artist" to receipt.getString("verifiedArtist"))
+                        } else accepted
                     }
                     if(command=="library-recover" && state=="reverted") {
                         revertedIds.add(w.payload.getLong("song").toString())
@@ -357,10 +409,11 @@ internal class TagLibraryActions(
             val summary=if(command=="library-recover" && revertedIds.isNotEmpty())
                 "Recovery completed · Original restored and verified"
             else "$label · $completed of ${work.size} completed in ${elapsed/1000}.${elapsed/100%10} s" +
-                if(currentCount>0) " · $currentCount already up to date" else ""
+                (if(currentCount>0) " · $currentCount already up to date" else "") +
+                (if(partialCount>0) " · $partialCount partial" else "")
             post {
                 finish(summary,changed)
-                if(failures.isNotEmpty()) dialog(if(stopped) "Stopped · check Undo history" else "${failures.size} skipped · $completed completed")
+                if(failures.isNotEmpty()) dialog(if(stopped) "Stopped · check Undo history" else if(partialCount>0) "Some tags skipped · $partialCount partial" else "${failures.size} skipped · $completed completed")
                     .setItems(failures.toTypedArray(),null).setPositiveButton("Close",null).show()
                 else android.widget.Toast.makeText(activity,summary,android.widget.Toast.LENGTH_SHORT).show()
             }

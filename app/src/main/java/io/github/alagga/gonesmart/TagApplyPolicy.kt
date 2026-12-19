@@ -88,6 +88,15 @@ internal object TagApplyPolicy {
     fun baseline(track: TagAuditTrack) = listOf(track.title,track.artist,track.album,track.albumArtist,
         track.composer,track.genre,track.year.toString())
 
+    // Only the confirmed keys can survive. An album and its artist are one
+    // native operation, so a failed preflight excludes the pair.
+    fun allowedFields(selected:Set<String>,blocked:Set<String>):Set<String> {
+        require(selected.isNotEmpty() && fields.containsAll(selected) && selected.containsAll(blocked))
+        val album=setOf("Album","Album artist")
+        val excluded=if(blocked.any { it in album }) blocked+album else blocked
+        return selected-excluded
+    }
+
     fun checked(edits: List<Edit>): List<Edit> {
         require(edits.size in 1..MAX_TRACKS && edits.map { it.id }.distinct().size==edits.size) { "Select one or two distinct test copies" }
         edits.forEach { edit ->

@@ -13,7 +13,8 @@ import java.security.MessageDigest
 internal class Mp3Stream private constructor(
     private val source: File, private val audio:Long, private val audioEnd:Long,
     private val header:ByteArray, private val extra:ByteArray,
-    private val parts:List<Part>, private val legacy:ByteArray
+    private val parts:List<Part>, private val legacy:ByteArray,
+    private val probe:ByteArray?=null
 ) {
     private data class Part(val key:String,val offset:Long,val size:Int,val data:ByteArray?=null)
     private val version get()=header.getOrNull(3)?.toInt() ?: 0
@@ -76,7 +77,7 @@ internal class Mp3Stream private constructor(
         private val buffers=java.util.concurrent.ArrayBlockingQueue<ByteBuffer>(2)
         private fun absorb(channel:FileChannel,start:Long,length:Long,
                            original:MessageDigest,projected:MessageDigest?=null,
-                           sample:AudioSample?=null) {
+                           sample:AudioSample?=null,timing:HashTiming?=null) {
             val block=buffers.poll() ?: ByteBuffer.allocateDirect(512*1024)
             try {
                 channel.position(start)
@@ -84,7 +85,9 @@ internal class Mp3Stream private constructor(
                 while(left>0) {
                     block.clear()
                     block.limit(minOf(left,block.capacity().toLong()).toInt())
+                    val started=if(timing!=null) System.nanoTime() else 0L
                     val n=channel.read(block)
+                    val received=if(timing!=null) System.nanoTime() else 0L
                     if(n<=0) throw EOFException("Incomplete audio read")
                     block.flip()
                     sample?.accept(length-left,block)
@@ -92,6 +95,10 @@ internal class Mp3Stream private constructor(
                     if(projected!=null) {
                         block.rewind()
                         projected.update(block)
+                    }
+                    if(timing!=null) {
+                        timing.readNanos+=received-started
+                        timing.digestNanos+=System.nanoTime()-received
                     }
                     left-=n
                 }
@@ -138,7 +145,7 @@ internal class Mp3Stream private constructor(
             return (pos-start).toInt()
         }
         private fun header(v:Int,size:Int):ByteArray = byteArrayOf(73,68,51,v.toByte(),0,0,0,0,0,0).also { put(it,6,4,size,true) }
-        fun open(file:File):Mp3Stream=RandomAccessFile(file,"r").use { f ->
+        fun open(file:File,keepProbe:Boolean=false):Mp3Stream=RandomAccessFile(file,"r").use { f ->
             val length=f.length()
             require(length>=4)
             val h=if(String(read(f,0,3),Charsets.US_ASCII)=="ID3") read(f,0,10) else byteArrayOf()
@@ -199,7 +206,7 @@ internal class Mp3Stream private constructor(
                 sample[i].toInt()==-1 && second and 0xe6==0xe2 && second and 24!=8 &&
                     third and 0xf0!=0xf0 && third and 12!=12
             }) { "No MPEG Layer III audio found" }
-            Mp3Stream(file,audio,audioEnd,h,ext,parts,tail)
+            Mp3Stream(file,audio,audioEnd,h,ext,parts,tail,if(keepProbe) sample else null)
         }
     }
 
@@ -233,9 +240,9 @@ internal class Mp3Stream private constructor(
 
     // GMMP writes and reopens only a bounded private v2.4 staging sample.
     // The sample's audio never becomes part of the output.
-    fun sample(includeAudio:Boolean=true):TagDiagnosticId3.Snapshot {
+    fun sample(includeAudio:Boolean=true,reuseProbe:Boolean=false):TagDiagnosticId3.Snapshot {
         // A TPE4-only plan edits an in-memory frame and never opens GMMP's decoder.
-        val clip=if(includeAudio) RandomAccessFile(source,"r").use {
+        val clip=if(includeAudio && reuseProbe && probe!=null) probe else if(includeAudio) RandomAccessFile(source,"r").use {
             read(it,audio,minOf(524288L,audioEnd-audio).toInt())
         } else byteArrayOf()
         // Keep a valid tag even when the only requested edit removes a field.
@@ -434,7 +441,12 @@ internal class Mp3Stream private constructor(
         }
     }
 
-    fun verifiedHashes(ids:Set<String>,patch:ByteArray,quickResult:((String)->Unit)?=null):Pair<String,String> {
+    class HashTiming {
+        var readNanos=0L
+        var digestNanos=0L
+    }
+
+    fun verifiedHashes(ids:Set<String>,patch:ByteArray,timing:HashTiming?=null,quickResult:((String)->Unit)?=null):Pair<String,String> {
         val sample=if(quickResult!=null) AudioSample(audioEnd-audio) else null
         val undo=inverse(ids,patch)
         val raw=stream()
@@ -461,7 +473,7 @@ internal class Mp3Stream private constructor(
                 "Cannot reconstruct original file exactly"
             }
             prefix(f,candidate,buffer,window)
-            absorb(f.channel,audio,audioEnd-audio,raw.messageDigest,candidate.messageDigest,sample)
+            absorb(f.channel,audio,audioEnd-audio,raw.messageDigest,candidate.messageDigest,sample,timing)
             check(f.length()==audioEnd+legacy.size) { "Source size changed" }
             val tail=read(f,audioEnd,legacy.size)
             check(tail.contentEquals(undo.legacy)) { "Cannot reconstruct original file exactly" }

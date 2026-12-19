@@ -285,7 +285,7 @@ class TagAuditActivity : AppCompatActivity() {
             if(rows.isNotEmpty()) showResults()
         })
         toolbar.menu.add("Undo history").setOnMenuItemClickListener { libraryActions.history(); true }
-        toolbar.menu.add("Preview speed").setOnMenuItemClickListener { libraryActions.previewSettings(); true }
+        toolbar.menu.add("Write mode").setOnMenuItemClickListener { libraryActions.previewSettings(); true }
         toolbar.menu.add("Tag backups").setOnMenuItemClickListener { libraryActions.archive(); true }
         toolbar.menu.add("Review reports").setOnMenuItemClickListener {
             if(busy || rows.isEmpty()) Toast.makeText(this,"Scan or resume a review first.",Toast.LENGTH_SHORT).show()
