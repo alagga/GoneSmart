@@ -1,5 +1,11 @@
 # Music library maintenance — implementation contract and continuation handoff
 
+## Current library write contract (2026-12-19)
+
+This supersedes historical preview modes and whole-file verification for new library edits. One confirmation starts per-file work. Keep native candidate generation, queue safeguards, synced backups, index and peer checks, readback and recovery. No preview setting or preview IPC. The regionV1 receipt records input and output prefix lengths, audio length and ID3v1 size. Hash complete ID3 regions, layout and up to three 16 KiB audio windows (start, middle, end). Same-size audio-only changes outside those windows can go undetected. Never label this full audio verification.
+
+Locked range writes and torn recovery restrict journal spans to recorded tag boundaries. Replacement copies audio once when offsets move or in-place editing is unsafe (including queued tracks or unavailable locks). It uses the same bounded verification. Undo inherits the original receipt scheme. Only legacy history without regionV1 needs the old whole-file digest. Device acceptance pending for removable storage, native refresh, queue and interruption. Compare scope, tagBytes, rangeCheck, rangeSync, rangeReadback, copy, job and total timings on matching revisions.
+
 **Last consolidated: 2026-11-29.** This is the durable maintainer-requested handoff for the ID3 Tag Checker, shared metadata normalization, and Date Added Reconstruction. Read it together with AGENTS.md, GMMP_COMPATIBILITY_PLAYBOOK.md, ID3_TAG_CHECKER.md and DATE_ADDED_RECONSTRUCTION.md before continuing. Requirements here are not claims that a feature is implemented. Recheck current branch heads, source, CI and device evidence; do not assume that a chat or an older green build is current. Update this document when decisions change or work is completed. Companion UI and repository documents remain English; maintainer communication remains German.
 
 ## 1. Goal and maintainer decisions

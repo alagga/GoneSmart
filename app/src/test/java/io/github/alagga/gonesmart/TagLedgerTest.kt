@@ -10,6 +10,16 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class TagLedgerTest {
+    @Test fun regionalReceiptsPreserveBoundsAndRejectShiftedRangeJournals() {
+        val r=record()
+        assertNull(TagLedger.region(r,false))
+        r.put("regionV1",JSONArray(listOf(0L,1024L,5000000000L,128L)))
+        val saved=TagLedger.decode(TagLedger.encode(r))
+        assertEquals(TagRegion(1024,5000000000L,128),TagLedger.region(saved,true))
+        saved.put("rangeHash","a".repeat(64))
+        assertTrue(runCatching { TagLedger.decode(TagLedger.encode(saved)) }.isFailure)
+    }
+
     private fun record():JSONObject {
         val id=UUID.randomUUID().toString()
         return JSONObject().put("version",1).put("song",1).put("op",id).put("source",id)

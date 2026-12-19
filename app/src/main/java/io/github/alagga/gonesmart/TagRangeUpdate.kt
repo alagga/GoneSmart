@@ -108,21 +108,28 @@ internal class TagRangeUpdate(private val image:File,val hash:String) {
     }
 
     private fun validate(input:RandomAccessFile,f:RandomAccessFile,length:Long,
-                         original:String,candidate:String,recover:Boolean) {
-        val a=MessageDigest.getInstance("SHA-256")
-        val b=MessageDigest.getInstance("SHA-256")
+                         original:String,candidate:String,recover:Boolean,region:TagRegion?) {
+        check(region==null || region.length==length)
+        val a=region?.digest() ?: MessageDigest.getInstance("SHA-256")
+        val b=region?.digest() ?: MessageDigest.getInstance("SHA-256")
         val buffer=ByteArray(262144)
         f.seek(0)
         fun until(limit:Long) {
-            var left=limit-f.filePointer
-            while(left>0) {
-                val n=minOf(buffer.size.toLong(),left).toInt()
+            while(f.filePointer<limit) {
+                val pos=f.filePointer
+                if(region!=null && pos==region.prefix) {
+                    check(limit>=region.tailOffset)
+                    f.seek(region.tailOffset)
+                    continue
+                }
+                val end=if(region!=null && pos<region.prefix) minOf(limit,region.prefix) else limit
+                val n=minOf(buffer.size.toLong(),end-pos).toInt()
                 f.readFully(buffer,0,n)
                 a.update(buffer,0,n); b.update(buffer,0,n)
-                left-=n
             }
         }
         visit(input,length) { offset,before,after,n ->
+            check(region==null || offset+n<=region.prefix || offset>=region.tailOffset)
             until(offset)
             f.readFully(buffer,0,n)
             for(i in 0 until n) check(buffer[i]==before[i] || recover && buffer[i]==after[i]) {
@@ -131,10 +138,11 @@ internal class TagRangeUpdate(private val image:File,val hash:String) {
             a.update(before,0,n); b.update(after,0,n)
         }
         until(length)
-        check(f.length()==length && hex(a)==original && hex(b)==candidate) { "File changed before tag update" }
+        fun result(md:MessageDigest)=region?.finish(md,f) ?: hex(md)
+        check(f.length()==length && result(a)==original && result(b)==candidate) { "File changed before tag update" }
     }
 
-    fun commit(file:File,original:String,candidate:String,stamp:Long,recover:Boolean=false,mark:((String)->Unit)?=null):Boolean {
+    fun commit(file:File,original:String,candidate:String,stamp:Long,recover:Boolean=false,region:TagRegion?=null,mark:((String)->Unit)?=null):Boolean {
         check(file.isFile && Mp3Stream.hash(image)==hash) { "Recovery data changed" }
         RandomAccessFile(image,"r").use { input ->
             RandomAccessFile(file,"rw").use { f ->
@@ -145,7 +153,7 @@ internal class TagRangeUpdate(private val image:File,val hash:String) {
                 }
                 try {
                     val length=f.length()
-                    validate(input,f,length,original,candidate,recover)
+                    validate(input,f,length,original,candidate,recover,region)
                     mark?.invoke("rangeCheck")
                     visit(input,length) { offset,before,after,n ->
                         f.seek(offset)
@@ -154,7 +162,7 @@ internal class TagRangeUpdate(private val image:File,val hash:String) {
                     check(f.length()==length && file.setLastModified(stamp))
                     f.fd.sync()
                     mark?.invoke("rangeSync")
-                    check(Mp3Stream.hash(file)==if(recover) original else candidate) { "Tag verification failed" }
+                    check((region?.hash(file) ?: Mp3Stream.hash(file))==if(recover) original else candidate) { "Tag verification failed" }
                     Mp3Stream.open(file)
                     return true
                 } finally { lock.release() }

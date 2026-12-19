@@ -98,8 +98,7 @@ internal object TagAuditLiveLibrary {
             Thread(task,"GoneSmart-TagProgress").apply { isDaemon=true }
         }.apply { removeOnCancelPolicy=true }
     }
-    private val previews=setOf("library-previews","library-review")
-    private val libraryCommands=previews+setOf("library-remixer","library-apply","library-undo","library-recover","library-sync")
+    private val libraryCommands=setOf("library-remixer","library-apply","library-undo","library-recover","library-sync")
     fun library(context:Context,command:String,request:JSONObject):String {
         require(command in libraryCommands)
         val raw=request.toString()
@@ -163,7 +162,7 @@ internal object TagAuditLiveLibrary {
                 session.lastContact=android.os.SystemClock.elapsedRealtime()
                 if(intent.getBooleanExtra("libraryActive",false)) return session.command in libraryCommands
                 if(intent.hasExtra("ledger")) {
-                    check(session.command in libraryCommands && session.command !in previews && session.command!="library-remixer")
+                    check(session.command in libraryCommands && session.command!="library-remixer")
                     TagLedger.save(TagLedger.root(context),checkNotNull(intent.getByteArrayExtra("ledger")))
                     return true
                 }
@@ -175,7 +174,7 @@ internal object TagAuditLiveLibrary {
                     return true
                 }
                 val report = intent.getStringExtra("writeReport") ?: return false
-                check(report.length <= if(session.command in previews) MAX_CHARS else 4096)
+                check(report.length <= 4096)
                 session.writeReport = report
                 session.writeSummary = intent.getStringExtra("writeSummary")?.takeIf { it.length in 1..1024 }
                 session.done.countDown()

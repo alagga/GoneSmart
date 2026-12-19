@@ -519,23 +519,91 @@ internal class Mp3Stream private constructor(
         }
     }
     fun hash()=digest(::render)
-    fun replace(expected:String,candidate:String,stamp:Long) {
+    val sourceRegion get()=TagRegion(audio,audioEnd-audio,legacy.size)
+    val outputRegion get()=TagRegion(header.size.toLong()+capacity+(if(footer) 10 else 0),audioEnd-audio,legacy.size)
+
+    fun regionHash():String = RandomAccessFile(source,"r").use { f ->
+        val layout=outputRegion
+        check(f.length()==sourceRegion.length)
+        val md=layout.digest()
+        prefix(f,DigestOutputStream(sink,md),ByteArray(65536),prefixWindow(f))
+        md.update(legacy)
+        layout.finish(md,f,audio)
+    }
+
+    fun verifiedRegions(ids:Set<String>,patch:ByteArray):Pair<String,String> {
+        val original=sourceRegion.hash(source)
+        val undo=inverse(ids,patch)
+        check(undo.outputRegion==sourceRegion && undo.regionHash()==original) {
+            "Cannot reconstruct original tags exactly"
+        }
+        return original to regionHash()
+    }
+
+    fun replace(expected:String,candidate:String,stamp:Long,regional:Boolean=false) {
+        val initialStamp=source.lastModified()
+        fun verify(file:File,layout:TagRegion)=if(regional) layout.hash(file) else hash(file)
         val tmp=File.createTempFile(".gonesmart-tags-",".tmp",source.parentFile)
         try {
             FileOutputStream(tmp).use { render(it); it.fd.sync() }
             check(tmp.setLastModified(stamp)) { "Cannot preserve timestamp" }
             // open validates framing, padding, footer and audio. Hash actual disk
             // bytes once, comparing them to the independent edit-plan digest.
-            check(hash(tmp)==candidate) { "Staged file verification failed" }
+            check(verify(tmp,outputRegion)==candidate) { "Staged file verification failed" }
             val reopened=open(tmp)
             check(reopened.header.contentEquals(header) && reopened.legacy.contentEquals(legacy)) { "Staged MP3 did not reopen" }
             for(part in parts) if(part.data!=null) {
                 val match=checkNotNull(reopened.selected(part.key))
                 check(reopened.data(match).contentEquals(part.data)) { "Frame verification failed" }
             }
-            check(hash(source)==expected) { "File changed before commit" }
+            check(verify(source,sourceRegion)==expected && source.lastModified()==initialStamp) { "File changed before commit" }
             Files.move(tmp.toPath(),source.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING)
-            check(hash(source)==candidate) { "Atomic file verification failed" }
+            check(verify(source,outputRegion)==candidate) { "Atomic file verification failed" }
         } finally { tmp.delete() }
+    }
+}
+
+/** Receipt boundaries also work when a torn write makes the live ID3 header unreadable.
+ * V1 hashes the layout, complete prefix and tail, then bounded audio windows in order. */
+internal data class TagRegion(val prefix:Long,val audioBytes:Long,val tail:Int) {
+    init {
+        require(prefix in 0L..268435475L && (tail==0 || tail==128))
+        require(audioBytes in 4L..(Long.MAX_VALUE-prefix-tail))
+    }
+    val tailOffset get()=prefix+audioBytes
+    val length get()=tailOffset+tail
+    fun digest()=MessageDigest.getInstance("SHA-256").apply {
+        update("GoneSmart/regions/1/$prefix/$audioBytes/$tail/".toByteArray())
+    }
+    fun finish(md:MessageDigest,f:RandomAccessFile,start:Long=prefix):String {
+        check(f.length()==start+audioBytes+tail)
+        val width=minOf(16384L,audioBytes).toInt()
+        val block=ByteArray(width)
+        val last=audioBytes-width
+        for(offset in linkedSetOf(0L,last/2,last)) {
+            f.seek(start+offset)
+            f.readFully(block)
+            md.update(block)
+        }
+        check(f.length()==start+audioBytes+tail)
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+    fun hash(file:File):String=RandomAccessFile(file,"r").use { f ->
+        check(f.length()==length) { "File size changed" }
+        val md=digest()
+        val buffer=ByteArray(65536)
+        var left=prefix
+        while(left>0) {
+            val n=minOf(left,buffer.size.toLong()).toInt()
+            f.readFully(buffer,0,n)
+            md.update(buffer,0,n)
+            left-=n
+        }
+        if(tail>0) {
+            f.seek(tailOffset)
+            f.readFully(buffer,0,tail)
+            md.update(buffer,0,tail)
+        }
+        finish(md,f)
     }
 }

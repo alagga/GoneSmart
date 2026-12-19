@@ -1,5 +1,11 @@
 # ID3 Tag Checker — live GMMP review milestone
 
+## Current library write contract (2026-12-19)
+
+This supersedes historical preview modes and whole-file verification for new library edits. One confirmation starts per-file work. Keep native candidate generation, queue safeguards, synced backups, index and peer checks, readback and recovery. No preview setting or preview IPC. The regionV1 receipt records input and output prefix lengths, audio length and ID3v1 size. Hash complete ID3 regions, layout and up to three 16 KiB audio windows (start, middle, end). Same-size audio-only changes outside those windows can go undetected. Never label this full audio verification.
+
+Locked range writes and torn recovery restrict journal spans to recorded tag boundaries. Replacement copies audio once when offsets move or in-place editing is unsafe (including queued tracks or unavailable locks). It uses the same bounded verification. Undo inherits the original receipt scheme. Only legacy history without regionV1 needs the old whole-file digest. Device acceptance pending for removable storage, native refresh, queue and interruption. Compare scope, tagBytes, rangeCheck, rangeSync, rangeReadback, copy, job and total timings on matching revisions.
+
 Status: development on feature/id3-tag-checker; combined testing on integration/feature-testing. No file writes or undo records yet. See [the durable implementation contract and checklist](LIBRARY_MAINTENANCE_HANDOFF.md).
 
 The current GMMP Room library is the sole catalogue source. Explicit Check metadata / Check genres requests perform a fresh parameter-free read through the existing semantic GmmpReadOnlySql resolver and shared GmmpLibraryReader query. No Android folder scan or Wrapped snapshot reuse. The request uses a companion-created explicit mutable PendingIntent targeting a non-exported receiver; GMMP checks its creator package and UID, and the companion accepts only an active nonce, bounded batches and exact completion counts. No data returned to arbitrary broadcast senders. Scan runs on existing worker, only on demand. No new playback hook, storage grant, or direct SQL write. Timeout/cancel clears the session; no stale/partial fallback. Native raw tag reader is not proven, so indexed missing/filename-like fields and inferred remixer are review evidence, not write authority.

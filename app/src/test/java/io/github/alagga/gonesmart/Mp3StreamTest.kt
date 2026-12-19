@@ -231,6 +231,56 @@ class Mp3StreamTest {
         }
     }
 
+    @Test fun regionReplacementAndUndoAcrossLayouts()=testFile { file ->
+        for(v in listOf(0,2,3,4)) for(tail in listOf(byteArrayOf(),legacy("Old",true))) {
+            val original=fixture(v)+tail
+            file.writeBytes(original)
+            val stamp=file.lastModified()
+            val old=Mp3Stream.open(file)
+            val patch=old.patch(ids)
+            val next=old.apply(native(),ids)
+            val (a,b)=next.verifiedRegions(ids,patch)
+            assertEquals(old.sourceRegion.hash(file),a)
+            next.replace(a,b,stamp,true)
+            val live=Mp3Stream.open(file)
+            assertEquals(live.sourceRegion.hash(file),b)
+            val undo=live.restorePlan(ids,patch)
+            assertEquals(b to a,undo.verifiedRegions(ids,live.patch(ids)))
+            undo.replace(b,a,stamp,true)
+            assertArrayEquals(original,file.readBytes())
+        }
+    }
+
+    @Test fun regionConflictsAndTornRecovery()=testFile { file ->
+        val title=setOf("TIT2")
+        val original=fixture(4)+ByteArray(256*1024)+legacy("Old",true)
+        file.writeBytes(original)
+        val stamp=file.lastModified()
+        val old=Mp3Stream.open(file)
+        val layout=old.sourceRegion
+        val next=old.apply(native(),title)
+        val (a,b)=next.verifiedRegions(title,old.patch(title))
+        val op=checkNotNull(next.shortUpdate(File(file.parentFile,"regional.bin")))
+        for(pos in listOf(0,layout.prefix.toInt()+30,layout.prefix.toInt()+layout.audioBytes.toInt()/2,
+                original.size-140,original.lastIndex)) {
+            val changed=original.clone()
+            changed[pos]=(changed[pos].toInt() xor 1).toByte()
+            file.writeBytes(changed)
+            assertTrue(runCatching { op.commit(file,a,b,stamp,region=layout) }.isFailure)
+            assertArrayEquals(changed,file.readBytes())
+        }
+        // Outside the three windows, changes are deliberately invisible and preserved.
+        original[65000]=42
+        file.writeBytes(original)
+        assertEquals(a,layout.hash(file))
+        assertTrue(op.commit(file,a,b,stamp,region=layout))
+        val torn=file.readBytes()
+        original.copyInto(torn,layout.tailOffset.toInt(),layout.tailOffset.toInt())
+        file.writeBytes(torn)
+        assertTrue(op.commit(file,a,b,stamp,recover=true,region=layout))
+        assertArrayEquals(original,file.readBytes())
+    }
+
     @Test fun smallWriteAndInterruptedRecovery()=testFile { file ->
         val title=setOf("TIT2")
         val original=fixture(4)+legacy("Old",true)
