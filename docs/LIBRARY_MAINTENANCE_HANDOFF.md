@@ -376,3 +376,9 @@ Retry previews in the same activity may reuse up to 32 complete plans for five m
 Keep interrupted items first with red direct recovery, amber for rolled back attempts, green for available changes and gray for restored files. Show text with each color. Suppress batch undo while interrupted. Test large text, nested Back, mixed batches, partial undo and interrupted recovery on device. Companion English only, shared review rows, existing logging, no new translations required.
 
 A new Artist apply may accept native case differences only with exact ordered MP3 credits, no repeated folded names, matching native credits and all other index checks. Verify the disk tag again. Store the observed spelling separately in the terminal verified receipt for display and exact subsequent undo checks. Reconstruct the original pending image for recovery. Never relax undo, baseline comparison or earlier records. Check capitalization, cold timings and exact restore on device. No Auto-DJ, Date Added or release changes.
+
+### Continuous undo history surface
+
+Device evidence on cbeb7fe showed the AppCompat gray window through adjoining rounded review rows. Use one dark dialog surface, inset hairlines and trailing chevrons in history lists. Keep multi-line labels, status colors, direct recovery, native dialog controls and the existing shared adapter for review screens. Check narrow widths, large fonts, scrolling and Back on device. Companion UI only, no new translations required.
+
+cbeb7fe verified 20/20 writes on 205,124,752 bytes including an exact MP3 with native artist capitalization. Cold preview took 104.637 s and apply took 119.3 s including 97.435 s in the paired hash phase. The preceding rejected handshake was on the old host revision. No changes to the writer, verification, logging, playback or Date Added.

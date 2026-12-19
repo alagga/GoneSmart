@@ -3,6 +3,9 @@ package io.github.alagga.gonesmart
 import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.InsetDrawable
+import androidx.appcompat.app.AlertDialog
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
@@ -173,6 +176,24 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
         view.setDrawSelectorOnTop(false)
     }
 
+    // History is a single dialog surface. Preserve the theme's outside margins.
+    fun showHistory(dialog: AlertDialog): AlertDialog {
+        dialog.window?.let { window ->
+            val bounds = android.graphics.Rect()
+            window.decorView.background?.getPadding(bounds)
+            window.setBackgroundDrawable(InsetDrawable(rounded(SURFACE),
+                bounds.left, bounds.top, bounds.right, bounds.bottom))
+        }
+        dialog.show()
+        dialog.listView?.apply {
+            setBackgroundColor(SURFACE)
+            selector = ColorDrawable(Color.TRANSPARENT)
+            divider = InsetDrawable(ColorDrawable(0x24BEBAC5), dp(24), 0, dp(24), 0)
+            dividerHeight = dp(1).coerceAtLeast(1)
+        }
+        return dialog
+    }
+
     private fun rowBackground(selected: Boolean) = RippleDrawable(
         ColorStateList.valueOf(0x33A39AFF),
         rounded(if (selected) ACCENT_DARK else SURFACE),
@@ -184,6 +205,14 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
                  onSelection: ((T, Boolean) -> Unit)? = null,
                  canSelect: ((T) -> Boolean)? = null,
                  label: (T) -> CharSequence): BaseAdapter =
+        rowAdapter(items, selected, onSelection, canSelect, false, label)
+
+    fun <T> historyRows(items: List<T>, label: (T) -> CharSequence): BaseAdapter =
+        rowAdapter(items, null, null, null, true, label)
+
+    private fun <T> rowAdapter(items: List<T>, selected: ((T) -> Boolean)?,
+                 onSelection: ((T, Boolean) -> Unit)?, canSelect: ((T) -> Boolean)?,
+                 history: Boolean, label: (T) -> CharSequence): BaseAdapter =
         object : BaseAdapter() {
             override fun getCount() = items.size
             override fun getItem(position: Int) = items[position]
@@ -194,7 +223,12 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
                         descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                        setPadding(dp(14), dp(12), dp(8), dp(12))
+                        if (history) {
+                            setPadding(dp(24), dp(12), dp(18), dp(12))
+                            minimumHeight = dp(48)
+                            background = RippleDrawable(ColorStateList.valueOf(0x33A39AFF),
+                                ColorDrawable(SURFACE), ColorDrawable(Color.WHITE))
+                        } else setPadding(dp(14), dp(12), dp(8), dp(12))
                     }
                     val labelView = TextView(activity).apply {
                         setTextColor(TEXT); textSize = 14f
@@ -208,10 +242,21 @@ internal class LibraryToolUi(private val activity: AppCompatActivity) {
                     }
                     row.addView(labelView, LinearLayout.LayoutParams(0, -2, 1f))
                     row.addView(check, LinearLayout.LayoutParams(dp(48), dp(48)))
+                    if (history) row.addView(TextView(activity).apply {
+                        text = "›"
+                        textSize = 22f
+                        setTextColor(ACCENT)
+                        setPadding(dp(10), 0, 0, 0)
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    })
                     ReviewHolder(row, labelView, check).also { row.tag = it }
                 }
                 val item = items[position]
                 h.label.text = label(item)
+                if (history) {
+                    h.check.visibility = View.GONE
+                    return h.row
+                }
                 h.check.setOnCheckedChangeListener(null)
                 h.check.visibility = if (selected == null || canSelect?.invoke(item)==false) View.GONE else View.VISIBLE
                 h.check.isChecked = selected?.invoke(item) == true
