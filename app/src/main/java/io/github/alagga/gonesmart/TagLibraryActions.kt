@@ -21,16 +21,19 @@ internal class TagLibraryActions(
     private val progress:(String,Int,Int)->Unit, private val finish:(String,Set<String>)->Unit
 ) {
     data class Plan(val track:TagAuditTrack,val values:Map<String,String>,val origins:Map<String,String>)
-    private data class Work(val label:String,val payload:JSONObject)
+    private data class Work(val label:String,val payload:JSONObject,val plan:Plan?=null)
+    private val cache=TagApplyPolicy.PreviewCache<Plan,Work>()
     @Volatile private var stopRequested=false
     fun stopAfterFile() { stopRequested=true }
     val applied=mutableMapOf<String,Map<String,String>>()
     private val root=TagLedger.root(activity)
     private val fileIndex=TagFileHistory.Index(root)
+    val revertedIds=mutableSetOf<String>()
     val currentIds=mutableSetOf<String>()
     val restored=mutableMapOf<String,JSONObject>()
     private fun clearResults() {
         applied.clear()
+        revertedIds.clear()
         currentIds.clear()
         restored.clear()
     }
@@ -121,6 +124,7 @@ internal class TagLibraryActions(
 
     fun review(plans:List<Plan>) {
         val batch=uuid()
+        var reused=0
         task("Checking selected files…",{
             val current=mutableMapOf<String,Map<String,String>>()
             val ready=mutableListOf<Work>()
@@ -132,6 +136,13 @@ internal class TagLibraryActions(
                 if(activity.isDestroyed || stopRequested) break
                 val checks=group.mapNotNull { plan ->
                     val track=plan.track
+                    val cached=cache.lookup(plan,android.os.SystemClock.elapsedRealtime())
+                    if(cached!=null) {
+                        val fresh=JSONObject(cached.payload.toString()).put("batch",batch).put("op",uuid())
+                        ready.add(cached.copy(payload=fresh))
+                        reused++
+                        return@mapNotNull null
+                    }
                     try {
                         val edit=TagApplyPolicy.Edit(track.key.toLong(),track.filename,
                             track.testWriteProof ?: error("Only indexed MP3s are supported. Rescan if needed."),
@@ -187,13 +198,20 @@ internal class TagLibraryActions(
                         val difference=if(indexed!=null && indexed!=previous) " (GMMP: ${indexed.ifBlank { "empty" }})" else ""
                         "$field · ${plan.origins[field]}\n${previous.ifBlank { "empty" }}$difference → ${value.ifEmpty { "remove" }}"
                     }
-                    ready.add(Work(track.filename+" · "+verified.getString("format")+"\n"+track.folder+"\n"+summary,request))
+                    val work=Work(track.filename+" · "+verified.getString("format")+"\n"+track.folder+"\n"+summary,request,plan)
+                    ready.add(work)
+                    if(plan.values.keys.all { raw.has(it) })
+                        cache.remember(plan,work,android.os.SystemClock.elapsedRealtime())
                 }
                 done+=group.size
                 timedProgress("Checking files",start,done,plans.size)
             }
             android.util.Log.i("GoneSmart","TagLibrary | excluded=${skipped.size} current=${current.size} ready=${ready.size}")
-            android.util.Log.i("GoneSmart","TagLibrary | preview count=$done ms=${android.os.SystemClock.elapsedRealtime()-start}")
+            android.util.Log.i("GoneSmart","TagLibrary | preview count=$done reused=$reused ms=${android.os.SystemClock.elapsedRealtime()-start}")
+            if(reused>0) {
+                val order=plans.mapIndexed { i,p -> p.track.key to i }.toMap()
+                ready.sortBy { order.getValue(checkNotNull(it.plan).track.key) }
+            }
             Triple(ready,skipped,current)
         },resolve={ result ->
             clearResults()
@@ -210,8 +228,9 @@ internal class TagLibraryActions(
             else {
                 val count=if(ready.size==1) "1 file" else "${ready.size} files"
                 val skip=resolved+(if(skippedFiles==0) "" else "\nSkipped files · $skippedFiles") + if(skipped.isNotEmpty()) "\nSee Details for excluded tags." else ""
+                val note=if(reused>0) "\nRecent previews reused · $reused. Each file is checked again before writing." else ""
                 val confirmation=dialog("Write tags to $count?")
-                    .setMessage("Original tags are backed up automatically. You can restore them in Undo history."+skip)
+                    .setMessage("Original tags are backed up automatically. You can restore them in Undo history."+skip+note)
                     .setNegativeButton("Cancel",null)
                     .setNeutralButton("Details",null)
                     .setPositiveButton("Write tags") { _,_->execute("library-apply",ready) }.create()
@@ -240,7 +259,7 @@ internal class TagLibraryActions(
         }
         stopRequested=false
         start(label)
-        executor.execute {
+        executor.execute operation@ {
             clearResults()
             val changed=mutableSetOf<String>()
             val failures=mutableListOf<String>()
@@ -252,9 +271,32 @@ internal class TagLibraryActions(
                 if(activity.isDestroyed || stopRequested) break
                 if(i==0) post { progress(label,0,work.size) }
                 try {
+                    w.plan?.let { cache.forget(it) }
                     val state=call(command,w.payload)
-                    if(command=="library-apply" && state.startsWith("skipped:")) {
-                        failures.add(w.label.substringBefore('\n')+" · "+state.removePrefix("skipped:"))
+                    if(command=="library-recover" && state.startsWith("artist-review:")) {
+                        val response=JSONObject(state.removePrefix("artist-review:"))
+                        val record=TagLedger.read(root,w.payload.getString("op"))
+                        val original=record.getJSONArray("before").getString(1)
+                        val proposed=record.getJSONArray("after").getString(1)
+                        val actual=response.getString("artist")
+                        post {
+                            finish("Review artist",emptySet())
+                            dialog("Restore original artist?")
+                                .setMessage(w.label+"\n\nOriginal · "+original+"\nRequested · "+proposed+
+                                    "\nGMMP now · "+actual.ifBlank { "(empty)" }+
+                                    "\n\nOnly restore if you recognize this edit. This restores all changed tags for this file and replaces the current artist.")
+                                .setNegativeButton("Cancel",null)
+                                .setPositiveButton("Restore original") { _,_ ->
+                                    w.payload.put("artistApproval",response.getString("token"))
+                                    execute(command,listOf(w))
+                                }.show()
+                        }
+                        return@operation
+                    }
+                    if(command=="library-apply" && (state.startsWith("skipped:") || state.startsWith("rolled-back:"))) {
+                        if(state.startsWith("rolled-back:"))
+                            revertedIds.add(w.payload.getLong("song").toString())
+                        failures.add(w.label.substringBefore('\n')+" · "+state.substringAfter(':'))
                         timedProgress(label,start,i+1,work.size)
                         continue
                     }
@@ -276,7 +318,9 @@ internal class TagLibraryActions(
                         val edit=TagApplyJson.decode(w.payload.getString("edit")).single()
                         applied[edit.id.toString()]=edit.replacements
                     }
-                    changed.add(w.payload.getLong("song").toString())
+                    if(command=="library-recover" && state=="reverted") {
+                        revertedIds.add(w.payload.getLong("song").toString())
+                    } else changed.add(w.payload.getLong("song").toString())
                     completed++
                     timedProgress(label,start,i+1,work.size)
                 } catch(e:Exception) {
@@ -286,7 +330,9 @@ internal class TagLibraryActions(
                 }
             }
             val elapsed=android.os.SystemClock.elapsedRealtime()-start
-            val summary="$label · $completed of ${work.size} completed in ${elapsed/1000}.${elapsed/100%10} s" +
+            val summary=if(command=="library-recover" && revertedIds.isNotEmpty())
+                "Recovery completed · Original restored and verified"
+            else "$label · $completed of ${work.size} completed in ${elapsed/1000}.${elapsed/100%10} s" +
                 if(currentCount>0) " · $currentCount already up to date" else ""
             post {
                 finish(summary,changed)

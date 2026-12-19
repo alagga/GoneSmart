@@ -2,6 +2,22 @@ package io.github.alagga.gonesmart
 
 /** Evidence-bound requests for test batches and single-song library operations. No path or unselected proposal is write authority. */
 internal object TagApplyPolicy {
+    // Only companion presentation data. A hit never authorizes a write.
+    class PreviewCache<K:Any,V:Any> {
+        private val entries=linkedMapOf<K,Pair<Long,V>>()
+        fun remember(key:K,value:V,now:Long) {
+            entries.remove(key)
+            entries[key]=now to value
+            if(entries.size>32) entries.remove(entries.keys.first())
+        }
+        fun lookup(key:K,now:Long):V? {
+            val (time,value)=entries[key] ?: return null
+            if(now-time in 0L..300_000L) return value
+            entries.remove(key)
+            return null
+        }
+        fun forget(key:K) { entries.remove(key) }
+    }
     const val PREVIEW_BATCH = 6
     const val MAX_TRACKS = 2
     const val MAX_PAYLOAD = 100_000
@@ -20,6 +36,37 @@ internal object TagApplyPolicy {
         return TagReviewPolicy.Item(TagReviewPolicy.Key(track.key,field),
             TagAuditFinding(field,current,null,"Enter a value to create a draft.",TagAuditConfidence.REVIEW),
             TagReviewPolicy.Category.OPTIONAL,manualOnly=true)
+    }
+
+    private fun artists(text:String)=text.split(';').map(String::trim).filter(String::isNotEmpty)
+    fun sameArtistNames(expected:String,actual:String):Boolean {
+        val wanted=artists(expected).map { it.lowercase() }.toSet()
+        return wanted.isNotEmpty() && wanted==artists(actual).map { it.lowercase() }.toSet()
+    }
+    fun artistDifference(expected:String,actual:String):String {
+        val wanted=artists(expected)
+        val found=artists(actual)
+        val a=wanted.map { it.lowercase() }
+        val b=found.map { it.lowercase() }
+        val kind=when {
+            wanted.sorted()==found.sorted() -> "same"
+            a.sorted()==b.sorted() -> "case"
+            a.toSet()==b.toSet() -> "duplicates"
+            found.isEmpty() -> "empty"
+            else -> "different"
+        }
+        return "$kind expected=${wanted.size} actual=${found.size}"
+    }
+
+    // Only the Artist relation may differ from an otherwise known snapshot.
+    fun artistOnly(current:List<String>,expected:List<String>):Boolean {
+        if(current.size!=indexedFields.size || expected.size!=current.size) return false
+        val artist=indexedFields.indexOf("Artist")
+        return current[artist]!=expected[artist] && current.indices.all { i ->
+            i==artist || current[i]==expected[i] ||
+                (indexedFields[i] in setOf("Album artist","Composer","Genre") &&
+                    artists(current[i]).sorted()==artists(expected[i]).sorted())
+        }
     }
 
     fun unsupportedFormat(track:TagAuditTrack)=!track.filename.endsWith(".mp3",true)
