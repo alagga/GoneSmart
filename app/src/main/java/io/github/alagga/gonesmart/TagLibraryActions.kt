@@ -23,7 +23,6 @@ internal class TagLibraryActions(
 ) {
     data class Plan(val track:TagAuditTrack,val values:Map<String,String>,val origins:Map<String,String>)
     private data class Work(val label:String,val payload:JSONObject,val plan:Plan?=null,val receipt:JSONObject?=null)
-    private val cache=TagApplyPolicy.PreviewCache<Plan,Work>()
     @Volatile private var stopRequested=false
     fun stopAfterFile() { stopRequested=true }
     val applied=mutableMapOf<String,Map<String,String>>()
@@ -92,24 +91,6 @@ internal class TagLibraryActions(
         }.show()
     }
 
-    private data class Check(val plan:Plan,val edit:TagApplyPolicy.Edit,val request:JSONObject)
-    private fun previews(checks:List<Check>):List<JSONObject> {
-        if(checks.isEmpty()) return emptyList()
-        val payload=JSONObject().put("checks",JSONArray(checks.map { it.request }))
-        if(payload.toString().length<=TagApplyPolicy.MAX_PAYLOAD) {
-            val started=android.os.SystemClock.elapsedRealtime()
-            val result=JSONArray(call("library-previews",payload))
-            val ms=android.os.SystemClock.elapsedRealtime()-started
-            if(ms>=500) android.util.Log.i("GoneSmart","TagLibrary | preview batch files=${checks.size} ms=$ms")
-            if(result.length()==checks.size) return List(result.length()) { result.getJSONObject(it) }
-            check(result.length()==0)
-        }
-        // Large tags can exceed the IPC limit as a group. Split only reads.
-        if(checks.size==1) return listOf(JSONObject(call("library-review",checks.single().request)))
-        val split=checks.size/2
-        return previews(checks.take(split))+previews(checks.drop(split))
-    }
-
     private fun timedProgress(label:String,start:Long,done:Int,total:Int) {
         val elapsed=android.os.SystemClock.elapsedRealtime()-start
         val eta=if(done>=3 && done<total && elapsed>=1000L) {
@@ -123,24 +104,10 @@ internal class TagLibraryActions(
         post { progress(label+eta,done,total) }
     }
 
-    private val previewPrefs by lazy { activity.getSharedPreferences("tag-preview",0) }
-    private fun mode()=previewPrefs.getString("mode","Direct") ?: "Direct"
-
-    fun previewSettings() {
-        if(busy()) return
-        fun saveMode(value:String) { previewPrefs.edit().putString("mode",value).apply() }
-        dialog("Write mode · "+mode())
-            .setMessage("Direct starts after confirmation and checks each file as it goes.\n\nFast previews tags and samples the audio. Full previews the entire file. Use Full to detect changes between preview and writing.\n\nAll modes verify the complete file when writing and save the original tags.")
-            .setNeutralButton("Full") { _,_ -> saveMode("Full") }
-            .setNegativeButton("Fast") { _,_ -> saveMode("Fast") }
-            .setPositiveButton("Direct") { _,_ -> saveMode("Direct") }
-            .show()
-    }
-
     private fun direct(plans:List<Plan>) {
         val count=if(plans.size==1) "1 file" else plans.size.toString()+" files"
         dialog("Write tags to $count?")
-            .setMessage("Replace the selected tags with your changes? Files are checked as they are written. Unsafe changes are skipped. Original tags are backed up in Undo history.")
+            .setMessage("Replace the selected tags with your changes? Tags are checked in full and audio is sampled. Unsafe changes are skipped. Original tags are backed up in Undo history.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Write tags") { _,_->
                 val batch=uuid()
@@ -175,136 +142,7 @@ internal class TagLibraryActions(
 
     fun review(plans:List<Plan>) {
         if(busy() || plans.isEmpty()) return
-        val selectedMode=mode()
-        if(selectedMode=="Direct") return direct(plans)
-        val quick=selectedMode=="Fast"
-        val batch=uuid()
-        var reused=0
-        task("Checking selected files…",{
-            val current=mutableMapOf<String,Map<String,String>>()
-            val ready=mutableListOf<Work>()
-            val skipped=mutableListOf<String>()
-            var done=0
-            val start=android.os.SystemClock.elapsedRealtime()
-            post { progress("Checking files",0,plans.size) }
-            for(group in plans.chunked(TagApplyPolicy.PREVIEW_BATCH)) {
-                if(activity.isDestroyed || stopRequested) break
-                val checks=group.mapNotNull { plan ->
-                    val track=plan.track
-                    val cached=if(quick) null else cache.lookup(plan,android.os.SystemClock.elapsedRealtime())
-                    if(cached!=null) {
-                        val fresh=JSONObject(cached.payload.toString()).put("batch",batch).put("op",uuid())
-                        ready.add(cached.copy(payload=fresh))
-                        reused++
-                        return@mapNotNull null
-                    }
-                    try {
-                        val edit=TagApplyPolicy.Edit(track.key.toLong(),track.filename,
-                            track.testWriteProof ?: error("Only indexed MP3s are supported. Rescan if needed."),
-                            TagApplyPolicy.baseline(track),plan.values)
-                        val request=JSONObject().put("song",edit.id).put("batch",batch).put("op",uuid())
-                            .put("quickPreview",quick).put("edit",TagApplyJson.encode(listOf(edit))).put("origin",JSONObject(plan.origins).toString())
-                        guardRemixer(request,plan)
-                        Check(plan,edit,request)
-                    } catch(e:Exception) {
-                        val reason=when {
-                            !track.filename.endsWith(".mp3",true) -> "not-mp3"
-                            track.testWriteProof==null -> "missing-scan-identity"
-                            else -> "invalid-edit"
-                        }
-                        android.util.Log.i("GoneSmart","TagLibrary | preview skipped=$reason")
-                        skipped.add(track.filename+" · "+(e.message ?: "Cannot verify file"))
-                        null
-                    }
-                }
-                val results=previews(checks)
-                for((index,check) in checks.withIndex()) {
-                    val (plan,edit,request)=check
-                    val track=plan.track
-                    var verified=results[index]
-                    if(verified.has("blocked")) {
-                        val blocked=verified.getJSONObject("blocked")
-                        val allowed=edit.replacements.filterKeys { !blocked.has(it) }
-                        for(name in blocked.keys()) skipped.add(track.filename+" · "+name+" · "+blocked.getString(name))
-                        if(allowed.isEmpty()) continue
-                        val partial=edit.copy(replacements=allowed)
-                        request.put("edit",TagApplyJson.encode(listOf(partial)))
-                            .put("origin",JSONObject(plan.origins.filterKeys { it in allowed }).toString())
-                        verified=previews(listOf(Check(plan,partial,request))).single()
-                        if(verified.has("blocked")) {
-                            skipped.add(track.filename+" · Library changed. Scan again.")
-                            continue
-                        }
-                    }
-                    if(verified.has("error")) {
-                        skipped.add(track.filename+" · "+verified.getString("error"))
-                        continue
-                    }
-                    if(verified.optBoolean("current")) {
-                        val checked=TagApplyJson.decode(request.getString("edit")).single()
-                        current[checked.id.toString()]=checked.replacements
-                        continue
-                    }
-                    request.put("proof",verified.getString("proof")).put("checks",verified.getJSONObject("checks"))
-                    val raw=verified.getJSONObject("raw")
-                    val summary=plan.values.filterKeys { raw.has(it) }.entries.joinToString("\n") { (field,value) ->
-                        val previous=raw.getString(field)
-                        val idx=TagApplyPolicy.indexedFields.indexOf(field)
-                        val indexed=edit.indexed.getOrNull(idx)
-                        val difference=if(indexed!=null && indexed!=previous) " (GMMP: ${indexed.ifBlank { "empty" }})" else ""
-                        "$field · ${plan.origins[field]}\n${previous.ifBlank { "empty" }}$difference → ${value.ifEmpty { "remove" }}"
-                    }
-                    val work=Work(track.filename+" · "+verified.getString("format")+"\n"+track.folder+"\n"+summary,request,plan)
-                    ready.add(work)
-                    if(!quick && plan.values.keys.all { raw.has(it) })
-                        cache.remember(plan,work,android.os.SystemClock.elapsedRealtime())
-                }
-                done+=group.size
-                timedProgress("Checking files",start,done,plans.size)
-            }
-            android.util.Log.i("GoneSmart","TagLibrary | excluded=${skipped.size} current=${current.size} ready=${ready.size}")
-            android.util.Log.i("GoneSmart","TagLibrary | preview count=$done reused=$reused quick=$quick ms=${android.os.SystemClock.elapsedRealtime()-start}")
-            if(reused>0) {
-                val order=plans.mapIndexed { i,p -> p.track.key to i }.toMap()
-                ready.sortBy { order.getValue(checkNotNull(it.plan).track.key) }
-            }
-            Triple(ready,skipped,current)
-        },resolve={ result ->
-            clearResults()
-            if(!stopRequested) {
-                applied.putAll(result.third)
-                currentIds.addAll(applied.keys)
-            }
-            currentIds.toSet()
-        }) { (ready,skipped,current) ->
-            val resolved=if(current.isEmpty()) "" else "\nAlready up to date · ${current.size}"
-            val skippedFiles=plans.size-ready.size-current.size
-            if(stopRequested) info("Check stopped","No files were written. Your selection is kept.")
-            else if(ready.isEmpty()) info(if(skipped.isEmpty()) "Already up to date" else "No changes available","No files were written."+resolved+"\n"+skipped.take(20).joinToString("\n"))
-            else {
-                val count=if(ready.size==1) "1 file" else "${ready.size} files"
-                val skip=resolved+(if(skippedFiles==0) "" else "\nSkipped files · $skippedFiles") + if(skipped.isNotEmpty()) "\nSee Details for excluded tags." else ""
-                val note=if(quick) "\nFast preview · Audio sampled. Each file is fully read before writing."
-                    else if(reused>0) "\nRecent previews reused · $reused. Each file is checked again before writing." else ""
-                val confirmation=dialog("Write tags to $count?")
-                    .setMessage("Original tags are backed up automatically. You can restore them in Undo history."+skip+note)
-                    .setNegativeButton("Cancel",null)
-                    .setNeutralButton("Details",null)
-                    .setPositiveButton("Write tags") { _,_->execute("library-apply",ready) }.create()
-                confirmation.setOnShowListener {
-                    confirmation.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener {
-                        val entries=ready.map { it.label.substringBefore('\n') }+
-                            skipped.map { "Skipped · "+it }
-                        val list=dialog("Tag changes").setItems(entries.toTypedArray(),null)
-                            .setNegativeButton("Back",null).show()
-                        list.listView.setOnItemClickListener { _,_,index,_ ->
-                            info("Tag changes",ready.getOrNull(index)?.label ?: skipped[index-ready.size])
-                        }
-                    }
-                }
-                confirmation.show()
-            }
-        }
+        direct(plans)
     }
 
     private fun execute(command:String,work:List<Work>) {
@@ -329,7 +167,6 @@ internal class TagLibraryActions(
                 if(activity.isDestroyed || stopRequested) break
                 if(i==0) post { progress(label,0,work.size) }
                 try {
-                    w.plan?.let { cache.forget(it) }
                     w.receipt?.let { w.payload.put("receipt",TagTestTransaction.hash(TagLedger.encode(it))) }
                     val direct=command=="library-apply" && w.payload.optBoolean("direct")
                     if(direct) try {

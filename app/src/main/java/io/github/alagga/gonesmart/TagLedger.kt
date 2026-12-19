@@ -40,12 +40,21 @@ internal object TagLedger {
         remove("verifiedArtist")
         put("state","pending")
     }
+    fun region(record:JSONObject,after:Boolean):TagRegion? {
+        if(!record.has("regionV1")) return null
+        val bounds=record.getJSONArray("regionV1")
+        require(bounds.length()==4 && bounds.getLong(3) in listOf(0L,128L))
+        return TagRegion(bounds.getLong(if(after) 1 else 0),bounds.getLong(2),bounds.getInt(3))
+    }
     fun decode(bytes:ByteArray):JSONObject {
         require(bytes.size in 65..LIMIT+64)
         val data=bytes.copyOfRange(64,bytes.size)
         check(TagTestTransaction.hash(data)==String(bytes,0,64,Charsets.US_ASCII)) { "Damaged backup" }
         val record=JSONObject(data.toString(Charsets.UTF_8))
         require(record.getInt("version")==1)
+        val beforeRegion=region(record,false)
+        val afterRegion=region(record,true)
+        if(record.has("rangeHash") || record.has("ranges")) require(beforeRegion==afterRegion)
         listOf("op","source","batch").forEach { id(record.getString(it)) }
         require(record.getString("state") in setOf("pending","verified","reverted"))
         require(record.getLong("song")>0 && record.getString("filename").length in 1..512)

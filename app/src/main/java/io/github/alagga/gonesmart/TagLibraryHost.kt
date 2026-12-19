@@ -64,33 +64,6 @@ internal class TagLibraryHost(
 
     private companion object {
         val nativeLock=Any()
-        // Bound independent reads while allowing the next file to make
-        // progress when a removable-storage read stalls.
-        val removableReader=java.util.concurrent.Semaphore(2,true)
-        val handles=TagPreviewHandles()
-        // Only read-only previews enter this pool. No arbitrary subcommands.
-        val previews=java.util.concurrent.Executors.newFixedThreadPool(3) { task ->
-            Thread(task,"GoneSmart-Preview").apply { isDaemon=true }
-        }
-    }
-
-    private fun previewBatch(request:JSONObject):String {
-        val array=request.getJSONArray("checks")
-        require(array.length() in 1..TagApplyPolicy.PREVIEW_BATCH)
-        val items=List(array.length()) { array.getJSONObject(it).toString() }
-        val futures=items.map { raw ->
-            previews.submit(java.util.concurrent.Callable {
-                try { JSONObject(run("library-review",raw)) }
-                catch(e:Exception) {
-                    val message=if(e is IllegalStateException) e.message?.take(240) else null
-                    JSONObject().put("error",message ?: "Unsupported file or unavailable storage")
-                }
-            })
-        }
-        val response=JSONArray()
-        for(future in futures) response.put(future.get())
-        val result=response.toString()
-        return if(result.length<=TagApplyPolicy.MAX_PAYLOAD) result else "[]"
     }
 
     private fun verifyAlbum(before:Index, values:List<String>, names:Set<String>) {
@@ -121,7 +94,6 @@ internal class TagLibraryHost(
         fun summary()="ms total=${previous-start}$parts"
     }
 
-    private fun proof(file:File,hash:String)=TagTestTransaction.hash((file.path+"\u0000"+hash).toByteArray())
 
     private fun diagnostic(e:Exception):String {
         val frame=e.stackTrace.firstOrNull { it.className.startsWith("io.github.alagga.gonesmart.") }
@@ -132,28 +104,20 @@ internal class TagLibraryHost(
 
     fun run(command:String,raw:String):String {
         var staging=false
-        var liveInput:java.io.FileInputStream?=null
         return try {
-            process(command,raw,{ file ->
-                // Keep one reader alive across the short gaps between verification
-                // passes on removable storage. Never use it as identity evidence.
-                liveInput=runCatching { file.inputStream() }.getOrNull()
-            }) { staging=true }
+            process(command,raw) { staging=true }
         } catch(e:Exception) {
             log("$command failure="+diagnostic(e)+" staging="+staging)
             // Exceptions escaping staging (including unconfirmed recovery) stop the batch.
             if(command!="library-apply" || staging ||
                 (e !is IllegalArgumentException && e !is IllegalStateException)) throw e
             "skipped:"+(e.message?.take(180) ?: "Could not verify this track")
-        } finally {
-            try { liveInput?.close() } catch(_:java.io.IOException) { log("reader close failed") }
         }
     }
 
-    private fun process(command:String,raw:String,keepReader:(File)->Unit,beginStaging:()->Unit):String {
+    private fun process(command:String,raw:String,beginStaging:()->Unit):String {
         val clock=Timing()
         val request=JSONObject(raw)
-        if(command=="library-previews") return previewBatch(request)
         if(command=="library-sync") {
             var count=0
             for(dir in TagLedger.root(context).listFiles().orEmpty().filter { it.isDirectory && it.name.toLongOrNull()!=null }) {
@@ -199,8 +163,8 @@ internal class TagLibraryHost(
         val batch=TagLedger.id(request.getString("batch"))
         val undo=command=="library-undo"
         val direct=command=="library-apply" && request.optBoolean("direct",false)
-        val quick=!undo && request.optBoolean("quickPreview",false)
-        if(direct) require(!quick && !request.has("proof") && !request.has("checks"))
+        require(undo || direct && !request.has("proof") && !request.has("checks") && !request.has("quickPreview"))
+        var regional=true
         val excluded=JSONObject()
         fun result(state:String)=if(excluded.length()==0) state else
             "partial:"+JSONObject().put("state",state).put("excluded",excluded).toString()
@@ -227,6 +191,9 @@ internal class TagLibraryHost(
             check(before.albumId==last.getLong("album") || "album" in keys(last.namesOf("fields"))) {
                 "Album identity changed since this edit"
             }
+            regional=base.has("regionV1")
+            check(regional==last.has("regionV1"))
+            if(regional) check(old.sourceRegion==TagLedger.region(last,true))
             undoHash=last.getString("afterHash")
             check(base.getString("path")==file.path &&
                 Host.matches(before.values,last.values("after").toMutableList().apply {
@@ -250,7 +217,6 @@ internal class TagLibraryHost(
             rawOriginal=rawValues(old,fields)
             if("album" in keys(fields)) returnTo=original
         } else {
-            check(command=="library-review" || command=="library-apply")
             val edit=TagApplyJson.decode(request.getString("edit")).single()
             check(edit.id==song && edit.filename==file.name && Host.matches(before.values,edit.indexed)) {
                 "Indexed values changed. Rescan before writing."
@@ -262,18 +228,16 @@ internal class TagLibraryHost(
             val names=keys(requested)
             try { verifyAlbum(before,proposed,names) }
             catch(e:IllegalStateException) {
-                if((command!="library-review" && !direct) || "album" !in names) throw e
+                if("album" !in names) throw e
                 for(field in requested.intersect(setOf("Album","Album artist")))
                     excluded.put(field,e.message ?: "Album cannot be safely restored")
             }
             if("Year" in requested && (before.values[6].toIntOrNull() ?: 0) !in 1901..9999) {
-                check(command=="library-review" || direct) { "Original year cannot be restored safely" }
                 excluded.put("Year","Original year cannot be restored safely")
             }
             val blocked=excluded.keys().asSequence().toSet()
             if(blocked.isNotEmpty()) {
                 log("excluded="+blocked.joinToString(","))
-                if(!direct) return JSONObject().put("blocked",excluded).toString()
             }
             fields=TagApplyPolicy.allowedFields(requested,blocked)
             if(fields.isEmpty()) return "skipped:"+blocked.joinToString(" · ") { it+" · "+excluded.getString(it) }
@@ -288,7 +252,7 @@ internal class TagLibraryHost(
                 if(f=="Remixer" && request.has("remixerBefore")) {
                     check(value==request.getString("remixerBefore")) { "Remixer changed. Reopen All tags." }
                 }
-                rawOriginal.put(f,if(value.isEmpty() && command!="library-review") JSONObject.NULL else value)
+                rawOriginal.put(f,if(value.isEmpty()) JSONObject.NULL else value)
             }
             fun candidate():Mp3Stream {
                 val rawFields=indexed.mapIndexedNotNull { i,name -> replacements[name]?.let { Host.fields[i].key to it } }.toMap()
@@ -298,7 +262,7 @@ internal class TagLibraryHost(
                     val bytes=synchronized(nativeLock) { native.candidate(context,sample,rawFields,remix) { log("sample audio differs · projecting selected tags only") } }
                     return old.apply(TagDiagnosticId3.parse(bytes),frames(fields))
                 }
-                if(!direct || rawFields.isEmpty()) return build(false)
+                if(rawFields.isEmpty()) return build(false)
                 // No library mutation here. Fall back to the original decoder clip
                 // for native readers that need a longer track sample.
                 return try { build(true) } catch(e:Exception) {
@@ -307,39 +271,8 @@ internal class TagLibraryHost(
                     build(false)
                 }
             }
-            if(command=="library-review") {
-                clock.mark("tags")
-                if(Host.matches(before.values,values) && candidate().unchangedTags()) {
-                    val current=Host.index(owner,file)
-                    check(file.lastModified()==initialStamp && current.id==song && Host.matches(current.values,values))
-                    return JSONObject().put("current",true).toString()
-                }
-                val evidence=mutableMapOf<String,String>()
-                val removable=runCatching { android.os.Environment.isExternalStorageRemovable(file) }.getOrDefault(false)
-                if(removable) removableReader.acquire()
-                val digest=try {
-                    clock.mark("wait")
-                    if(quick) proof(file,old.reviewProof(initialStamp,evidence,old.quickContent()))
-                    else if(!removable) proof(file,old.reviewProof(initialStamp,evidence))
-                    else {
-                        val input=file.inputStream()
-                        try {
-                            val hash=Mp3Stream.hashStream(input)
-                            val result=proof(file,old.reviewProof(initialStamp,evidence,hash))
-                            handles.retain(batch,op,input)
-                            result
-                        } catch(t:Throwable) {
-                            input.close()
-                            throw t
-                        }
-                    }
-                } finally { if(removable) removableReader.release() }
-                clock.mark("sha")
-                if(clock.slow()) log("review "+clock.summary()+" bytes="+file.length()+" removable="+removable+" quick="+quick)
-                return JSONObject().put("format",old.format).put("proof",digest).put("raw",rawOriginal).put("checks",JSONObject(evidence)).toString()
-            }
             after=candidate()
-            if(direct && Host.matches(before.values,values) && after.unchangedTags()) {
+            if(Host.matches(before.values,values) && after.unchangedTags()) {
                 val current=Host.index(owner,file)
                 check(file.lastModified()==initialStamp && current.id==song && Host.matches(current.values,values))
                 return result("current")
@@ -356,33 +289,13 @@ internal class TagLibraryHost(
         }
         val patch=old.patch(frames(fields))
         clock.mark("prepare")
-        var quickContent:String?=null
-        val capture:((String)->Unit)?=if(quick) { value -> quickContent=value } else null
-        var retained=false
-        val timing=Mp3Stream.HashTiming()
-        if(direct && runCatching { android.os.Environment.isExternalStorageRemovable(file) }.getOrDefault(false))
-            keepReader(file)
-        val (hash,candidateHash)=try {
-            after.verifiedHashes(frames(fields),patch,timing,capture)
-        } finally {
-            if(!undo && !quick && !direct) retained=handles.release(op)
-        }
+        val (hash,candidateHash)=if(regional) after.verifiedRegions(frames(fields),patch)
+            else after.verifiedHashes(frames(fields),patch)
         if(undo) {
             check(hash==undoHash) { "File changed since this edit" }
             if(remaining.isEmpty()) check(candidateHash==restoredHash) { "Cannot reconstruct original file exactly" }
         }
         clock.mark("sha")
-        if(!undo && !direct) {
-            val evidence=mutableMapOf<String,String>()
-            val digest=proof(file,old.reviewProof(initialStamp,evidence,if(quick) checkNotNull(quickContent) else hash))
-            if(request.getString("proof")!=digest) {
-                val previous=request.optJSONObject("checks")
-                val differences=evidence.filter { (name,value) -> previous?.optString(name)!=value }.keys
-                log("preview mismatch="+differences.joinToString(",").ifEmpty { "path-or-request" })
-                error("File changed after confirmation. Scan again before retrying.")
-            }
-            if(hash==candidateHash && Host.matches(before.values,values)) return "current"
-        }
         if(direct && hash==candidateHash && Host.matches(before.values,values)) return result("current")
         val peers=Host.peerHash(owner,before)
         val r=JSONObject().put("version",1).put("op",op).put("batch",batch).put("source",source).put("step",step)
@@ -393,10 +306,14 @@ internal class TagLibraryHost(
             .put("stamp",initialStamp).put("beforeHash",hash).put("afterHash",candidateHash)
             .put("patch",Base64.getEncoder().encodeToString(patch))
             .put("rawBefore",rawOriginal).put("rawAfter",rawValues(after,fields))
-            .put("origin",if(undo) "undo" else if(direct) {
+            .put("origin",if(undo) "undo" else {
                 val origins=JSONObject(request.getString("origin"))
                 JSONObject().apply { fields.forEach { put(it,origins.optString(it)) } }.toString().take(512)
-            } else request.getString("origin").take(512))
+            })
+        if(regional) r.put("regionV1",JSONArray(listOf(after.sourceRegion.prefix,after.outputRegion.prefix,
+            after.sourceRegion.audioBytes,after.sourceRegion.tail.toLong())))
+        val inputRegion=TagLedger.region(r,false)
+        val outputRegion=TagLedger.region(r,true)
         beginStaging()
         val j=journal(root,r,file)
         check(j.dir.mkdirs()) { "Cannot create local backup" }
@@ -427,11 +344,11 @@ internal class TagLibraryHost(
             Host.verifyStats(j,before,recent,::log)
             check(file.lastModified()==initialStamp && recent.copy(stats=before.stats)==before && Host.peerHash(owner,before)==peers) { "Library changed during staging" }
             started=true
-            val patched=outside && ranges?.commit(file,hash,candidateHash,stamp,mark=clock::mark)==true
+            val patched=outside && ranges?.commit(file,hash,candidateHash,stamp,region=inputRegion,mark=clock::mark)==true
             if(patched) clock.mark("rangeReadback")
-            else if(hash!=candidateHash) after.replace(hash,candidateHash,stamp)
-            else check(Mp3Stream.hash(file)==hash) { "File changed before index update" }
-            clock.mark("replace")
+            else if(hash!=candidateHash) after.replace(hash,candidateHash,stamp,regional)
+            else check((inputRegion?.hash(file) ?: Mp3Stream.hash(file))==hash) { "File changed before index update" }
+            clock.mark(if(patched) "ranges" else if(hash!=candidateHash) "copy" else "indexOnly")
             if(names.isNotEmpty() && !Host.matches(before.values,values)) {
                 val atWrite=Host.index(owner,file)
                 Host.verifyStats(j,before,atWrite,::log)
@@ -459,7 +376,7 @@ internal class TagLibraryHost(
             check(Host.peerHash(owner,before)==peers) { "Other album tracks changed" }
             check(file.lastModified()==stamp) { "File timestamp changed" }
             clock.mark("indexCheck")
-            check(Mp3Stream.hash(file)==candidateHash) { "File verification failed" }
+            check((outputRegion?.hash(file) ?: Mp3Stream.hash(file))==candidateHash) { "File verification failed" }
             clock.mark("finalRead")
             if(!outside || !absentFromQueue(song,file)) runCatching { probe.sample("library-after"); log(probe.summary()) }
             verifiedArtist?.let { spelling ->
@@ -490,8 +407,8 @@ internal class TagLibraryHost(
         verifiedArtist?.let { r.put("verifiedArtist",it) }
         finish(root,r,"verified")
         clock.mark("finish")
-        log("$command "+clock.summary()+" bytes="+file.length()+" retained="+retained+" quick="+quick+" direct="+direct+
-            " audioReadMs="+timing.readNanos/1_000_000+" audioDigestMs="+timing.digestNanos/1_000_000)
+        log("$command "+clock.summary()+" bytes="+file.length()+
+            " scope="+(if(regional) "regions-v1" else "legacy")+" tagBytes="+(after.outputRegion.prefix+after.outputRegion.tail))
         return result(if(verifiedArtist!=null) "verified-case" else "verified")
     }
 
@@ -501,8 +418,15 @@ internal class TagLibraryHost(
     private fun journal(root:File,r:JSONObject,file:File) = TagTestTransaction.Journal(
         File(root,TagLedger.id(r.getString("op"))),file,r.getLong("song"),
         r.getString("beforeHash"),r.getString("afterHash"),r.getLong("stamp"))
-    private fun restoreBytes(now:Mp3Stream,r:JSONObject) = now.restore(
-        frames(r.namesOf("fields")),Base64.getDecoder().decode(r.getString("patch")),r.getString("beforeHash"))
+    private fun restoreBytes(now:Mp3Stream,r:JSONObject):Mp3Stream {
+        val plan=now.restorePlan(frames(r.namesOf("fields")),Base64.getDecoder().decode(r.getString("patch")))
+        val region=TagLedger.region(r,false)
+        if(region!=null) check(plan.outputRegion==region)
+        check((if(region==null) plan.hash() else plan.regionHash())==r.getString("beforeHash")) {
+            "Cannot reconstruct original tags"
+        }
+        return plan
+    }
     private fun finish(root:File,r:JSONObject,state:String) {
         val bytes=TagLedger.encode(r.put("state",state))
         TagLedger.save(root,bytes)
@@ -521,7 +445,9 @@ internal class TagLibraryHost(
         val after=r.values("after")
         val names=keys(r.namesOf("fields"))
         val known=Host.matches(current.values,before.values) || submitted && Host.matches(current.values,after)
-        val hash=Mp3Stream.hash(file)
+        val original=TagLedger.region(r,false)
+        val layout=if(original!=null && original.length!=file.length()) TagLedger.region(r,true) else original
+        val hash=layout?.hash(file) ?: Mp3Stream.hash(file)
         if(!known) {
             check(submitted && "artist" in names && current.albumId==before.albumId &&
                 current.albumYear==before.albumYear && current.albumArt==before.albumArt &&
@@ -551,7 +477,7 @@ internal class TagLibraryHost(
             "File or library changed during recovery."
         }
         if(hash==j.candidateHash && hash!=j.originalHash) {
-            restoreBytes(Mp3Stream.open(file),r).replace(hash,j.originalHash,j.timestamp)
+            restoreBytes(Mp3Stream.open(file),r).replace(hash,j.originalHash,j.timestamp,original!=null)
         } else if(hash!=j.originalHash) {
             check((r.has("ranges") || r.has("rangeHash")) && !submitted) { "File changed externally. Recovery stopped." }
             val image=File(j.dir,"ranges.bin")
@@ -560,7 +486,7 @@ internal class TagLibraryHost(
                 TagLedger.atomic(image,bytes)
                 TagTestTransaction.hash(bytes)
             }
-            TagRangeUpdate(image,digest).commit(file,j.originalHash,j.candidateHash,j.timestamp,recover=true)
+            TagRangeUpdate(image,digest).commit(file,j.originalHash,j.candidateHash,j.timestamp,recover=true,region=original)
         }
         Mp3Stream.open(file)
         if(!Host.matches(current.values,before.values) || current.albumId!=before.albumId) {
@@ -569,7 +495,7 @@ internal class TagLibraryHost(
         }
         native.refresh(file)
         check(Host.awaitIndex(owner,j,before,before.values,true,::log))
-        check(Host.peerHash(owner,before)==r.getString("peers") && Mp3Stream.hash(file)==j.originalHash)
+        check(Host.peerHash(owner,before)==r.getString("peers") && (original?.hash(file) ?: Mp3Stream.hash(file))==j.originalHash)
         finish(root,r,"reverted")
         return null
     }
