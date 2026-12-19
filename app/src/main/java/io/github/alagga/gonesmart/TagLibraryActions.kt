@@ -292,7 +292,7 @@ internal class TagLibraryActions(
                                 .setPositiveButton("Restore original") { _,_ ->
                                     w.payload.put("artistApproval",response.getString("token"))
                                     execute(command,listOf(w))
-                                }.show()
+                                }.showHistory()
                         }
                         return@operation
                     }
@@ -351,6 +351,8 @@ internal class TagLibraryActions(
         }
     }
 
+    private fun AlertDialog.Builder.showHistory()=historyUi.showHistory(create())
+
     // Opening Solved must not trigger a GMMP read or reset the list position.
     fun fileHistory(row:TagReviewSession.Row,openTags:()->Unit) {
         if(busy()) return
@@ -363,7 +365,7 @@ internal class TagLibraryActions(
         val view=ScrollView(activity).apply { addView(content) }
         val window=dialog("File history").setView(view)
             .setNeutralButton("All tags") { _,_ -> openTags() }
-            .setNegativeButton("Close",null).show()
+            .setNegativeButton("Close",null).showHistory()
         content.addView(skin.text(track.filename,16f,LibraryToolUi.TEXT,true))
         content.addView(skin.text(track.folder,12f))
         val loading=skin.text("Reading saved changes…")
@@ -396,7 +398,7 @@ internal class TagLibraryActions(
                     for(event in change.events) {
                         val card=LinearLayout(activity).apply {
                             orientation=LinearLayout.VERTICAL
-                            background=skin.rounded(LibraryToolUi.SURFACE)
+                            background=skin.rounded(LibraryToolUi.BG,10)
                             setPadding(skin.dp(12),skin.dp(8),skin.dp(12),skin.dp(10))
                         }
                         val kind=when {
@@ -469,7 +471,7 @@ internal class TagLibraryActions(
             val all=TagLedger.entries(root).map { TagLedger.read(root,it.nameWithoutExtension) }
             TagFileHistory.batches(TagFileHistory.changes(all))
         }) { batches ->
-            if(batches.isEmpty()) info("Undo history","No changes recorded here. After reinstalling GoneSmart, use Tag backups to retrieve missing undo records.")
+            if(batches.isEmpty()) dialog("Undo history").setMessage("No changes recorded here. After reinstalling GoneSmart, use Tag backups to retrieve missing undo records.").setPositiveButton("OK",null).showHistory()
             else overview(batches)
         }
     }
@@ -492,7 +494,6 @@ internal class TagLibraryActions(
                     append("\n").append(badge(state,it))
                 }
                 if(group.size==1) append("\n").append(first.base.getString("filename"))
-                else append("\n").append(historyUi.reviewLabel("›","View files",LibraryToolUi.ACCENT))
             }
             rows.add(HistoryRow(label) {
                 if(group.size==1) details(first) { overview(batches) }
@@ -500,20 +501,20 @@ internal class TagLibraryActions(
             })
         }
         val title=if(pending.isEmpty()) "Undo history" else "Undo history · "+pending.size+" to check"
-        dialog(title).setAdapter(historyUi.rows(rows) { it.label }) { _,i -> rows[i].open() }
-            .setNegativeButton("Close",null).show()
+        dialog(title).setAdapter(historyUi.historyRows(rows) { it.label }) { _,i -> rows[i].open() }
+            .setNegativeButton("Close",null).showHistory()
     }
 
     private fun batch(entries:List<History>,back:()->Unit) {
         val active=entries.filter { it.available }
         val builder=dialog("Changes · "+entries.size+" files")
-            .setAdapter(historyUi.rows(entries) { trackLine(it) }) { _,i ->
+            .setAdapter(historyUi.historyRows(entries) { trackLine(it) }) { _,i ->
                 details(entries[i]) { batch(entries,back) }
             }
             .setOnCancelListener { back() }.setNegativeButton("Back") { _,_->back() }
         if(active.isNotEmpty() && entries.none { it.pending })
             builder.setPositiveButton("Undo batch ("+active.size+")") { _,_-> confirm(active.map { it to it.fields }) { batch(entries,back) } }
-        builder.show()
+        builder.showHistory()
     }
 
     private fun details(h:History,back:(()->Unit)?=null) {
@@ -531,13 +532,13 @@ internal class TagLibraryActions(
                 .setPositiveButton("Recover") { _,_->
                     val request=JSONObject().put("op",r.getString("op")).put("song",r.getLong("song"))
                     execute("library-recover",listOf(Work(h.label,request,receipt=r)))
-                }.show()
+                }.showHistory()
             return
         }
         fun difference(f:String)=f+"\n"+TagFileHistory.difference(h.base,f)
         if(!h.available) {
             val note=if(h.status==Status.ROLLED_BACK) "Attempt rolled back. No action needed." else "Original tags restored."
-            builder.setMessage(header+"\n\n"+note+"\n\n"+names.joinToString("\n\n",transform=::difference)).show()
+            builder.setMessage(header+"\n\n"+note+"\n\n"+names.joinToString("\n\n",transform=::difference)).showHistory()
             return
         }
         val active=names.filter { it in h.fields }
@@ -570,7 +571,7 @@ internal class TagLibraryActions(
             }
             body.addView(check)
         }
-        window.show()
+        historyUi.showHistory(window)
     }
 
     private fun confirm(targets:List<Pair<History,Set<String>>>,back:(()->Unit)?=null) {
@@ -585,6 +586,6 @@ internal class TagLibraryActions(
         }
         dialog("Undo selected changes?").setMessage("Restore these fields from history. If a file has changed, the operation stops.\n\n"+
             actions.joinToString("\n\n") { it.label })
-            .setOnCancelListener { back?.invoke() }.setNegativeButton("Cancel") { _,_->back?.invoke() }.setPositiveButton("Undo") { _,_->execute("library-undo",actions) }.show()
+            .setOnCancelListener { back?.invoke() }.setNegativeButton("Cancel") { _,_->back?.invoke() }.setPositiveButton("Undo") { _,_->execute("library-undo",actions) }.showHistory()
     }
 }
