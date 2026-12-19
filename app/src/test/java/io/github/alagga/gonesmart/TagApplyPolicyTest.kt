@@ -11,6 +11,15 @@ class TagApplyPolicyTest {
     private fun rejected(block:()->Unit) {
         try { block(); fail("Expected validation failure") } catch (_:IllegalArgumentException) { }
     }
+    @Test fun directApplyCanOnlyNarrowTheConfirmedFields() {
+        val fields=setOf("Artist","Year","Album","Album artist")
+        assertEquals(fields,TagApplyPolicy.allowedFields(fields,emptySet()))
+        assertEquals(setOf("Artist"),TagApplyPolicy.allowedFields(fields,setOf("Year","Album artist")))
+        assertEquals(setOf("Artist","Year"),TagApplyPolicy.allowedFields(fields,setOf("Album")))
+        assertTrue(TagApplyPolicy.allowedFields(setOf("Year"),setOf("Year")).isEmpty())
+        rejected { TagApplyPolicy.allowedFields(fields,setOf("Title")) }
+        rejected { TagApplyPolicy.allowedFields(setOf("Path"),emptySet()) }
+    }
     @Test fun recoveryRequiresIsolatedArtistConflict() {
         val actual=baseline.toMutableList().apply { set(1,"Other") }
         assertTrue(TagApplyPolicy.artistOnly(actual,baseline))
