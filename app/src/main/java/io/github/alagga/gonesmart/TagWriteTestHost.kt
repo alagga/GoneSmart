@@ -201,7 +201,7 @@ internal object TagWriteTestHost {
         if(advanced.isNotEmpty()) log("playback advanced="+advanced.joinToString(",")+" | retained")
     }
 
-    internal fun awaitIndex(owner:Any,j:TagTestTransaction.Journal,before:Index,values:List<String>,restore:Boolean,log:(String)->Unit):Boolean {
+    internal fun awaitIndex(owner:Any,j:TagTestTransaction.Journal,before:Index,values:List<String>,restore:Boolean,log:(String)->Unit,artistCase:((List<String>)->Boolean)?=null):Boolean {
         var last:Index?=null
         // Poll early for quick native updates and check once at the full four-second deadline.
         for(delay in longArrayOf(0,100,200,300,400,500,500,500,500,500,500)) {
@@ -210,8 +210,9 @@ internal object TagWriteTestHost {
             last=current
             if(current!=null) verifyStats(j,before,current,log)
             if(current!=null &&
-                matches(current.values,values) && (!restore || current.albumId==before.albumId &&
-                    current.albumYear==before.albumYear && current.albumArt==before.albumArt)) {
+                (!restore || current.albumId==before.albumId && current.albumYear==before.albumYear &&
+                    current.albumArt==before.albumArt) &&
+                (matches(current.values,values) || artistCase?.invoke(current.values)==true)) {
                 log("indexed fields=ALL PASS | identity/stats=PASS"+if(restore) " | original album=PASS" else "")
                 return true
             }

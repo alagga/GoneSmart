@@ -1,5 +1,7 @@
 package io.github.alagga.gonesmart
 
+import android.text.SpannableStringBuilder
+import io.github.alagga.gonesmart.TagFileHistory.Status
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import io.github.alagga.gonesmart.TagFileHistory.Change as History
@@ -21,7 +23,7 @@ internal class TagLibraryActions(
     private val progress:(String,Int,Int)->Unit, private val finish:(String,Set<String>)->Unit
 ) {
     data class Plan(val track:TagAuditTrack,val values:Map<String,String>,val origins:Map<String,String>)
-    private data class Work(val label:String,val payload:JSONObject,val plan:Plan?=null)
+    private data class Work(val label:String,val payload:JSONObject,val plan:Plan?=null,val receipt:JSONObject?=null)
     private val cache=TagApplyPolicy.PreviewCache<Plan,Work>()
     @Volatile private var stopRequested=false
     fun stopAfterFile() { stopRequested=true }
@@ -272,6 +274,7 @@ internal class TagLibraryActions(
                 if(i==0) post { progress(label,0,work.size) }
                 try {
                     w.plan?.let { cache.forget(it) }
+                    w.receipt?.let { w.payload.put("receipt",TagTestTransaction.hash(TagLedger.encode(it))) }
                     val state=call(command,w.payload)
                     if(command=="library-recover" && state.startsWith("artist-review:")) {
                         val response=JSONObject(state.removePrefix("artist-review:"))
@@ -301,7 +304,8 @@ internal class TagLibraryActions(
                         continue
                     }
                     val current=command=="library-apply" && state=="current"
-                    check(current || state=="verified" || state=="reverted")
+                    val nativeCase=command=="library-apply" && state=="verified-case"
+                    check(current || nativeCase || state=="verified" || state=="reverted")
                     if(current) {
                         currentCount++
                         currentIds.add(w.payload.getLong("song").toString())
@@ -314,9 +318,13 @@ internal class TagLibraryActions(
                             receipt.namesOf("fields")==w.payload.namesOf("fields"))
                         restored[receipt.getLong("song").toString()]=receipt
                     }
-                    if(command=="library-apply" && (state=="verified" || current)) {
+                    if(command=="library-apply" && (state=="verified" || nativeCase || current)) {
                         val edit=TagApplyJson.decode(w.payload.getString("edit")).single()
-                        applied[edit.id.toString()]=edit.replacements
+                        applied[edit.id.toString()]=if(nativeCase) {
+                            val receipt=TagLedger.read(root,w.payload.getString("op"))
+                            check(receipt.getLong("song")==edit.id && receipt.getString("state")=="verified")
+                            edit.replacements+("Artist" to receipt.getString("verifiedArtist"))
+                        } else edit.replacements
                     }
                     if(command=="library-recover" && state=="reverted") {
                         revertedIds.add(w.payload.getLong("song").toString())
@@ -397,7 +405,12 @@ internal class TagLibraryActions(
                             event.getInt("step")>0 -> "Restored"
                             else -> "Updated"
                         }
-                        card.addView(skin.text(kind+" · "+date.format(Date(event.getLong("time"))),13f,LibraryToolUi.SECONDARY,true))
+                        card.addView(skin.text(kind+" · "+date.format(Date(event.getLong("time"))),13f,when(kind) {
+                            "Interrupted" -> red
+                            "Rolled back" -> amber
+                            "Updated" -> green
+                            else -> LibraryToolUi.SECONDARY
+                        },true))
                         for(field in event.namesOf("fields")) {
                             card.addView(skin.text(field,14f,LibraryToolUi.ACCENT,true))
                             card.addView(skin.text(TagFileHistory.difference(event,field),14f,LibraryToolUi.TEXT))
@@ -425,80 +438,153 @@ internal class TagLibraryActions(
         }
     }
 
+    private val red=0xFFFF5C68.toInt()
+    private val amber=0xFFFFC857.toInt()
+    private val green=0xFF4CC96A.toInt()
+    private val historyUi by lazy { LibraryToolUi(activity) }
+    private val date by lazy { DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT) }
+    private fun time(h:History)=date.format(Date(h.base.getLong("time")))
+    private fun badge(status:Status,count:Int?=null):CharSequence {
+        val n=count?.let { "$it " }.orEmpty()
+        return when(status) {
+            Status.INTERRUPTED -> historyUi.reviewLabel("! ",n+"Interrupted",red)
+            Status.ROLLED_BACK -> historyUi.reviewLabel("↶",n+"Rolled back",amber)
+            Status.AVAILABLE -> historyUi.reviewLabel("✓",if(count==null) "Can undo" else n+"available",green)
+            Status.RESTORED -> historyUi.reviewLabel("↩",n+"Restored",LibraryToolUi.SECONDARY)
+        }
+    }
+
+    private fun trackLine(h:History)=SpannableStringBuilder().apply {
+        append(badge(h.status))
+        if(h.pending) append(" · Check now")
+        if(h.base.has("verifiedArtist")) append(" · GMMP artist casing")
+        append("\n").append(h.base.getString("filename"))
+        val fields=if(h.available) h.fields else h.last.namesOf("fields")
+        append("\n").append(historyUi.reviewLabel("·",fields.joinToString(),LibraryToolUi.SECONDARY))
+    }
+
+    private data class HistoryRow(val label:CharSequence,val open:()->Unit)
     fun history() {
         task("Reading tag history…",{
             val all=TagLedger.entries(root).map { TagLedger.read(root,it.nameWithoutExtension) }
-            TagFileHistory.changes(all).groupBy { it.base.getString("batch") }.values.toList()
+            TagFileHistory.batches(TagFileHistory.changes(all))
         }) { batches ->
             if(batches.isEmpty()) info("Undo history","No changes recorded here. After reinstalling GoneSmart, use Tag backups to retrieve missing undo records.")
-            else {
-                val titles=batches.map { batch ->
-                    val date=DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(Date(batch.last().base.getLong("time")))
-                    val pending=batch.count { it.pending }
-                    val active=batch.count { available(it) }
-                    "$date · $active of ${batch.size} available"+(if(pending>0) " · $pending interrupted" else "")+"\n"+batch.first().label
-                }
-                dialog("Undo history").setItems(titles.toTypedArray()) { _,i -> batch(batches[i]) }
-                    .setNegativeButton("Close",null).show()
-            }
+            else overview(batches)
         }
     }
 
-    private fun available(h:History) = h.available
-    private fun batch(entries:List<History>) {
-        val active=entries.filter(::available)
-        val titles=entries.map { h ->
-            val state=when {
-                h.pending -> "Check interrupted change"
-                available(h) -> h.fields.joinToString()
-                else -> "Restored"
-            }
-            h.label+"\n"+state
+    private fun overview(batches:List<List<History>>) {
+        val rows=mutableListOf<HistoryRow>()
+        val pending=batches.flatMap { it.filter { h -> h.pending } }
+        for(h in pending) {
+            rows.add(HistoryRow(trackLine(h).append("\n").append(time(h))) {
+                details(h) { overview(batches) }
+            })
         }
-        val builder=dialog("Choose a track").setItems(titles.toTypedArray()) { _,i -> details(entries[i]) }
-            .setNegativeButton("Back") { _,_->history() }
-        if(active.isNotEmpty()) builder.setPositiveButton("Undo batch") { _,_-> confirm(active.map { it to it.fields }) }
+        for(group in batches) {
+            if(group.size==1 && group.first().pending) continue
+            val first=group.minByOrNull { it.base.getLong("time") } ?: continue
+            val counts=group.groupingBy { it.status }.eachCount()
+            val label=SpannableStringBuilder().apply {
+                append(time(first)).append(" · ").append(if(group.size==1) "1 file" else group.size.toString()+" files")
+                for(state in Status.values()) counts[state]?.let {
+                    append("\n").append(badge(state,it))
+                }
+                if(group.size==1) append("\n").append(first.base.getString("filename"))
+                else append("\n").append(historyUi.reviewLabel("›","View files",LibraryToolUi.ACCENT))
+            }
+            rows.add(HistoryRow(label) {
+                if(group.size==1) details(first) { overview(batches) }
+                else batch(group) { overview(batches) }
+            })
+        }
+        val title=if(pending.isEmpty()) "Undo history" else "Undo history · "+pending.size+" to check"
+        dialog(title).setAdapter(historyUi.rows(rows) { it.label }) { _,i -> rows[i].open() }
+            .setNegativeButton("Close",null).show()
+    }
+
+    private fun batch(entries:List<History>,back:()->Unit) {
+        val active=entries.filter { it.available }
+        val builder=dialog("Changes · "+entries.size+" files")
+            .setAdapter(historyUi.rows(entries) { trackLine(it) }) { _,i ->
+                details(entries[i]) { batch(entries,back) }
+            }
+            .setOnCancelListener { back() }.setNegativeButton("Back") { _,_->back() }
+        if(active.isNotEmpty() && entries.none { it.pending })
+            builder.setPositiveButton("Undo batch ("+active.size+")") { _,_-> confirm(active.map { it to it.fields }) { batch(entries,back) } }
         builder.show()
     }
 
-    private fun details(h:History) {
+    private fun details(h:History,back:(()->Unit)?=null) {
+        val names=h.base.namesOf("fields").toList()
+        val title=SpannableStringBuilder().append(badge(h.status))
+        val header=h.label+"\n"+time(h)
+        val builder=AlertDialog.Builder(activity).setTitle(title)
+            .setOnCancelListener { back?.invoke() }
+            .setNegativeButton(if(back==null) "Close" else "Back") { _,_->back?.invoke() }
         if(h.pending) {
             val r=h.last
-            dialog("Recover interrupted change?").setMessage(h.label+"\nCheck the last operation and roll back any unfinished changes. A verified change will be kept.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Recover") { _,_->
+            val changes=r.namesOf("fields").joinToString("\n\n") { it+" · "+TagFileHistory.difference(r,it) }
+            builder.setMessage(header+"\n\nAttempted changes\n"+changes+
+                "\n\nCheck this file and restore its previous state if unfinished. A verified change will be kept.")
+                .setPositiveButton("Recover") { _,_->
                     val request=JSONObject().put("op",r.getString("op")).put("song",r.getLong("song"))
-                        .put("receipt",TagTestTransaction.hash(TagLedger.encode(r)))
-                    execute("library-recover",listOf(Work(h.label,request)))
+                    execute("library-recover",listOf(Work(h.label,request,receipt=r)))
                 }.show()
             return
         }
-        val names=h.base.namesOf("fields").toList()
-        val labels=names.map { f ->
-            "$f · ${TagFileHistory.difference(h.base,f)}"+(if(!available(h) || f !in h.fields) " · restored" else "")
+        fun difference(f:String)=f+"\n"+TagFileHistory.difference(h.base,f)
+        if(!h.available) {
+            val note=if(h.status==Status.ROLLED_BACK) "Attempt rolled back. No action needed." else "Original tags restored."
+            builder.setMessage(header+"\n\n"+note+"\n\n"+names.joinToString("\n\n",transform=::difference)).show()
+            return
         }
-        if(!available(h)) { info(h.label,labels.joinToString("\n")); return }
-        val indices=names.indices.filter { names[it] in h.fields }
-        val chosen=BooleanArray(indices.size) { true }
-        dialog(h.label).setMultiChoiceItems(indices.map { labels[it] }.toTypedArray(),chosen) { _,i,on -> chosen[i]=on }
+        val active=names.filter { it in h.fields }
+        val chosen=active.toMutableSet()
+        val previous=names.filterNot { it in h.fields }
+        val restored=if(previous.isEmpty()) "" else "\nRestored · "+previous.joinToString()
+        val body=LinearLayout(activity).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(historyUi.dp(18),historyUi.dp(6),historyUi.dp(18),historyUi.dp(6))
+            addView(historyUi.text(header+restored,13f))
+            addView(historyUi.text("Select tags to undo",15f,LibraryToolUi.TEXT,true))
+        }
+        val window=builder.setView(ScrollView(activity).apply { addView(body) })
             .setPositiveButton("Review undo") { _,_->
-                val fields=indices.filterIndexed { i,_ -> chosen[i] }.map { names[it] }.toSet()
-                if(fields.isNotEmpty()) confirm(listOf(h to fields))
-            }.setNegativeButton("Cancel",null).show()
+                if(chosen.isNotEmpty()) confirm(listOf(h to chosen.toSet())) { details(h,back) }
+            }.create()
+        for(field in active) {
+            val check=android.widget.CheckBox(activity).apply {
+                text=difference(field)
+                textSize=14f
+                setTextColor(LibraryToolUi.TEXT)
+                buttonTintList=android.content.res.ColorStateList.valueOf(LibraryToolUi.ACCENT)
+                minimumHeight=historyUi.dp(48)
+                setPadding(historyUi.dp(8),historyUi.dp(10),0,historyUi.dp(10))
+                isChecked=true
+                setOnCheckedChangeListener { _,on ->
+                    if(on) chosen.add(field) else chosen.remove(field)
+                    window.getButton(android.content.DialogInterface.BUTTON_POSITIVE).isEnabled=chosen.isNotEmpty()
+                }
+            }
+            body.addView(check)
+        }
+        window.show()
     }
 
-    private fun confirm(targets:List<Pair<History,Set<String>>>) {
+    private fun confirm(targets:List<Pair<History,Set<String>>>,back:(()->Unit)?=null) {
         val actions=targets.map { (h,fields) ->
             val request=JSONObject().put("op",uuid()).put("song",h.base.getLong("song"))
                 .put("source",h.base.getString("op")).put("batch",h.base.getString("batch"))
                 .put("revision",h.last.getString("op")).put("fields",JSONArray(fields.toList()))
-                .put("receipt",TagTestTransaction.hash(TagLedger.encode(h.base)))
             val preview=if(targets.size==1) fields.joinToString("\n") { field ->
                 field+" · "+TagFileHistory.difference(h.base,field,reverse=true)
             } else fields.joinToString()
-            Work(h.label+"\n"+preview,request)
+            Work(h.label+"\n"+preview,request,receipt=h.base)
         }
         dialog("Undo selected changes?").setMessage("Restore these fields from history. If a file has changed, the operation stops.\n\n"+
             actions.joinToString("\n\n") { it.label })
-            .setNegativeButton("Cancel",null).setPositiveButton("Undo") { _,_->execute("library-undo",actions) }.show()
+            .setOnCancelListener { back?.invoke() }.setNegativeButton("Cancel") { _,_->back?.invoke() }.setPositiveButton("Undo") { _,_->execute("library-undo",actions) }.show()
     }
 }

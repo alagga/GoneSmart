@@ -5,7 +5,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import org.json.JSONObject
 
-/** A write-ahead record is immutable except for a single transition to a terminal state.
+/** A write-ahead record is immutable except for its terminal state and verified GMMP capitalization.
  * Transfers and archives have bounded, length-prefixed records with independent checksums. */
 internal object TagLedger {
     const val LIMIT = 150000
@@ -36,6 +36,10 @@ internal object TagLedger {
         require(data.size in 1..LIMIT)
         return TagTestTransaction.hash(data).toByteArray()+data
     }
+    fun pendingImage(record:JSONObject)=JSONObject(record.toString()).apply {
+        remove("verifiedArtist")
+        put("state","pending")
+    }
     fun decode(bytes:ByteArray):JSONObject {
         require(bytes.size in 65..LIMIT+64)
         val data=bytes.copyOfRange(64,bytes.size)
@@ -54,6 +58,11 @@ internal object TagLedger {
         for(key in listOf("beforeHash","afterHash","peers")) require(record.getString(key).matches(Regex("[a-f0-9]{64}")))
         for(key in listOf("rawBefore","rawAfter")) require(record.getJSONObject(key).keys().asSequence().toSet()==fields)
         for(key in listOf("before","after")) require(record.getJSONArray(key).length()==TagApplyPolicy.indexedFields.size)
+        if(record.has("verifiedArtist")) {
+            require(record.getString("state")=="verified" && record.getInt("step")==0 && "Artist" in fields)
+            require(TagApplyPolicy.nativeCase(record.getJSONArray("after").getString(1),
+                record.getJSONObject("rawAfter").getString("Artist"),record.getString("verifiedArtist")))
+        }
         require(record.getJSONArray("stats").length()==TagPlaybackPolicy.columns.size)
         require(java.util.Base64.getDecoder().decode(record.getString("patch")).size in 13..61000)
         return record
@@ -78,7 +87,7 @@ internal object TagLedger {
             if(target.readBytes().contentEquals(bytes)) return
             val old=read(dir,key)
             check(old.getString("state")=="pending" && r.getString("state")!="pending")
-            check(canonical(old.put("state",r.getString("state")))==canonical(r)) { "History conflict" }
+            check(canonical(old)==canonical(pendingImage(r))) { "History conflict" }
         }
         atomic(target,bytes)
     }

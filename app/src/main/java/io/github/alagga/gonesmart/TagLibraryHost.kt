@@ -173,7 +173,7 @@ internal class TagLibraryHost(
         check(before.id==song)
         if(command=="library-recover") {
             val r=TagLedger.read(root,op)
-            check(TagTestTransaction.hash(TagLedger.encode(JSONObject(r.toString()).put("state","pending")))==request.getString("receipt"))
+            check(TagTestTransaction.hash(TagLedger.encode(TagLedger.pendingImage(r)))==request.getString("receipt"))
             check(r.getString("path")==file.path && r.getLong("song")==song)
             if(r.getString("state")=="pending") {
                 checkQueue(song,file)
@@ -215,7 +215,9 @@ internal class TagLibraryHost(
             }
             undoHash=last.getString("afterHash")
             check(base.getString("path")==file.path &&
-                Host.matches(before.values,last.values("after"))) { "File or indexed tags changed since this edit" }
+                Host.matches(before.values,last.values("after").toMutableList().apply {
+                    if(last.has("verifiedArtist")) set(1,last.getString("verifiedArtist"))
+                })) { "File or indexed tags changed since this edit" }
             val previous=journal(root,last,file)
             Host.verifyStats(previous,baseline(last),before,::log)
             fields=request.namesOf("fields")
@@ -367,6 +369,7 @@ internal class TagLibraryHost(
             throw e
         }
         clock.mark("backup")
+        var verifiedArtist:String?=null
         var started=false
         val probe=TagPlaybackProbe(context,owner,queue,song,file.path,::log)
         try {
@@ -391,7 +394,14 @@ internal class TagLibraryHost(
             clock.mark("job")
             native.refresh(file)
             val expected=returnTo?.copy(stats=before.stats) ?: before
-            if(!Host.awaitIndex(owner,j,expected,values,returnTo!=null || "album" !in names,::log)) {
+            val allowCase:((List<String>)->Boolean)?=if(undo || "Artist" !in fields) null else { actual ->
+                val ok=TagApplyPolicy.artistOnly(actual,values) &&
+                    TagApplyPolicy.nativeCase(values[1],r.getJSONObject("rawAfter").optString("Artist"),actual[1]) &&
+                    backup.size+actual[1].toByteArray().size*6+64<TagLedger.LIMIT
+                if(ok) verifiedArtist=actual[1]
+                ok
+            }
+            if(!Host.awaitIndex(owner,j,expected,values,returnTo!=null || "album" !in names,::log,allowCase)) {
                 val actual=Host.index(owner,file).values
                 if(TagApplyPolicy.artistOnly(actual,values)) {
                     log("artist mismatch "+TagApplyPolicy.artistDifference(values[1],actual[1]))
@@ -403,6 +413,14 @@ internal class TagLibraryHost(
             check(file.lastModified()==stamp) { "File timestamp changed" }
             check(Mp3Stream.hash(file)==candidateHash) { "File verification failed" }
             if(!outside || !absentFromQueue(song,file)) runCatching { probe.sample("library-after"); log(probe.summary()) }
+            verifiedArtist?.let { spelling ->
+                val confirmed=Host.index(owner,file)
+                Host.verifyStats(j,before,confirmed,::log)
+                check(confirmed.values[1]==spelling && Host.matches(confirmed.values,
+                    values.toMutableList().apply { set(1,spelling) }) &&
+                    TagApplyPolicy.nativeCase(values[1],Mp3Stream.open(file).display("TPE1"),spelling))
+                log("verified native artist capitalization with exact MP3 credits")
+            }
             clock.mark("verify")
         } catch(e:Exception) {
             log("write stopped: "+e.javaClass.simpleName)
@@ -420,10 +438,11 @@ internal class TagLibraryHost(
             }
             error("Change failed. Original file and index verified after rollback.")
         } finally { probe.close() }
+        verifiedArtist?.let { r.put("verifiedArtist",it) }
         finish(root,r,"verified")
         clock.mark("finish")
         log("$command "+clock.summary()+" bytes="+file.length()+" retained="+retained)
-        return "verified"
+        return if(verifiedArtist!=null) "verified-case" else "verified"
     }
 
     private fun rawValues(s:Mp3Stream,fields:Set<String>) = JSONObject().apply {

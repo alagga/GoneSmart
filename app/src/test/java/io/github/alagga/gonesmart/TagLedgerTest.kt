@@ -21,6 +21,40 @@ class TagLedgerTest {
             .put("stats",JSONArray(List(8) { 0 })).put("patch",Base64.getEncoder().encodeToString(ByteArray(13)))
             .put("rawBefore",JSONObject().put("Title","old")).put("rawAfter",JSONObject().put("Title","new"))
     }
+    @Test fun nativeCapitalizationKeepsOriginalReceiptAndExactUndoBaseline() {
+        val root=Files.createTempDirectory("artist").toFile()
+        try {
+            val r=record().put("fields",JSONArray(listOf("Artist"))).put("remaining",JSONArray(listOf("Artist")))
+                .put("rawBefore",JSONObject().put("Artist","old")).put("rawAfter",JSONObject().put("Artist","new"))
+            val bytes=TagLedger.encode(r)
+            TagLedger.save(root,bytes)
+            r.put("state","verified").put("verifiedArtist","NEW")
+            TagLedger.save(root,TagLedger.encode(r))
+            val saved=TagLedger.read(root,r.getString("op"))
+            assertArrayEquals(bytes,TagLedger.encode(TagLedger.pendingImage(saved)))
+            assertEquals("old → new\nGMMP · old → NEW",TagFileHistory.difference(saved,"Artist"))
+            assertThrows(IllegalArgumentException::class.java) {
+                TagLedger.decode(TagLedger.encode(saved.put("verifiedArtist","Other")))
+            }
+            assertTrue(TagApplyPolicy.nativeCase("A; B","A; B","B; a"))
+            assertFalse(TagApplyPolicy.nativeCase("A; B","a; B","B; a"))
+            assertFalse(TagApplyPolicy.nativeCase("A; B","A; B","A; B; B"))
+            assertFalse(TagApplyPolicy.nativeCase("A; B","A; B","A"))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun interruptedFirstAndRollbackDistinctFromUndo() {
+        val pending=record()
+        val reverted=record().put("state","reverted").put("batch",pending.getString("batch"))
+        val verified=record().put("state","verified").put("time",9999)
+        val restored=record().put("state","verified").put("remaining",JSONArray())
+        val groups=TagFileHistory.batches(TagFileHistory.changes(listOf(verified,reverted,restored,pending)))
+        assertEquals(listOf(TagFileHistory.Status.INTERRUPTED,TagFileHistory.Status.ROLLED_BACK),
+            groups.first().map { it.status })
+        assertEquals(TagFileHistory.Status.AVAILABLE,groups[1].single().status)
+        assertEquals(TagFileHistory.Status.RESTORED,groups[2].single().status)
+    }
+
     @Test fun pendingSurvivesRestartThenExactlyOneTerminalState() {
         val root=Files.createTempDirectory("ledger").toFile()
         try {

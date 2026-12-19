@@ -18,7 +18,7 @@ internal object TagApplyPolicy {
         }
         fun forget(key:K) { entries.remove(key) }
     }
-    const val PREVIEW_BATCH = 6
+    const val PREVIEW_BATCH = 10
     const val MAX_TRACKS = 2
     const val MAX_PAYLOAD = 100_000
     val indexedFields = listOf("Title","Artist","Album","Album artist","Composer","Genre","Year")
@@ -39,6 +39,14 @@ internal object TagApplyPolicy {
     }
 
     private fun artists(text:String)=text.split(';').map(String::trim).filter(String::isNotEmpty)
+    // Only the native relation may choose a different capitalization.
+    // The projected MP3 must contain every requested credit with exact spelling.
+    fun nativeCase(expected:String,raw:String,actual:String):Boolean {
+        val wanted=artists(expected)
+        if(wanted.isEmpty() || wanted!=artists(raw) || actual.length>4096) return false
+        val names=wanted.map { it.lowercase() }
+        return names.distinct().size==names.size && names.sorted()==artists(actual).map { it.lowercase() }.sorted()
+    }
     fun sameArtistNames(expected:String,actual:String):Boolean {
         val wanted=artists(expected).map { it.lowercase() }.toSet()
         return wanted.isNotEmpty() && wanted==artists(actual).map { it.lowercase() }.toSet()
