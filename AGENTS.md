@@ -24,6 +24,10 @@ Before working on the ID3 Tag Checker, shared metadata normalization or Date Add
 
 For ID3 name recognition, use the live GMMP artist and album-artist relations plus bounded local recording/credit evidence. Never ship a hardcoded whitelist or alias list of individual performers or groups. Unknown compounds remain review when the catalogue cannot establish their identity. Run the actual production-policy JVM replay against identical private export inputs, inspect changed Safe proposals and regressions before build, and never commit the private catalogue.
 
+### Companion dialogs
+
+Use `CompanionDialogBuilder` for all companion AppCompat alerts, including those created before `show()`. Use one dark SURFACE window with a single outer radius, theme margins, 24 dp inset hairlines and wrapping text. Keep list rows flat and at least 48 dp high. Use the shared history rows with trailing chevrons for drill-down lists, text plus color for states and standard selection controls for choices. No tiled rounded cards against gray dialog chrome. Preserve Back, Cancel, keyboard focus, disabled controls and long labels. Check compact screens and large font sizes. Full-screen tools and stories keep their own layout. System pickers and GMMP-owned dialogs keep their host theme.
+
 ### Mandatory companion UI consistency
 
 - Companion activities are portrait-only (manifest); do not introduce landscape-specific layouts. GMMP itself remains unrestricted. For library scans use exact determinate progress whenever the count is available; preserve the unknown-count fallback. Use explicit bounded result exports, never per-track routine log spam.

@@ -291,6 +291,41 @@ class Mp3StreamTest {
         assertEquals(setOf("content"),first.keys.filter { first[it]!=next[it] }.toSet())
     }
 
+    @Test fun quickPreviewMatchesStreamingWindowsWithoutChangingEitherFullHash()=testFile { file ->
+        for(v in listOf(0,2,3,4)) for(size in listOf(4100,49152,49153,1048579)) {
+            file.writeBytes(fixture(v)+ByteArray(size-audio.size) { (it%197).toByte() }+legacy("Old",true))
+            val old=Mp3Stream.open(file)
+            val projected=old.apply(native(),ids)
+            var seen=""
+            val pair=projected.verifiedHashes(ids,old.patch(ids)) { seen=it }
+            assertEquals(old.quickContent(),seen)
+            assertEquals(Mp3Stream.hash(file),pair.first)
+            assertEquals(projected.hash(),pair.second)
+            assertNotEquals(old.reviewProof(file.lastModified()),old.reviewProof(file.lastModified(),content=seen))
+        }
+    }
+
+    @Test fun quickPreviewChecksBothTagsAndThreeAudioRegionsButOnlyFullHashCoversGaps()=testFile { file ->
+        val bytes=fixture(4)+ByteArray(1024*1024)+legacy("Old",true)
+        file.writeBytes(bytes)
+        val stamp=file.lastModified()
+        val old=Mp3Stream.open(file)
+        val quick=old.quickContent()
+        val full=Mp3Stream.hash(file)
+        for(pos in listOf(21,1000,bytes.size/2,bytes.size-500,bytes.size-100,200000)) {
+            val changed=bytes.clone()
+            changed[pos]=(changed[pos].toInt() xor 1).toByte()
+            file.writeBytes(changed)
+            assertTrue(file.setLastModified(stamp))
+            val live=Mp3Stream.open(file)
+            if(pos==200000) assertEquals(quick,live.quickContent())
+            else assertNotEquals(quick,live.quickContent())
+            val pair=live.apply(native(),ids).verifiedHashes(ids,live.patch(ids))
+            assertNotEquals(full,pair.first)
+            assertEquals(Mp3Stream.hash(file),pair.first)
+        }
+    }
+
     @Test fun stableAcrossNewFileKeyButRejectMiddleAudioChange()=testFile { file ->
         val bytes=fixture(4)+ByteArray(200000)
         file.writeBytes(bytes)

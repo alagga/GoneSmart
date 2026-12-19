@@ -75,7 +75,8 @@ internal class Mp3Stream private constructor(
         // Android's native SHA provider consume blocks without a heap copy.
         private val buffers=java.util.concurrent.ArrayBlockingQueue<ByteBuffer>(2)
         private fun absorb(channel:FileChannel,start:Long,length:Long,
-                           original:MessageDigest,projected:MessageDigest?=null) {
+                           original:MessageDigest,projected:MessageDigest?=null,
+                           sample:AudioSample?=null) {
             val block=buffers.poll() ?: ByteBuffer.allocateDirect(512*1024)
             try {
                 channel.position(start)
@@ -86,6 +87,7 @@ internal class Mp3Stream private constructor(
                     val n=channel.read(block)
                     if(n<=0) throw EOFException("Incomplete audio read")
                     block.flip()
+                    sample?.accept(length-left,block)
                     original.update(block)
                     if(projected!=null) {
                         block.rewind()
@@ -360,6 +362,46 @@ internal class Mp3Stream private constructor(
         }
     }
 
+    // Opt-in preview only. Every tag byte (including artwork) and up to
+    // 48 KiB of audio are bound to approval. Apply still hashes both entire
+    // images. Capture these same windows from that pass without extra reads.
+    private class AudioSample(length:Long) {
+        val windows=if(length<=49152L) listOf(0L until length) else {
+            val center=length/2
+            listOf(0L until 16384L,center-8192L until center+8192L,length-16384L until length)
+        }
+        private val hash=MessageDigest.getInstance("SHA-256")
+        fun accept(offset:Long,block:ByteBuffer) {
+            for(range in windows) {
+                val start=maxOf(offset,range.first)
+                val end=minOf(offset+block.remaining(),range.last+1)
+                if(start>=end) continue
+                val view=block.duplicate()
+                view.position(block.position()+(start-offset).toInt())
+                view.limit(block.position()+(end-offset).toInt())
+                hash.update(view)
+            }
+        }
+        fun finish(prefix:String,tail:ByteArray)="sample-v1/"+digest {
+            it.write(prefix.toByteArray())
+            it.write(hash.digest())
+            it.write(tail)
+        }
+    }
+
+    fun quickContent():String=RandomAccessFile(source,"r").use { f ->
+        check(f.length()==audioEnd+legacy.size)
+        val prefix=digest { copy(f,0,audio,it,ByteArray(65536)) }
+        val sample=AudioSample(audioEnd-audio)
+        for(range in sample.windows) {
+            val bytes=read(f,audio+range.first,(range.last-range.first+1).toInt())
+            sample.accept(range.first,ByteBuffer.wrap(bytes))
+        }
+        val tail=read(f,audioEnd,legacy.size)
+        check(tail.contentEquals(legacy) && f.length()==audioEnd+legacy.size)
+        sample.finish(prefix,tail)
+    }
+
     // Do not bind a confirmation to Android's transient fileKey. The host
     // also binds the canonical path and song. Reuse the raw apply digest.
     fun reviewProof(stamp:Long,parts:MutableMap<String,String>?=null,content:String=hash(source)):String {
@@ -392,7 +434,8 @@ internal class Mp3Stream private constructor(
         }
     }
 
-    fun verifiedHashes(ids:Set<String>,patch:ByteArray):Pair<String,String> {
+    fun verifiedHashes(ids:Set<String>,patch:ByteArray,quickResult:((String)->Unit)?=null):Pair<String,String> {
+        val sample=if(quickResult!=null) AudioSample(audioEnd-audio) else null
         val undo=inverse(ids,patch)
         val raw=stream()
         val candidate=stream()
@@ -413,14 +456,16 @@ internal class Mp3Stream private constructor(
                     raw.write(b,off,len); originalPrefix.write(b,off,len)
                 }
             },buffer)
-            check(originalPrefix.finish()==digest { undo.prefix(f,it,buffer,window) }) {
+            val prefixHash=originalPrefix.finish()
+            check(prefixHash==digest { undo.prefix(f,it,buffer,window) }) {
                 "Cannot reconstruct original file exactly"
             }
             prefix(f,candidate,buffer,window)
-            absorb(f.channel,audio,audioEnd-audio,raw.messageDigest,candidate.messageDigest)
+            absorb(f.channel,audio,audioEnd-audio,raw.messageDigest,candidate.messageDigest,sample)
             check(f.length()==audioEnd+legacy.size) { "Source size changed" }
             val tail=read(f,audioEnd,legacy.size)
             check(tail.contentEquals(undo.legacy)) { "Cannot reconstruct original file exactly" }
+            quickResult?.invoke(checkNotNull(sample).finish(prefixHash,tail))
             raw.write(tail)
             candidate.write(legacy)
         }

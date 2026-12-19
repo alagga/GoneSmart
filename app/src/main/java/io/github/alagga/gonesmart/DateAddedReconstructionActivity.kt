@@ -107,7 +107,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         filter = CompanionActionButtons.selector(this, "All results") {
             val counts = filterCounts()
             val labels = Array<CharSequence>(4) { i -> styledFilter(i, " (" + counts[i] + ")") }
-            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Filter results")
+            CompanionDialogBuilder(this).setTitle("Filter results")
                 .setSingleChoiceItems(labels, filterIndex) { dialog, index ->
                     dialog.dismiss(); filterIndex = index; renderResults()
                 }.setNegativeButton("Cancel", null).show()
@@ -133,7 +133,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         if (results.visibility == android.view.View.VISIBLE) {
             showSetup()
         } else if (task != null) {
-            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Cancel scan?")
+            CompanionDialogBuilder(this).setTitle("Cancel scan?")
                 .setNegativeButton("Keep checking", null)
                 .setPositiveButton("Leave") { _, _ -> cancelWork(); finish() }.show()
         } else finish()
@@ -256,7 +256,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
                 (if (group.start == current.batch.start) " · earliest candidate" else "") +
                 (if (group.start == current.largestCandidate.start) " · largest batch" else "")
         }
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle("Detected mass imports · earliest first")
             .setMultiChoiceItems(labels.toTypedArray(), checked) { _, i, selected -> checked[i] = selected }
             .setNegativeButton("Cancel", null)
@@ -279,7 +279,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         val selected = chosenStarts.toSet()
         val mode = if (personal.isChecked) "PERSONAL" else "RELEASE"
         val useFallback = fallback.isChecked
-        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Export complete date review?")
+        CompanionDialogBuilder(this).setTitle("Export complete date review?")
             .setMessage("Includes local music paths, indexed years, timestamps and all proposed dates. Only share with people you trust.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Export") { _, _ ->
@@ -307,7 +307,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
     }
 
     private fun showProposal(row: DateAddedReconstruction.Proposal) {
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle(row.track.title)
             .setMessage(row.track.artist + "\n" + row.track.filename + "\n\nCurrent date added\n" +
                 dateTime(row.track.dateAdded!!) + "\n\nProposed date added\n" +

@@ -191,6 +191,7 @@ internal class TagLibraryHost(
         clock.mark("open")
         val batch=TagLedger.id(request.getString("batch"))
         val undo=command=="library-undo"
+        val quick=!undo && request.optBoolean("quickPreview",false)
         val fields:Set<String>
         val values:List<String>
         val after:Mp3Stream
@@ -287,7 +288,8 @@ internal class TagLibraryHost(
                 if(removable) removableReader.acquire()
                 val digest=try {
                     clock.mark("wait")
-                    if(!removable) proof(file,old.reviewProof(initialStamp,evidence))
+                    if(quick) proof(file,old.reviewProof(initialStamp,evidence,old.quickContent()))
+                    else if(!removable) proof(file,old.reviewProof(initialStamp,evidence))
                     else {
                         val input=file.inputStream()
                         try {
@@ -302,7 +304,7 @@ internal class TagLibraryHost(
                     }
                 } finally { if(removable) removableReader.release() }
                 clock.mark("sha")
-                if(clock.slow()) log("review "+clock.summary()+" bytes="+file.length()+" removable="+removable)
+                if(clock.slow()) log("review "+clock.summary()+" bytes="+file.length()+" removable="+removable+" quick="+quick)
                 return JSONObject().put("format",old.format).put("proof",digest).put("raw",rawBefore).put("checks",JSONObject(evidence)).toString()
             }
             after=candidate()
@@ -318,11 +320,13 @@ internal class TagLibraryHost(
         }
         val patch=old.patch(frames(fields))
         clock.mark("prepare")
+        var quickContent:String?=null
+        val capture:((String)->Unit)?=if(quick) { value -> quickContent=value } else null
         var retained=false
         val (hash,candidateHash)=try {
-            after.verifiedHashes(frames(fields),patch)
+            after.verifiedHashes(frames(fields),patch,capture)
         } finally {
-            if(!undo) retained=handles.release(op)
+            if(!undo && !quick) retained=handles.release(op)
         }
         if(undo) {
             check(hash==undoHash) { "File changed since this edit" }
@@ -331,7 +335,7 @@ internal class TagLibraryHost(
         clock.mark("sha")
         if(!undo) {
             val evidence=mutableMapOf<String,String>()
-            val digest=proof(file,old.reviewProof(initialStamp,evidence,hash))
+            val digest=proof(file,old.reviewProof(initialStamp,evidence,if(quick) checkNotNull(quickContent) else hash))
             if(request.getString("proof")!=digest) {
                 val previous=request.optJSONObject("checks")
                 val differences=evidence.filter { (name,value) -> previous?.optString(name)!=value }.keys
@@ -441,7 +445,7 @@ internal class TagLibraryHost(
         verifiedArtist?.let { r.put("verifiedArtist",it) }
         finish(root,r,"verified")
         clock.mark("finish")
-        log("$command "+clock.summary()+" bytes="+file.length()+" retained="+retained)
+        log("$command "+clock.summary()+" bytes="+file.length()+" retained="+retained+" quick="+quick)
         return if(verifiedArtist!=null) "verified-case" else "verified"
     }
 

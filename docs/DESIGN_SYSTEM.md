@@ -191,3 +191,7 @@ Creation-dialog input chrome must already have GMMP's current Aesthetic accent b
 Folder-creation fallback dialogs reuse MaterialDialogs' native input/action views. The GMMP/Aesthetic live `!mainColorAccent` is authoritative for focused input underline, cursor, TextInputLayout stroke, and enabled action-button text for the **entire visible lifetime** of the dialog. A bounded first-frame or N-draw correction is insufficient because Aesthetic can rewrite the focused state on a later user tap.
 
 The Cancel action is the existing MaterialDialogs `md_button_negative` view with GMMP's current `cancel` resource text. Do not synthesize a custom button or hard-code a translation/color. Keep the library's existing negative-action listener/auto-dismiss behavior and disabled-state styling.
+
+### Companion dialogs
+
+Use `CompanionDialogBuilder` for all companion AppCompat alerts, including those created before `show()`. Use one dark SURFACE window with a single outer radius, theme margins, 24 dp inset hairlines and wrapping text. Keep list rows flat and at least 48 dp high. Use the shared history rows with trailing chevrons for drill-down lists, text plus color for states and standard selection controls for choices. No tiled rounded cards against gray dialog chrome. Preserve Back, Cancel, keyboard focus, disabled controls and long labels. Check compact screens and large font sizes. Full-screen tools and stories keep their own layout. System pickers and GMMP-owned dialogs keep their host theme.

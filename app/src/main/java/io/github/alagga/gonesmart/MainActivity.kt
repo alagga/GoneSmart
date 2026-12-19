@@ -31,7 +31,6 @@ import android.widget.ScrollView
 import android.widget.Space
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
 import com.google.android.material.button.MaterialButton
@@ -119,7 +118,7 @@ class MainActivity : AppCompatActivity() {
             if (granted) {
                 startDiagnosticRecording()
             } else {
-                AlertDialog.Builder(this)
+                CompanionDialogBuilder(this)
                     .setTitle("Notification required")
                     .setMessage(
                         "Continuous recording needs a visible Android notification so you can see " +
@@ -708,7 +707,7 @@ class MainActivity : AppCompatActivity() {
     private fun showRecommendationModeDialog(current: RecommendationMode) {
         val modes = arrayOf("Smart (recommended)", "Custom")
         val checked = if (current == RecommendationMode.SMART) 0 else 1
-        AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle("Recommendation mode")
             .setSingleChoiceItems(modes, checked) { dialog, which ->
                 val selected = if (which == 0) RecommendationMode.SMART else RecommendationMode.CUSTOM
@@ -821,7 +820,7 @@ class MainActivity : AppCompatActivity() {
         val values = RecommendationVariety.entries
         val labels = arrayOf("Off", "Balanced (recommended)", "High")
         val checked = values.indexOf(current).coerceAtLeast(0)
-        AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle("Recommendation variety")
             .setSingleChoiceItems(labels, checked) { dialog, which ->
                 val selected = values[which]
@@ -876,7 +875,7 @@ class MainActivity : AppCompatActivity() {
         val values = PlaylistSizeWeighting.entries
         val labels = arrayOf("Off", "Balanced (recommended)", "Strong")
         val checked = values.indexOf(current).coerceAtLeast(0)
-        AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle("Large-playlist weighting")
             .setSingleChoiceItems(labels, checked) { dialog, which ->
                 val selected = values[which]
@@ -1680,7 +1679,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun requireDiagnosticAccess(): Boolean {
         if (GoneSmartDiagnosticCapture.hasLogAccess(this)) return true
-        AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle("Enable detailed GMMP logs")
             .setMessage(
                 "Android restricts access to other apps' Logcat data. Choose how to grant " +
@@ -1733,7 +1732,7 @@ class MainActivity : AppCompatActivity() {
     private fun confirmDiagnosticBufferChange() {
         if (diagnosticBufferBusy) return
         if (!GoneSmartDiagnosticCapture.rootCaptureApproved(this)) {
-            AlertDialog.Builder(this)
+            CompanionDialogBuilder(this)
                 .setTitle("Root access required")
                 .setMessage(
                     "Changing Android's system-wide Logcat buffer requires root. " +
@@ -1758,7 +1757,7 @@ class MainActivity : AppCompatActivity() {
                     val main = buffers.getValue("main").sizeBytes
                     val savedOriginal = GoneSmartDiagnosticCapture.previousMainBufferBytes(this)
                     if (savedOriginal != null && savedOriginal != main) {
-                        AlertDialog.Builder(this)
+                        CompanionDialogBuilder(this)
                             .setTitle("Restore state still active")
                             .setMessage(
                                 "GoneSmart saved ${LogcatBufferPolicy.format(savedOriginal)} " +
@@ -1769,7 +1768,7 @@ class MainActivity : AppCompatActivity() {
                             .setPositiveButton("OK", null)
                             .show()
                     } else if (main >= LogcatBufferPolicy.TARGET_MAIN_BYTES) {
-                        AlertDialog.Builder(this)
+                        CompanionDialogBuilder(this)
                             .setTitle("Already at least 8 MiB")
                             .setMessage(
                                 "Android already uses ${LogcatBufferPolicy.format(main)} for " +
@@ -1782,7 +1781,7 @@ class MainActivity : AppCompatActivity() {
                             "The original size cannot be safely saved for restoration."
                         ))
                     } else {
-                        AlertDialog.Builder(this)
+                        CompanionDialogBuilder(this)
                             .setTitle("Increase Android main Logcat buffer?")
                             .setMessage(
                                 "Current main buffer: ${LogcatBufferPolicy.format(main)}.\n" +
@@ -1824,7 +1823,7 @@ class MainActivity : AppCompatActivity() {
                     val applied = GoneSmartDiagnosticCapture.appliedMainBufferBytes(this)
                     val state = LogcatBufferPolicy.restoreState(previous, applied, current)
                     if (state == LogcatBufferPolicy.RestoreState.CHANGED_EXTERNALLY) {
-                        AlertDialog.Builder(this)
+                        CompanionDialogBuilder(this)
                             .setTitle("Main buffer changed elsewhere")
                             .setMessage(
                                 "GoneSmart last applied ${LogcatBufferPolicy.format(applied!!)}, " +
@@ -1857,7 +1856,7 @@ class MainActivity : AppCompatActivity() {
                                 "Restore the saved original " +
                                 "${LogcatBufferPolicy.format(previous)}?"
                     }
-                    AlertDialog.Builder(this)
+                    CompanionDialogBuilder(this)
                         .setTitle(if (legacy) "Restore size saved by older build?"
                             else "Restore main Logcat buffer?")
                         .setMessage("$explanation\n\nSystem/crash buffers will remain unchanged.")
@@ -1929,7 +1928,7 @@ class MainActivity : AppCompatActivity() {
         if (GoneSmartDiagnosticCapture.rootCaptureApproved(this)) {
             val previous = GoneSmartDiagnosticCapture.previousMainBufferBytes(this)
             if (previous != null) {
-                AlertDialog.Builder(this)
+                CompanionDialogBuilder(this)
                     .setTitle("Leave the enlarged Logcat buffer active?")
                     .setMessage(
                         "Disabling diagnostic root access will not undo the system-wide " +
@@ -1954,7 +1953,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun confirmRootDiagnosticGrant() {
         if (diagnosticGrantBusy) return
-        AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle("Enable privileged diagnostic logging?")
             .setMessage(
                 "GoneSmart will ask Magisk/SuperSU for root access. It will verify the root identity " +
@@ -1994,7 +1993,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showNonRootDiagnosticSetup() {
-        AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle("Enable logs without root")
             .setMessage(
                 "No PC (Android 11+): Install Shizuku and start it through Android's " +
@@ -2104,7 +2103,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showDiagnosticError(error: Throwable) {
         Log.w("GoneSmartDiagnostics", "Diagnostic action failed", error)
-        AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle("Diagnostic capture unavailable")
             .setMessage(error.message ?: "Unable to capture logs. Please check ADB permission and try again.")
             .setPositiveButton("OK", null)
@@ -2150,7 +2149,7 @@ class MainActivity : AppCompatActivity() {
                 .apply()
         }
 
-        AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle("GMMP automatic updates")
             .setView(content)
             .setPositiveButton("Got it") { _, _ -> acknowledgeIfRequested() }
@@ -2270,7 +2269,7 @@ class MainActivity : AppCompatActivity() {
         try {
             startActivity(intent)
         } catch (_: ActivityNotFoundException) {
-            AlertDialog.Builder(this)
+            CompanionDialogBuilder(this)
                 .setTitle("Obtainium is not installed")
                 .setMessage("Obtainium can track GoneSmart's GitHub Releases and install signed updates. Install Obtainium first or add the GoneSmart repository URL manually.")
                 .setPositiveButton("Get Obtainium") { _, _ -> openUrl("https://github.com/ImranR98/Obtainium/releases/latest") }
