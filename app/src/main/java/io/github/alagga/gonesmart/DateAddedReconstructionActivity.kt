@@ -19,6 +19,9 @@ import java.util.concurrent.Future
 
 /** Explicit, read-only chronology preview. No database or file mutation. */
 class DateAddedReconstructionActivity : AppCompatActivity() {
+    private lateinit var panel:LibraryPanel
+    private val resumeState get()=getSharedPreferences("library-resume",MODE_PRIVATE)
+    private val permission=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
     private val worker = Executors.newSingleThreadExecutor()
     private var task: Future<*>? = null
     private var generation = 0
@@ -90,8 +93,11 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
             visibility = android.view.View.GONE
         }
         root.addView(chooseBatches)
-        cancel = skin.button("Cancel") { cancelWork() }.apply { visibility = android.view.View.GONE }
+        cancel = skin.button("Cancel") { panel.job?.command("Cancel") ?: cancelWork() }.apply { visibility = android.view.View.GONE }
+        val pause=skin.button("Pause") {}
+        root.addView(pause)
         root.addView(cancel)
+        panel=LibraryPanel(this,pause,cancel)
         status = skin.text("Ready to scan", 14f, LibraryToolUi.TEXT, true)
         root.addView(status)
         progress = skin.progress()
@@ -127,9 +133,11 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         modes.setOnCheckedChangeListener { _, _ -> fallback.isEnabled = personal.isChecked; preview() }
         fallback.setOnCheckedChangeListener { _, _ -> preview() }
         setContentView(screen)
+        if(resumeState.getBoolean("date",false) && LibraryOperation.jobs.isEmpty()) startScan()
     }
 
     private fun navigateBack() {
+        if(panel.job!=null) { moveTaskToBack(true); return }
         if (results.visibility == android.view.View.VISIBLE) {
             showSetup()
         } else if (task != null) {
@@ -190,6 +198,10 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
     private fun date(value: Long) = Instant.ofEpochMilli(value).atZone(zone).toLocalDate().toString()
 
     private fun startScan() {
+        if(panel.job!=null) return
+        if(android.os.Build.VERSION.SDK_INT>=33 && !OnlineAuditNotification.permitted(this))
+            permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        resumeState.edit().putBoolean("date",true).apply()
         showSetup()
         val token = ++generation
         task?.cancel(true)
@@ -202,26 +214,32 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         list.adapter = null
         scan.isEnabled = false
         setBusy(true)
+        val op=panel.begin("Date Added · Find imports") { cancelWork() }
         status.text = "Reading current GMMP library and available file timestamps…"
         task = worker.submit {
             val result = runCatching {
                 val tracks = TagAuditLiveLibrary.request(applicationContext, chronology = true) { label, done, total ->
+                    op.progress("Reading GMMP",done,total)
                     runOnUiThread {
                         if (token == generation && !isDestroyed && !isFinishing) {
                             status.text = label; skin.progress(progress, done, total)
                         }
                     }
                 }
+                op.await()
+                op.progress("Detecting imports",0,0)
                 runOnUiThread { if (token == generation && !isDestroyed) {
                     status.text = "Detecting mass imports…"; skin.progress(progress, 0, 0)
                 } }
-                tracks to DateAddedReconstruction.detect(tracks, System.currentTimeMillis())
+                tracks to DateAddedReconstruction.detect(tracks, System.currentTimeMillis()).also { op.await() }
             }
             runOnUiThread {
                 if (token != generation || isDestroyed || isFinishing) return@runOnUiThread
                 task = null
                 scan.isEnabled = true
                 setBusy(false)
+                resumeState.edit().remove("date").apply()
+                panel.end(if(result.isSuccess) "Import check complete" else "Scan failed")
                 result.onSuccess { (tracks, detection) ->
                     if (detection == null) status.text = "No sufficiently supported initial import candidate."
                     else {
@@ -323,7 +341,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
 
     private fun preview() {
         val current = selectedBatches
-        if (current.isEmpty()) return
+        if (current.isEmpty() || panel.job!=null) return
         showSetup()
         val mode = if (personal.isChecked) DateAddedReconstruction.Mode.PERSONAL else DateAddedReconstruction.Mode.RELEASE
         val useFallback = fallback.isChecked
@@ -334,9 +352,12 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
         list.adapter = null
         setBusy(true)
         scan.isEnabled = false
+        val op=panel.begin("Date Added · Preview") { cancelWork() }
         val evidence = library
         task = worker.submit {
             val result = runCatching { DateAddedReconstruction.proposeSelected(current, mode, useFallback, zone, evidence) { done, total ->
+                op.await()
+                op.progress("Preparing estimates",done,total)
                 runOnUiThread {
                     if (token == generation && !isDestroyed && !isFinishing) {
                         status.text = "Preparing review · " + done + " / " + total
@@ -349,6 +370,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
                 task = null
                 scan.isEnabled = true
                 setBusy(false)
+                panel.end(if(result.isSuccess) "Preview ready" else "Preview failed")
                 val proposals = result.getOrElse {
                     status.text = "Could not prepare preview. Retry."
                     return@runOnUiThread
@@ -379,6 +401,8 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
     }
 
     private fun cancelWork() {
+        resumeState.edit().remove("date").apply()
+        panel.end("Cancelled")
         generation++
         task?.cancel(true)
         task = null
@@ -397,6 +421,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
     override fun onDestroy() {
         generation++
         task?.cancel(true)
+        if(::panel.isInitialized) panel.close()
         worker.shutdownNow()
         super.onDestroy()
     }

@@ -39,6 +39,7 @@ internal object TagLedger {
     fun pendingImage(record:JSONObject)=JSONObject(record.toString()).apply {
         remove("verifiedArtist")
         remove("scanIdentity")
+        remove("solvedV2")
         put("state","pending")
     }
     fun region(record:JSONObject,after:Boolean):TagRegion? {
@@ -55,6 +56,8 @@ internal object TagLedger {
         require(record.getInt("version")==1)
         if(record.has("scanIdentity")) require(record.getString("state")=="verified" &&
             record.has("regionV1") && record.getString("scanIdentity").matches(Regex("[a-f0-9]{64}")))
+        if(record.has("solvedV2")) require(record.getString("state")=="verified" &&
+            record.has("regionV1") && record.getString("solvedV2").matches(Regex("[a-f0-9]{64}")))
         val beforeRegion=region(record,false)
         val afterRegion=region(record,true)
         if(record.has("rangeHash") || record.has("ranges")) require(beforeRegion==afterRegion)
@@ -104,12 +107,13 @@ internal object TagLedger {
         atomic(target,bytes)
     }
 
-    @Synchronized fun export(dir:File,output:OutputStream) {
+    @Synchronized fun export(dir:File,output:OutputStream,step:(Int,Int)->Unit={_,_->}) {
         val entries=entries(dir)
         DataOutputStream(output.buffered()).use { stream ->
             stream.writeUTF("GoneSmart-tags-1")
             stream.writeInt(entries.size)
-            for(file in entries) {
+            for((i,file) in entries.withIndex()) {
+                step(i,entries.size)
                 val bytes=file.readBytes()
                 decode(bytes)
                 stream.writeInt(bytes.size)
@@ -121,7 +125,7 @@ internal object TagLedger {
 
     // Imported history is never authority to mutate a file. The host independently
     // verifies its own immutable record before undo or interrupted-operation recovery.
-    @Synchronized fun importHistory(dir:File,input:InputStream):Int {
+    @Synchronized fun importHistory(dir:File,input:InputStream,step:(Int,Int)->Unit={_,_->}):Int {
         check(dir.isDirectory || dir.mkdirs())
         val stage=Files.createTempDirectory(dir.toPath(),"import-").toFile()
         try {
@@ -130,7 +134,8 @@ internal object TagLedger {
                 val count=stream.readInt()
                 require(count in 0..100000)
                 var total=0L
-                repeat(count) {
+                repeat(count) { i ->
+                    step(i,count)
                     val size=stream.readInt()
                     total+=size
                     require(size in 65..LIMIT+64 && total<=1024L*1024*1024)
@@ -144,6 +149,8 @@ internal object TagLedger {
                 require(stream.readUTF()=="end" && stream.read()==-1)
             }
             val files=entries(stage)
+            // Commit the validated batch without pausing midway through publication.
+            step(files.size,files.size)
             files.forEach { save(dir,it.readBytes()) }
             return files.size
         } finally { stage.deleteRecursively() }

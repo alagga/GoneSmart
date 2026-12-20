@@ -255,6 +255,23 @@ internal class Mp3Stream private constructor(
         if(version==4 && (flags and 128!=0 || mode==2)) body=unsync(body,false)
         return TagDiagnosticId3.Frame(key,ByteArray(10)+body).text() ?: error("Invalid $key encoding")
     }
+    // Review identity only. Decode the fields supported by TagApplyPolicy,
+    // skip pictures and player-owned frames, retain audio length and probes.
+    fun solvedHash():String = RandomAccessFile(source,"r").use { file ->
+        val md=MessageDigest.getInstance("SHA-256")
+        md.update("GoneSmart/solved/2/${sourceRegion.audioBytes}/".toByteArray())
+        for(key in short.keys.sorted()) {
+            val value=text(key)
+            val bytes=value?.toByteArray(Charsets.UTF_8)
+            md.update("$key/${bytes?.size ?: -1}/".toByteArray())
+            if(bytes!=null) md.update(bytes)
+        }
+        // Include only indexed ID3v1 fields, never padding or comments.
+        for(range in ranges.values) if(legacy.isNotEmpty())
+            md.update(legacy,range.first,range.count())
+        sourceRegion.finish(md,file)
+    }
+
     fun display(key:String):String {
         text(key)?.let { return it.replace("\u0000","; ") }
         if(legacy.isEmpty()) return ""

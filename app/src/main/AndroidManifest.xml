@@ -6,6 +6,8 @@
     <!-- Development permission: granted once explicitly with adb, never at runtime. -->
     <uses-permission android:name="android.permission.READ_LOGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
@@ -58,6 +60,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service android:name=".LibraryTaskService" android:foregroundServiceType="dataSync" android:exported="false" />
+        <receiver android:name=".LibraryTaskControl" android:exported="false" />
 
         <service
             android:name=".GoneSmartLogCaptureService"

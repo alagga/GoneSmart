@@ -31,6 +31,9 @@ class TagAuditActivity : AppCompatActivity() {
     private var task: Future<*>? = null
     private var generation = 0
     private var busy = false
+    private lateinit var panel:LibraryPanel
+    private val pendingScan get()=getSharedPreferences("library-resume",MODE_PRIVATE)
+    private val pendingKey get()=if(genreMode) "genre" else "metadata"
     private var writeBusy = false
     private lateinit var libraryActions:TagLibraryActions
     private lateinit var writeActions:LinearLayout
@@ -120,13 +123,15 @@ class TagAuditActivity : AppCompatActivity() {
         return TagReviewSession.Snapshot(rows,genreBaseRows,chosenFields.toSet(),category,lastPosition,lastOffset,
             selected.toSet(),ignored.toSet(),manual.toMap(),aiDrafts.toMap(),lookupOutcomes.toMap(),genreLookupSummary)
     }
-    private fun checkpoint() {
+    private fun checkpoint(clearKey:String?=null) {
         if(rows.isEmpty()) return
         val data=snapshot()
         val file=savedReview
         val app=applicationContext
         saves.execute {
-            try { TagReviewSession.save(file,data) }
+            try { TagReviewSession.save(file,data)
+                if(clearKey!=null) app.getSharedPreferences("library-resume",MODE_PRIVATE).edit().remove(clearKey).apply()
+            }
             catch(_:Exception) { android.os.Handler(android.os.Looper.getMainLooper()).post {
                 Toast.makeText(app,"Could not save this review. Check free space.",Toast.LENGTH_LONG).show()
             } }
@@ -166,11 +171,14 @@ class TagAuditActivity : AppCompatActivity() {
         if(uri!=null && !busy && rows.isNotEmpty()) {
             val data=snapshot()
             val token=begin("Matching report to this review…")
+            requestProgressPermission()
+            val op=panel.begin("Import review",genreMode) { cancelWork() }
             task=worker.submit {
                 val result=runCatching {
-                    checkNotNull(contentResolver.openInputStream(uri)).use { TagReviewSession.importZip(it,data,genreMode) }
+                    checkNotNull(contentResolver.openInputStream(uri)).use { TagReviewSession.importZip(it,data,genreMode) { n -> op.await(); op.progress("Matching decisions",n,0) } }
                 }
                 post(token) {
+                    panel.end(if(result.isSuccess) "Ready for review" else "Import failed")
                     restore(data)
                     result.fold({ imported ->
                         CompanionDialogBuilder(this).setTitle("Import review decisions?")
@@ -223,18 +231,24 @@ class TagAuditActivity : AppCompatActivity() {
         progress = skin.progress()
         controls.addView(progress)
         cancel = skin.button("Cancel") {
-            if(writeBusy) {
+            if(panel.job!=null) panel.job?.command("Cancel")
+            else if(writeBusy) {
                 libraryActions.stopAfterFile()
                 cancel.isEnabled=false
                 cancel.text="Stopping after this file…"
             } else cancelWork()
         }
+        val pauseLocal=skin.button("Pause") {}
+        controls.addView(pauseLocal)
         controls.addView(cancel)
+        panel=LibraryPanel(this,pauseLocal,cancel)
         openResults = skin.button(if (genreMode) "Open genre results" else "Open metadata results", primary = true) { showResults(); list.setSelectionFromTop(lastPosition,lastOffset) }
         controls.addView(openResults)
-        libraryActions=TagLibraryActions(this,worker,{ busy },{ label ->
+        libraryActions=TagLibraryActions(this,worker,panel,{ busy },{ label ->
             writeBusy=true
             begin(label)
+            requestProgressPermission()
+            panel.begin(label,genreMode) { libraryActions.stopAfterFile() }
             if(label in setOf("Writing tags","Undoing changes","Recovering files","Checking selected files…")) {
                 cancel.text=if(label=="Checking selected files…") "Stop checking" else "Stop after current file"
                 cancel.visibility=View.VISIBLE
@@ -363,7 +377,12 @@ class TagAuditActivity : AppCompatActivity() {
         updateOnlineStatus()
         val online=intent.getBooleanExtra("open_online_status",false)
         intent.removeExtra("open_online_status")
-        resumeSaved(online)
+        val interrupted=pendingScan.getStringSet(pendingKey,null)
+        if(interrupted!=null && !online && LibraryOperation.jobs.isEmpty()) {
+            chosenFields=interrupted.intersect(METADATA.toSet())
+            updateFields()
+            startScan(genreMode)
+        } else resumeSaved(online)
     }
 
     override fun onStop() {
@@ -412,6 +431,7 @@ class TagAuditActivity : AppCompatActivity() {
     }
 
     private fun navigateBack() {
+        if(panel.job!=null) { moveTaskToBack(true); return }
         if(writeBusy) { Toast.makeText(this,"Please wait for the current file to finish.",Toast.LENGTH_SHORT).show(); return }
         when {
             detail != null -> closeDetails()
@@ -472,15 +492,26 @@ class TagAuditActivity : AppCompatActivity() {
 
         category = if (genresOnly) TagReviewPolicy.Category.MISSING else TagReviewPolicy.Category.SAFE
         val token = begin("Reading current GMMP library…")
+        requestProgressPermission()
+        pendingScan.edit().putStringSet(pendingKey,chosenFields.toSet()).apply()
+        val op=panel.begin(if(genreMode) "Genre scan" else "ID3 Tag Checker",genreMode) {
+            pendingScan.edit().remove(pendingKey).apply()
+            cancelWork()
+        }
         task = worker.submit {
             try {
                 val scanStart=android.os.SystemClock.elapsedRealtime()
                 val tracks = TagAuditLiveLibrary.request(applicationContext) { label, done, total ->
+                    op.progress("Reading GMMP",done,total)
                     post(token) { status.text = label; skin.progress(progress, done, total) }
                 }
+                op.await()
+                op.progress("Checking library",0,tracks.size)
                 val readMs=android.os.SystemClock.elapsedRealtime()-scanStart
-                val inspection=TagScanCheck.Inspection()
+                val inspection=TagScanCheck.Inspection { op.await() }
                 val inspected=TagScanCheck.scan(applicationContext,tracks,genresOnly,{ count ->
+                    op.await()
+                    op.progress("Checking library",count,tracks.size)
                     post(token) {
                         status.text = "Checking tags · " + count + " / " + tracks.size
                         skin.progress(progress,count,tracks.size)
@@ -497,7 +528,13 @@ class TagAuditActivity : AppCompatActivity() {
                         "GMMP disconnected. ${inspection.missed} files could not be checked. Only verified changes appear in Solved."
                         else null
                     status.text = warning ?: ("Checked " + rows.size + " tracks.")
-                    if(rows.isEmpty()) saves.execute { savedReview.delete() } else checkpoint()
+                    val key=pendingKey
+                    val file=savedReview
+                    if(rows.isEmpty()) {
+                        saves.execute { file.delete() }
+                        pendingScan.edit().remove(key).apply()
+                    } else checkpoint(key)
+                    panel.end(warning ?: "${rows.size} tracks · ${rows.count { it.written.isNotEmpty() }} solved")
                     report("Tag audit live scan: " + rows.size + " tracks; genreMode=" + genresOnly)
                     finishWork()
                     if(warning!=null) {
@@ -508,6 +545,8 @@ class TagAuditActivity : AppCompatActivity() {
                 }
             } catch (error: Exception) {
                 post(token) {
+                    panel.end("Scan failed")
+                    pendingScan.edit().remove(pendingKey).apply()
                     val detail=error.message ?: "GMMP library read failed."
                     status.text=if(rows.isEmpty()) detail else "$detail Previous review kept."
                     report(status.text.toString())
@@ -765,12 +804,17 @@ class TagAuditActivity : AppCompatActivity() {
     private fun importAiReview(uri: android.net.Uri) {
         val cases = aiCases()
         val token = begin("Reading AI review…")
+        requestProgressPermission()
+        val op=panel.begin("Import AI review",genreMode) { cancelWork() }
         task = worker.submit {
             try {
                 val decisions = contentResolver.openInputStream(uri)?.use(TagAiReviewJson::decode)
                     ?: error("Unable to read response")
+                op.await()
                 val result = TagAiReviewPolicy.resolve(cases, decisions)
+                op.await()
                 post(token) {
+                    panel.end("Review loaded")
                     result.drafts.forEach { draft ->
                         aiDrafts[draft.key] = draft
                         draft.value?.let { manual[draft.key] = it }
@@ -790,6 +834,7 @@ class TagAuditActivity : AppCompatActivity() {
                 }
             } catch (_: Exception) {
                 post(token) {
+                    panel.end("Import failed")
                     status.text = "Invalid AI response. No review changes imported."
                     report("AI review import rejected")
                     finishWork()
@@ -1396,6 +1441,7 @@ class TagAuditActivity : AppCompatActivity() {
         if (token == generation && !isDestroyed && !isFinishing) action()
     }
     private fun cancelWork() {
+        panel.end("Cancelled")
         generation++; task?.cancel(true); task = null
         status.text = "Cancelled. No files changed."
         report("Tag audit cancelled")
@@ -1441,6 +1487,7 @@ class TagAuditActivity : AppCompatActivity() {
     }
     override fun onDestroy() {
         onlineHandler.removeCallbacksAndMessages(null)
+        if(::panel.isInitialized) panel.close()
         generation++; task?.cancel(true); if(writeBusy) worker.shutdown() else worker.shutdownNow()
         super.onDestroy()
     }
