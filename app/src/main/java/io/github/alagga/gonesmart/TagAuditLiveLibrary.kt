@@ -31,8 +31,9 @@ internal object TagAuditLiveLibrary {
     private const val MAX_ROWS = 100_000
     private const val MAX_CHUNKS = 10_000
     private const val MAX_CHARS = 100_000
+    private const val PACKED_LIMIT = 384
 
-    private class Session(val nonce: String, val progress: (String, Int, Int) -> Unit, val command: String? = null, val payloadHash:String? = null) {
+    private class Session(val nonce: String, val progress: (String, Int, Int) -> Unit, val command: String? = null, val payloadHash:String? = null, val compactAllowed:Boolean=false) {
         val acknowledged = CountDownLatch(1)
         var reportedRows = 0
         var announcedRows: Int? = null
@@ -54,7 +55,7 @@ internal object TagAuditLiveLibrary {
     fun request(context: Context, chronology: Boolean = false, testOnly:Boolean = false,
                 progress: (String, Int, Int) -> Unit = { _, _, _ -> }): List<TagAuditTrack> {
         val app = context.applicationContext
-        val session = Session(UUID.randomUUID().toString(), progress)
+        val session = Session(UUID.randomUUID().toString(), progress, compactAllowed=!chronology && !testOnly)
         synchronized(this) {
             check(active == null) { "Another library scan is active" }
             active = session
@@ -63,6 +64,8 @@ internal object TagAuditLiveLibrary {
             Log.i("GoneSmart", "TagAudit | request sent | revision=" + BuildConfig.GIT_REVISION + " | chronology=" + chronology)
             progress("Waiting for GMMP…", 0, 0)
             app.sendBroadcast(Intent(REQUEST).setPackage(GMMP)
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                .putExtra("compactTracks",session.compactAllowed)
                 .putExtra("nonce", session.nonce).putExtra("chronology", chronology)
                 .putExtra("countProgress", true).putExtra("testOnly",testOnly))
             check(session.acknowledged.await(12, TimeUnit.SECONDS)) {
@@ -200,8 +203,12 @@ internal object TagAuditLiveLibrary {
                 val raw = intent.getStringExtra("rows") ?: error("Missing library batch")
                 check(index in 0 until MAX_CHUNKS && index == session.batches.size && raw.length <= MAX_CHARS)
                 val array = JSONArray(raw)
-                check(array.length() in 1..100)
+                val compact=intent.getBooleanExtra("compactTracks",false)
+                check(!compact || session.compactAllowed)
+                val batchLimit=if(compact) PACKED_LIMIT else 100
+                check(array.length() in 1..batchLimit)
                 val batch = (0 until array.length()).map { i ->
+                    if(compact) return@map TagScanWire.decode(array.getJSONArray(i))
                     val row = array.getJSONObject(i)
                     val path = row.getString("path")
                     TagAuditTrack(row.getString("id"), path.substringAfterLast('/'),
@@ -261,8 +268,8 @@ internal object TagAuditLiveLibrary {
         data.putExtra("nonce", nonce)
         // Interactive operations use the foreground broadcast queue. Ledger
         // receipts still require durable save and ordered acknowledgement.
-        if(data.hasExtra("ledger") || data.hasExtra("writeReport") || data.hasExtra("error") ||
-            data.getStringExtra("command") in libraryCommands && data.getBooleanExtra("ack",false)) {
+        if(data.hasExtra("rows") || data.hasExtra("total") || data.hasExtra("expectedRows") || data.getBooleanExtra("ack",false) ||
+            data.hasExtra("ledger") || data.hasExtra("writeReport") || data.hasExtra("error")) {
             data.addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
         }
         context.sendOrderedBroadcast(data, null, end, Handler(Looper.getMainLooper()),
@@ -361,14 +368,36 @@ internal object TagAuditLiveLibrary {
                 }
                 var count = 0
                 var index = 0
-                var batch = JSONArray()
-                var chars = 2
+                val compact=!testOnly && !chronology && intent.getBooleanExtra("compactTracks",false)
+                val batchLimit=if(compact) PACKED_LIMIT else 100
+                val batch=StringBuilder("[")
+                var batchCount=0
+                fun now()=android.os.SystemClock.elapsedRealtime()
+                val started=now()
+                var queryMs=0L
+                var sendMs=0L
+                var slowestMs=0L
+                var cursorNs=0L
+                fun transfer(data:Intent) {
+                    val start=now()
+                    send(data)
+                    val elapsed=now()-start
+                    sendMs+=elapsed
+                    slowestMs=maxOf(slowestMs,elapsed)
+                }
                 fun flush() {
-                    if (batch.length() == 0) return
-                    check(index < MAX_CHUNKS)
-                    send(Intent().putExtra("index", index++).putExtra("rows", batch.toString()))
-                    batch = JSONArray()
-                    chars = 2
+                    if(batchCount==0) return
+                    check(index<MAX_CHUNKS)
+                    transfer(Intent().putExtra("index",index++).putExtra("compactTracks",compact)
+                        .putExtra("rows",batch.append(']').toString()))
+                    batch.setLength(1)
+                    batchCount=0
+                }
+                fun append(row:String) {
+                    check(row.length+2<=MAX_CHARS)
+                    if(batchCount>=batchLimit || batch.length+row.length+2>MAX_CHARS) flush()
+                    if(batchCount++>0) batch.append(',')
+                    batch.append(row)
                 }
                 val sql=GmmpLibraryReader.TAG_AUDIT_LIBRARY_QUERY.trimIndent() +
                     if(testOnly) " AND t.track_uri LIKE '%/Tests/%.mp3'" else ""
@@ -376,17 +405,27 @@ internal object TagAuditLiveLibrary {
                     // Same cursor, no additional SQL round trip. Send its exact
                     // filtered count before any per-file timestamp work.
                     val totalRows = cursor.count
+                    queryMs=now()-started
                     check(totalRows in 0..MAX_ROWS)
                     if(testOnly) check(totalRows in 1..TagApplyPolicy.MAX_TRACKS) { "Keep one or two indexed MP3 copies in Tests" }
                     if (intent.getBooleanExtra("countProgress", false)) {
-                        send(Intent().putExtra("expectedRows", totalRows))
+                        transfer(Intent().putExtra("expectedRows", totalRows))
                     }
                     val fields = listOf("song_id", "track_uri", "track_name", "artist", "album",
                         "genre", "albumartist", "composer").map(cursor::getColumnIndexOrThrow)
                     val year = cursor.getColumnIndexOrThrow("track_year")
                     val added = if (chronology) cursor.getColumnIndexOrThrow("track_date_added") else -1
-                    while (cursor.moveToNext()) {
+                    while (true) {
+                        val beforeMove=System.nanoTime()
+                        if(!cursor.moveToNext()) break
+                        cursorNs+=System.nanoTime()-beforeMove
                         check(++count <= MAX_ROWS)
+                        if(compact) {
+                            val values=JSONArray()
+                            for(column in fields) values.put(cursor.getString(column).orEmpty())
+                            append(values.put(cursor.getInt(year)).toString())
+                            continue
+                        }
                         val row = JSONObject()
                         listOf("id", "path", "title", "artist", "album", "genre", "albumArtist", "composer")
                             .forEachIndexed { i, name -> row.put(name, cursor.getString(fields[i]).orEmpty()) }
@@ -419,17 +458,16 @@ internal object TagAuditLiveLibrary {
                             }
                             row.put("modified", modified ?: 0L)
                         }
-                        val size = row.toString().length + 1
-                        check(size + 2 <= MAX_CHARS)
-                        if (batch.length() >= 100 || chars + size > MAX_CHARS) flush()
-                        batch.put(row)
-                        chars += size
+                        append(row.toString())
                     }
                 }
                 flush()
-                send(Intent().putExtra("total", count).putExtra("chunks", index))
+                transfer(Intent().putExtra("total", count).putExtra("chunks", index))
                 Log.i("GoneSmart", "TagAudit | revision=" + BuildConfig.GIT_REVISION +
-                    " | live GMMP read tracks=" + count)
+                    " | live GMMP read tracks=" + count+" compact="+compact+" batches="+index+
+                    " queryCountMs="+queryMs+" moveMs="+cursorNs/1000000+
+                    " prepareMs="+(now()-started-queryMs-sendMs-cursorNs/1000000)+
+                    " transferMs="+sendMs+" maxAckMs="+slowestMs)
             } catch (_: TransferClosed) {
                 Log.i("GoneSmart", "TagAudit | companion rejected, cancelled or timed out transfer")
             } catch (error: Exception) {
@@ -439,6 +477,19 @@ internal object TagAuditLiveLibrary {
                 if(!released) hostBusy.set(false)
             }
         }
+    }
+}
+
+/** Fixed columns for the regular metadata scan only. Path is already part of the
+ * authenticated row. Derive its exact binding here instead of sending it twice. */
+internal object TagScanWire {
+    fun decode(row:JSONArray):TagAuditTrack {
+        require(row.length()==9)
+        val path=row.getString(1)
+        return TagAuditTrack(row.getString(0),path.substringAfterLast('/'),row.getString(2),
+            row.getString(3),row.getString(4),row.getString(5),row.getString(6),row.getString(7),
+            row.getInt(8),folder=path.substringBeforeLast('/',""),yearIndexed=true,
+            testWriteProof=if(path.endsWith(".mp3",true)) TagTestTransaction.hash(path.toByteArray()) else null)
     }
 }
 

@@ -73,6 +73,21 @@ class Mp3StreamTest {
         }
     }
 
+    @Test fun readAheadCrossesFrameBoundaryAndRejectsDamagedTail()=testFile { file ->
+        val body=frame(4,"TIT2","Old") + ByteArray(8173)
+        val cover="APIC".toByteArray()+byteArrayOf(0,0,63,113,0,0)+ByteArray(8177)
+        val frames=cover+frame(4,"TPE4","Reader")+body
+        file.writeBytes(header(4,frames.size)+frames+audio+legacy("Old",true))
+        val old=Mp3Stream.open(file)
+        assertEquals("Reader",Mp3Stream.scanRemixer(file).first)
+        val title=setOf("TIT2")
+        val plan=old.apply(native(),title)
+        val patch=old.patch(title)
+        assertEquals(old.sourceRegion.hash(file) to plan.regionHash(),plan.verifiedRegions(title,patch))
+        RandomAccessFile(file,"rw").use { it.seek(it.length()-1); it.write(12) }
+        assertTrue(runCatching { plan.verifiedRegions(title,patch) }.isFailure)
+    }
+
     @Test fun largeAudioAndArtworkAreStreamed()=testFile { file ->
         val art=18*1024*1024
         file.outputStream().use { out ->
@@ -91,6 +106,7 @@ class Mp3StreamTest {
         val next=old.apply(native(),ids)
         val hash=next.hash()
         assertEquals(original to hash,next.verifiedHashes(ids,patch))
+        assertEquals(old.sourceRegion.hash(file) to next.regionHash(),next.verifiedRegions(ids,patch))
         next.replace(original,hash,stamp)
         val now=Mp3Stream.open(file)
         assertEquals("New artist",now.text("TPE1"))

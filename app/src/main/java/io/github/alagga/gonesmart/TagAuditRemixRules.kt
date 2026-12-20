@@ -5,6 +5,29 @@ internal object TagAuditRemixRules {
     private val doubleSpacePattern = Regex("""\s{2,}""")
     private val pairedCreditPattern = Regex("""(?i)[(\[]([^()\[\]]+?\s+(?:&|vs\.?|and|x)\s+(?:19|20)\d{2})\s+remix[)\]]""")
 
+    // Only an entire recognized download address, never an arbitrary dotted name.
+    private val downloadHost=Regex("""(?i)(?:traxcrate|trackscrate|clapcrate)\.com""")
+    fun disposableSource(raw:String):Boolean {
+        val value=raw.trim()
+        return value.none { it in ";," } &&
+            (downloadHost.matches(value) || TagAuditTextCleanup.isStandaloneSite(value))
+    }
+
+    private val literalPair=Regex("""[\p{Lu}][\p{Ll}]{2,24} [\p{Lu}][\p{Ll}]{2,24}""")
+    private val labels=Regex("""(?i)[(\[]([^()\[\]]+) remix[)\]]""")
+    private val editionWord=Regex("""(?i)\b(?:official|radio|original|festival|extended|club|instrumental|vocal|dub|dance|summer|winter|house|trance|bass|mix|edit|version|remix|bootleg|private|special|free|download|live|unknown|various|and|versus|presents|with|feat|meets)\b""")
+    // Exact, unsplit text only. Exclude ambiguous descriptors, competing versions
+    // and generic labels even when the filename repeats them.
+    fun literalRemix(name:String,title:String,file:String):Boolean {
+        if(!literalPair.matches(name) || editionWord.containsMatchIn(name) ||
+            hasEditionTail(name) || isGenericRole(name) || MetadataTextRules.isEditionSuffix(name)) return false
+        fun explicit(text:String):Boolean {
+            val label=labels.findAll(text).singleOrNull() ?: return false
+            return label.groupValues[1]==name && !MetadataTextRules.hasRemixMarker(text.removeRange(label.range))
+        }
+        return explicit(title) && explicit(file)
+    }
+
     private val modifiers = setOf(
         "killer","rolling","encore","speed","stadium","new generation extended fmif",
         "born to do it","work machine","at huggeland","lovefest","paradise garage",
