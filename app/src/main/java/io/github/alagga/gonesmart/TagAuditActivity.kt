@@ -249,7 +249,7 @@ class TagAuditActivity : AppCompatActivity() {
             begin(label)
             requestProgressPermission()
             panel.begin(label,genreMode) { libraryActions.stopAfterFile() }
-            if(label in setOf("Writing tags","Undoing changes","Recovering files","Checking selected files…")) {
+            if(label in setOf("Writing tags","Restoring tags","Undoing changes","Recovering files","Checking selected files…")) {
                 cancel.text=if(label=="Checking selected files…") "Stop checking" else "Stop after current file"
                 cancel.visibility=View.VISIBLE
             }

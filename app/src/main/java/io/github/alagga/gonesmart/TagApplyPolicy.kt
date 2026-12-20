@@ -97,7 +97,7 @@ internal object TagApplyPolicy {
         return selected-excluded
     }
 
-    fun checked(edits: List<Edit>): List<Edit> {
+    fun checked(edits: List<Edit>,restore:Boolean=false): List<Edit> {
         require(edits.size in 1..MAX_TRACKS && edits.map { it.id }.distinct().size==edits.size) { "Select one or two distinct test copies" }
         edits.forEach { edit ->
             require(edit.id>0 && edit.filename.endsWith(".mp3",true) && edit.filename.length in 5..512 &&
@@ -107,12 +107,12 @@ internal object TagApplyPolicy {
             require(edit.replacements.isNotEmpty() && edit.replacements.keys.all { it in fields })
             edit.replacements.forEach { (field,value) ->
                 require(value.length<=4096 && value.none(Char::isISOControl))
-                if(value.isEmpty()) require(field in setOf("Album","Genre","Remixer"))
+                if(value.isEmpty()) require(field in setOf("Album","Genre","Remixer") || restore && field!="Year")
                 else require(TagReviewPolicy.manualValue(field,value)==value)
                 if(field=="Remixer" && value.isNotEmpty()) require(value.split(';').let { parts ->
                     parts.size<=16 && parts.all { it.trim().isNotEmpty() && it.trim().length<=512 } })
                 val index=indexedFields.indexOf(field)
-                if(index>=0) require(value!=edit.indexed[index]) { "An unchanged value was selected" }
+                if(index>=0 && !restore) require(value!=edit.indexed[index]) { "An unchanged value was selected" }
             }
         }
         return edits
