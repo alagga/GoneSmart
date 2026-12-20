@@ -279,6 +279,20 @@ internal object TagAuditLiveLibrary {
 
     fun dispatch(context: Context, intent: Intent, owner: Any?, executor: java.util.concurrent.Executor, queue: () -> QueueContext? = { null }) {
         val nonce = intent.getStringExtra("nonce")?.takeIf(TagAuditTransferPolicy::validNonce) ?: return
+        // A status request never claims the library worker or touches the queue or database.
+        if (intent.getBooleanExtra(ModuleRevisionCheck.ONLY, false)) {
+            val reply = Intent(RESULT).setComponent(ComponentName(COMPANION, COMPANION + ".TagAuditResultReceiver"))
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                .putExtra("nonce",nonce).putExtra("ack",true)
+                .putExtra(ModuleRevisionCheck.ONLY,true)
+                .putExtra("moduleRevision",BuildConfig.GIT_REVISION)
+            try {
+                context.sendOrderedBroadcast(reply,null)
+            } catch (_: RuntimeException) {
+                Log.w("GoneSmart","Home status reply unavailable")
+            }
+            return
+        }
         if (!hostBusy.compareAndSet(false, true)) {
             Log.i("GoneSmart", "TagAudit | scan already running")
             return
@@ -445,6 +459,11 @@ class TagAuditResultReceiver : BroadcastReceiver() {
                 resultCode = Activity.RESULT_CANCELED
                 return
             }
+        }
+        // A status nonce can never authorize a library operation, including on an older host.
+        if (ModuleRevisionCheck.consume(intent)) {
+            resultCode = Activity.RESULT_CANCELED
+            return
         }
         val async = goAsync()
         executor.execute {
