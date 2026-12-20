@@ -128,7 +128,8 @@ internal object TagAuditPolicy {
         val remixNames = remix?.let { resolveNames(it.name) ?: literalCollaboration?.map { name -> canonical(name) ?: name } }
         val clearRemix = remix != null && remixNames != null &&
             (remix.clear || (remixNames.size==1 && remixNames.single()==remix.name &&
-                TagAuditRemixRules.literalRemix(remix.name,track.title,track.filename)) || (remixNames.size > 1 && remixNames.all(::roleKnown)) || remixNames.all(::known) || evidence.repeatedExplicitCollaboration(remix.name) != null || literalCollaboration != null)
+                TagAuditRemixRules.literalRemix(remix.name,track.title,track.filename) &&
+                !remix.name.split(' ').all(::roleKnown)) || (remixNames.size > 1 && remixNames.all(::roleKnown)) || remixNames.all(::known) || evidence.repeatedExplicitCollaboration(remix.name) != null || literalCollaboration != null)
         // Safe denotes the extracted identity, not permission to overwrite an
         // unknown raw TPE4. The eventual writer must read/compare raw frames.
         if ((hasRemix || remix != null) && !track.title.contains(mashupPattern)) {
