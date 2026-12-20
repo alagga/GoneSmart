@@ -336,6 +336,7 @@ internal class TagLibraryHost(
         clock.mark("backup")
         var verifiedArtist:String?=null
         var scanIdentity:String?=null
+        var solvedV2:String?=null
         var started=false
         val probe=TagPlaybackProbe(context,owner,queue,song,file.path,::log)
         try {
@@ -379,6 +380,8 @@ internal class TagLibraryHost(
             check(file.lastModified()==stamp) { "File timestamp changed" }
             clock.mark("indexCheck")
             val identity=if(regional) TagScanCheck.identity(file) else null
+            if(regional && remaining.isNotEmpty())
+                solvedV2=runCatching { Mp3Stream.open(file).solvedHash() }.getOrNull()
             check((outputRegion?.hash(file) ?: Mp3Stream.hash(file))==candidateHash) { "File verification failed" }
             if(identity!=null && identity==TagScanCheck.identity(file)) scanIdentity=identity
             clock.mark("finalRead")
@@ -410,6 +413,7 @@ internal class TagLibraryHost(
         } finally { probe.close() }
         verifiedArtist?.let { r.put("verifiedArtist",it) }
         if(scanIdentity!=null && TagLedger.encode(r).size+128<TagLedger.LIMIT) r.put("scanIdentity",scanIdentity)
+        if(solvedV2!=null && TagLedger.encode(r).size+128<TagLedger.LIMIT) r.put("solvedV2",solvedV2)
         finish(root,r,"verified")
         clock.mark("finish")
         log("$command "+clock.summary()+" bytes="+file.length()+

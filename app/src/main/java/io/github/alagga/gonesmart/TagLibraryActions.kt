@@ -17,7 +17,7 @@ import java.util.concurrent.ExecutorService
 
 /** Companion UI owns approval and the durable mirror. Only the GMMP process touches music. */
 internal class TagLibraryActions(
-    private val activity:AppCompatActivity, private val executor:ExecutorService,
+    private val activity:AppCompatActivity, private val executor:ExecutorService, private val panel:LibraryPanel,
     private val busy:()->Boolean, private val start:(String)->Unit,
     private val progress:(String,Int,Int)->Unit, private val finish:(String,Set<String>)->Unit
 ) {
@@ -49,12 +49,14 @@ internal class TagLibraryActions(
         if(busy()) return
         stopRequested=false
         start(label)
+        val op=checkNotNull(panel.job)
         executor.execute {
-            val result=runCatching(action)
+            val result=runCatching { op.await(); action() }
             post {
+                panel.end(if(result.isSuccess) "Complete" else "Operation stopped")
                 finish(label,result.getOrNull()?.let(resolve).orEmpty())
                 result.fold(done) { error ->
-                    info("Operation stopped",error.message ?: "Check storage and Undo history before retrying.")
+                    if(!op.gate.cancelled) info("Operation stopped",error.message ?: "Check storage and Undo history before retrying.")
                 }
             }
         }
@@ -63,15 +65,21 @@ internal class TagLibraryActions(
         TagAuditLiveLibrary.library(activity.applicationContext,command,payload)
     private val save=activity.registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if(uri!=null) task("Saving tag history…", {
-            TagLedger.export(root,checkNotNull(activity.contentResolver.openOutputStream(uri,"wt")))
+            TagLedger.export(root,checkNotNull(activity.contentResolver.openOutputStream(uri,"wt")),::step)
         }) { info("Backup saved","Includes original tag data and file locations. Store it privately.") }
     }
     private val load=activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if(uri!=null) task("Checking backup…", {
-            TagLedger.importHistory(root,checkNotNull(activity.contentResolver.openInputStream(uri)))
+            TagLedger.importHistory(root,checkNotNull(activity.contentResolver.openInputStream(uri)),::step)
         }) { n -> info("Backup imported","$n history entries added. No music changed. Undo requires matching records in GMMP.") }
     }
 
+    private fun step(n:Int,total:Int) {
+        val op=checkNotNull(panel.job)
+        op.await()
+        op.progress("History records",n,total)
+        if(n%32==0 || n==total) post { progress("History records",n,total) }
+    }
     fun archive() {
         if(busy()) return
         dialog("Tag history backups").setItems(arrayOf("Export private backup","Import backup","Retrieve missing undo records")) { _,i ->
@@ -101,7 +109,7 @@ internal class TagLibraryActions(
                 else -> " · ~${sec+1} s left"
             }
         } else ""
-        post { progress(label+eta,done,total) }
+        post { panel.job?.progress(label,done,total); progress(label+eta,done,total) }
     }
 
     private fun direct(plans:List<Plan>) {
@@ -153,6 +161,8 @@ internal class TagLibraryActions(
         }
         stopRequested=false
         start(label)
+        val op=checkNotNull(panel.job)
+        op.progress(label,0,work.size)
         executor.execute operation@ {
             clearResults()
             val changed=mutableSetOf<String>()
@@ -163,7 +173,7 @@ internal class TagLibraryActions(
             var partialCount=0
             var completed=0
             for((i,w) in work.withIndex()) {
-                if(activity.isDestroyed || stopRequested) break
+                if(activity.isDestroyed || stopRequested || !op.gate.proceed()) break
                 if(i==0) post { progress(label,0,work.size) }
                 try {
                     w.receipt?.let { w.payload.put("receipt",TagTestTransaction.hash(TagLedger.encode(it))) }
@@ -186,6 +196,7 @@ internal class TagLibraryActions(
                         val proposed=record.getJSONArray("after").getString(1)
                         val actual=response.getString("artist")
                         post {
+                            panel.end("Artist review required")
                             finish("Review artist",emptySet())
                             dialog("Restore original artist?")
                                 .setMessage(w.label+"\n\nOriginal · "+original+"\nRequested · "+proposed+
@@ -257,6 +268,7 @@ internal class TagLibraryActions(
                 (if(currentCount>0) " · $currentCount already up to date" else "") +
                 (if(partialCount>0) " · $partialCount partial" else "")
             post {
+                panel.end(summary+if(failures.isEmpty()) "" else " · ${failures.size} issues")
                 finish(summary,changed)
                 if(failures.isNotEmpty()) dialog(if(stopped) "Stopped · check Undo history" else if(partialCount>0) "Some tags skipped · $partialCount partial" else "${failures.size} skipped · $completed completed")
                     .setItems(failures.toTypedArray(),null).setPositiveButton("Close",null).show()
@@ -380,7 +392,8 @@ internal class TagLibraryActions(
     private data class HistoryRow(val label:CharSequence,val open:()->Unit)
     fun history() {
         task("Reading tag history…",{
-            val all=TagLedger.entries(root).map { TagLedger.read(root,it.nameWithoutExtension) }
+            val entries=TagLedger.entries(root)
+            val all=entries.mapIndexed { i,file -> step(i,entries.size); TagLedger.read(root,file.nameWithoutExtension) }
             TagFileHistory.batches(TagFileHistory.changes(all))
         }) { batches ->
             if(batches.isEmpty()) dialog("Undo history").setMessage("No changes recorded here. After reinstalling GoneSmart, use Tag backups to retrieve missing undo records.").setPositiveButton("OK",null).show()

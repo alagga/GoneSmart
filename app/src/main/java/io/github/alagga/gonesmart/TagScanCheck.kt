@@ -93,7 +93,21 @@ internal object TagScanCheck {
         val r=records.singleOrNull { it.getLong("time")==time } ?: return Check.HISTORY
         if(r.getString("state")!="verified" || r.namesOf("remaining").isEmpty() ||
             TagTestTransaction.hash(TagLedger.encode(r))!=proof) return Check.HISTORY
-        return checkFile(file,indexedPath,r)
+        if(indexedPath!=r.getString("path")) return Check.PATH
+        val migration=File(dir,proof+".solved")
+        val expected=if(r.has("solvedV2")) r.getString("solvedV2")
+            else if(migration.length()==64L) migration.readText() else null
+        val size=file.length()
+        val stamp=file.lastModified()
+        if(stamp<=0L) return Check.STAMP
+        val current=runCatching { Mp3Stream.open(file).solvedHash() }.getOrNull()
+        if(current==null) return checkFile(file,indexedPath,r)
+        if(size!=file.length() || stamp!=file.lastModified()) return Check.CHANGED
+        if(expected!=null) return if(expected==current) Check.MATCH else Check.CONTENT
+        // Upgrade only after validating the old image. Never modify a receipt.
+        val exact=checkFile(file,indexedPath,r)
+        if(exact==Check.MATCH) runCatching { TagLedger.atomic(migration,current.toByteArray()) }
+        return exact
     }
 
     // Keep SQL, ordered IPC, writes and recovery serial. Only read independent
@@ -193,10 +207,11 @@ internal object TagScanCheck {
         return history+other
     }
 
-    class Inspection {
+    class Inspection(private val step:()->Unit={}) {
         var missed=0
             private set
         fun batch(items:JSONArray,read:()->String):JSONArray {
+            step()
             if(missed==0) {
                 try { return JSONArray(read()) }
                 catch(_:TagAuditTransferPolicy.InspectionLost) {

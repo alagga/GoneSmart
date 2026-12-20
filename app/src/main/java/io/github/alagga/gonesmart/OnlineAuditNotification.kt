@@ -19,7 +19,10 @@ internal object OnlineAuditNotification {
         (Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED) &&
             context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+    private data class Rate(val token:String,val first:Int,val start:Long)
+    private val rates=mutableMapOf<Boolean,Rate>()
     @Synchronized fun clear(context: Context, metadata: Boolean) {
+        rates.remove(metadata)
         context.getSystemService(NotificationManager::class.java).cancel(if (metadata) 2411 else 2412)
     }
     @Synchronized fun update(context: Context, metadata: Boolean, activeOnly: Boolean = false) {
@@ -47,7 +50,14 @@ internal object OnlineAuditNotification {
                 "COMPLETE" -> "Complete"
                 else -> state.status
             }
-            val short = state.done.toString()+" / "+state.total+" · "+status
+            val now=android.os.SystemClock.elapsedRealtime()
+            if(state.status!="RUNNING" || state.error.isNotBlank()) rates.remove(metadata)
+            val rate=rates[metadata]?.takeIf { it.token==state.token && it.first<=state.done }
+                ?: Rate(state.token,state.done,now).also { if(state.status=="RUNNING") rates[metadata]=it }
+            val speed=LibraryGate.stats(state.done-rate.first,state.total-rate.first,now-rate.start)
+                .substringAfter(" · ","")
+            val short = state.done.toString()+" / "+state.total+" · "+status+
+                if(speed.isEmpty()) "" else " · "+speed
             fun control(label:String):Notification.Action {
                 val command=Intent(context,OnlineCheckControl::class.java)
                     .setAction(label)

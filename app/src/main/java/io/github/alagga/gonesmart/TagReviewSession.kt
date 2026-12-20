@@ -151,7 +151,7 @@ internal object TagReviewSession {
     }
 
     data class Import(val snapshot:Snapshot,val matched:Int,val skipped:Int)
-    fun importZip(input:InputStream,s:Snapshot,genre:Boolean):Import {
+    fun importZip(input:InputStream,s:Snapshot,genre:Boolean,step:(Int)->Unit={}):Import {
         val byId=s.rows.associateBy { it.track.key }
         val selected=s.selected.toMutableSet(); val ignored=s.ignored.toMutableSet()
         val drafts=s.manual.toMutableMap(); val ai=s.ai.toMutableMap()
@@ -175,6 +175,7 @@ internal object TagReviewSession {
             val header=requireNotNull(next())
             require(header.getBoolean("genreMode")==genre && header.has("revision") && header.has("requested"))
             while(true) {
+                if(seen.size%128==0) step(seen.size)
                 val j=next() ?: break
                 if(!j.has("field") && j.optString("type").endsWith("_checked_without_finding")) continue
                 val k=Key(j.getString("id"),j.getString("field"))

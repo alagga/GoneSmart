@@ -1,5 +1,7 @@
 # Date Added Reconstruction
 
+User-initiated discovery and preview share the library foreground notification and cooperative controls. Finish GMMP delivery before pausing detection. Resume interrupted discovery on reopening. Preview remains read-only. Report export waits for the activity to resume before opening the share sheet.
+
 See [the durable implementation contract and checklist](LIBRARY_MAINTENANCE_HANDOFF.md) for the maintainer's complete scope, personal chronology preference, evidence priority, planned native mutation and undo gates.
 
 Read-only QoL preview, limited to the earliest dense GMMP date-added cohort: at least 30 valid dates, no gap over 15 minutes, maximum 24 hours from the first date. This is a conservative heuristic, not proof of an initial import; later groups are not considered, and ambiguous/sparse earliest cohorts fail closed. A later import within the same dense interval cannot be distinguished from the initial scan without independent evidence. No mutations are available.
