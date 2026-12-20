@@ -19,6 +19,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import io.github.alagga.gonesmart.StatusHealthPolicy.Revision
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -134,6 +136,47 @@ class MainActivity : AppCompatActivity() {
     private var activeTab = Tab.HOME
     private var lastServiceAvailable = false
 
+    private var foreground = false
+    private var moduleRevision = Revision.CHECKING
+    private var cancelRevision: Runnable? = null
+    private var lastTarget: Boolean? = null
+    private var nextRevisionCheck = 0L
+
+    private fun clearRevision() {
+        cancelRevision?.run()
+        cancelRevision = null
+        lastTarget = null
+        moduleRevision = Revision.CHECKING
+        nextRevisionCheck = 0L
+    }
+
+    private fun checkRevision(installed: Boolean, target: Boolean) {
+        if (!foreground || activeTab != Tab.HOME || !installed) {
+            clearRevision()
+            return
+        }
+        if (lastTarget != target) {
+            clearRevision()
+            lastTarget = target
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (cancelRevision != null || now < nextRevisionCheck) return
+        cancelRevision = ModuleRevisionCheck.request(applicationContext) { loaded ->
+            cancelRevision = null
+            val state = StatusHealthPolicy.revision(BuildConfig.GIT_REVISION, loaded)
+            if (state == Revision.RESTART && state != moduleRevision) {
+                Log.i("GoneSmart","Home | GMMP restart required | installed="+BuildConfig.GIT_REVISION+" loaded="+loaded)
+            }
+            moduleRevision = state
+            nextRevisionCheck = SystemClock.elapsedRealtime() + when {
+                target && state == Revision.UNKNOWN -> 10000L
+                state == Revision.RESTART -> 30000L
+                else -> 60000L
+            }
+            refreshStatus()
+        }
+    }
+
     private val statusTicker = object : Runnable {
         override fun run() {
             refreshStatus()
@@ -166,6 +209,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         settingsRepository.synchronizeWithFramework()
         refreshSettingsSwitches()
         refreshStatus()
@@ -182,6 +226,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        foreground = false
+        clearRevision()
         handler.removeCallbacks(statusTicker)
         super.onPause()
     }
@@ -464,7 +510,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("SETTINGS"))
         container.addView(infoCard(
             title = "Settings apply live",
-            body = "Changes in Smart DJ and UI take effect while GMMP is running. Restart GMMP only after a GoneSmart update or if something isn't working."
+            body = "Changes in Smart DJ and UI take effect while GMMP is running. Home checks the loaded GoneSmart build. Use Restart GMMP if the player row asks you to."
         ))
 
         return scrollPage(container)
@@ -1243,7 +1289,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("TROUBLESHOOTING"))
         container.addView(infoCard(
             title = "Module not active?",
-            body = "Make sure GoneSmart is enabled for gonemad.gmmp in your Xposed framework. If hooks do not refresh after a module update, use Restart GMMP below. The Logs tab is the first support view: it keeps concise verified actions, state changes, fallbacks and failures without per-track debug noise. Copy it when reporting an issue. If deeper diagnosis is needed, use Logs → Debug Capture to export the UID-filtered GMMP and GoneSmart Logcat ZIP. Review the ZIP before sharing."
+            body = "Make sure GoneSmart is enabled for gonemad.gmmp in your Xposed framework. After an update, Home checks which GoneSmart build GMMP loaded. If the player row says Restart GMMP, use the button below. An unverified build means the check was inconclusive. The Logs tab is the first support view: it keeps concise verified actions, state changes, fallbacks and failures without per-track debug noise. Copy it when reporting an issue. If deeper diagnosis is needed, use Logs → Debug Capture to export the UID-filtered GMMP and GoneSmart Logcat ZIP. Review the ZIP before sharing."
         ))
         container.addView(verticalGap(14))
         container.addView(outlineButton("Restart GMMP") { restartGmmp() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -1524,7 +1570,7 @@ class MainActivity : AppCompatActivity() {
         }
         lastServiceAvailable = serviceAvailable
 
-        val running = try {
+        val targetRunning = try {
             service?.runningTargets?.any {
                 it.processName == GMMP_PACKAGE || it.processName.startsWith("$GMMP_PACKAGE:")
             } == true
@@ -1534,13 +1580,26 @@ class MainActivity : AppCompatActivity() {
 
         val gmmpVersion = getGmmpVersion()
         val installed = gmmpVersion != null
+        checkRevision(installed, targetRunning)
+        // The live module can reply before the framework has refreshed its target list.
+        val restart = moduleRevision == Revision.RESTART
+        val running = targetRunning || restart || moduleRevision == Revision.CURRENT
         val options = settingsRepository.read()
         val runtime = GoneSmartEventStore.snapshot(this)
 
         when {
+            restart -> {
+                statusHeadline.text = "Restart GMMP"
+                statusSubline.text = "GoneMAD Music Player is using a different GoneSmart build."
+            }
             !serviceAvailable -> {
                 statusHeadline.text = "Xposed service not connected"
                 statusSubline.text = "Open your Xposed framework and verify GoneSmart is enabled."
+            }
+            running && moduleRevision != Revision.CURRENT -> {
+                statusHeadline.text = "GMMP is running"
+                statusSubline.text = if (moduleRevision == Revision.CHECKING)
+                    "Checking the loaded GoneSmart build…" else "Could not verify the loaded GoneSmart build."
             }
             running && options.enabled -> {
                 statusHeadline.text = "GoneSmart module active"
@@ -1559,12 +1618,16 @@ class MainActivity : AppCompatActivity() {
         // their individual rows so amber/red never blend with a green parent.
         statusCard.setCardBackgroundColor(COLOR_SURFACE)
 
-        gmmpStatusText.text = if (installed) {
-            "GoneMAD Music Player\nInstalled • $gmmpVersion${if (running) " • running" else " • not running"}"
-        } else {
-            "GoneMAD Music Player\nNot installed or not visible"
+        val playerState = when {
+            !installed -> "Not installed or not visible"
+            restart -> "$gmmpVersion • Restart GMMP to load the installed GoneSmart update."
+            !running -> "Installed • $gmmpVersion • not running"
+            moduleRevision == Revision.CHECKING -> "$gmmpVersion • Checking GoneSmart…"
+            moduleRevision == Revision.UNKNOWN -> "$gmmpVersion • Running • build unverified"
+            else -> "$gmmpVersion • Running • current GoneSmart build loaded"
         }
-        val gmmpTone = StatusHealthPolicy.gmmp(installed, running)
+        gmmpStatusText.text = "GoneMAD Music Player\n$playerState"
+        val gmmpTone = StatusHealthPolicy.gmmp(installed, running, moduleRevision)
         applyStatusTone(gmmpStatusText, gmmpTone)
 
         val frameworkApi = if (service != null) {
