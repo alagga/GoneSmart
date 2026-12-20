@@ -1,5 +1,13 @@
 # Music library maintenance — implementation contract and continuation handoff
 
+## Local scan and write performance (2026-12-20)
+
+The same device showed 6.4 and 166.8 seconds from request to delivery for 18,862 rows. These totals include inter-process delivery. Neither proves slow SQL. The regular scan now negotiates fixed-order JSON arrays, bounded to 384 tracks and 100,000 characters, with foreground ordered delivery, nonce, sequence, exact count and uniqueness checks. Test copies and chronology keep their existing columns. Logcat separates query/count, cursor movement, preparation, transfer and longest acknowledgement. Inspect these together with readMs, fileWaitMs and cacheHits. The companion keeps its scan summary. No tag values or file paths added to diagnostics.
+
+A bounded private disposable remixer snapshot persists both empty and populated frames. Cache hits require GMMP path resolution and a matching device/inode/size/mtime/ctime fingerprint. Skip recent writes and independently verify Solved receipts. Corruption or unavailable identity causes a fresh read. As with other stat-based caches, external changes preserving all stat fields can escape detection. All tags and write preconditions still read live data. Read-ahead for frame headers is bounded. Prepare both regionV1 digests from the same audio windows and independently prove exact inverse tag reconstruction. Lock, commit, post-write, index and recovery checks stay in place.
+
+Before/after production JVM replay on 17,051 exported tracks (18,862 in library) moved 16 proposals from Review to Safe for eight exact two-word remix labels. All deltas manually reviewed. Separate raw TPE4 replay checked 18 nonempty conflicts. Only clear proposals over whole download addresses or identical ordered comma-separated credits qualify for automatic suggestions. Keep conflicting credits and ambiguous compounds in review. No new translations required. Hardware timings and cold/warm scan acceptance pending.
+
 ## Fresh local reviews and Solved (2026-12-19)
 
 Every live scan starts from GMMP. After catalogue inference, read only candidate MP3 remixer frames via bounded, nonce-bound batches of song IDs and path digests resolved in GMMP. Skip audio for remixer-only reads. Drop matching suggestions, preserve the actual value as a write precondition, and send conflicting or unreadable tags to review. Never infer an empty field from failed I/O.

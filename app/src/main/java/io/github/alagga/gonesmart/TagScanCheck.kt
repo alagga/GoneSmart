@@ -12,10 +12,14 @@ import org.json.JSONObject
 internal object TagScanCheck {
     const val BATCH=32
 
-    fun identity(file:File):String? = runCatching {
+    fun identity(file:File):String? = fingerprint(file,false)
+
+    private fun fingerprint(file:File,cache:Boolean):String? = runCatching {
         if(android.os.Build.VERSION.SDK_INT<27) return null
         val s=android.system.Os.stat(file.path)
         if(s.st_ino<=0 || s.st_ctim.tv_sec<=0) return null
+        // Do not cache recent writes within a coarse filesystem timestamp tick.
+        if(cache && maxOf(s.st_ctim.tv_sec,s.st_mtim.tv_sec)>=System.currentTimeMillis()/1000-2) return null
         TagTestTransaction.hash(listOf(s.st_dev,s.st_ino,s.st_size,s.st_mtim.tv_sec,s.st_mtim.tv_nsec,
             s.st_ctim.tv_sec,s.st_ctim.tv_nsec).joinToString("/").toByteArray())
     }.getOrNull()
@@ -88,10 +92,20 @@ internal object TagScanCheck {
                 check(TagTestTransaction.hash(path.toByteArray())==item.getString("identity"))
                 val file=checkNotNull(TagDiagnosticId3.libraryFile(path))
                 if(item.getBoolean("remix")) {
-                    val (value,legacy)=Mp3Stream.scanRemixer(file)
-                    if(value.length<=4096 && JSONObject.quote(value).length<=budget) {
-                        reply.put("value",value).put("legacy",legacy)
-                        budget-=JSONObject.quote(value).length
+                    val before=fingerprint(file,true)
+                    if(before!=null && !item.has("proof") && before==item.optString("cached")) {
+                        reply.put("hit",before)
+                    } else {
+                        val (value,legacy)=Mp3Stream.scanRemixer(file)
+                        val cost=JSONObject.quote(value).length
+                        if(value.length<=4096 && cost<=budget) {
+                            if(before!=null) {
+                                check(before==fingerprint(file,true))
+                                reply.put("stamp",before)
+                            }
+                            reply.put("value",value).put("legacy",legacy)
+                            budget-=cost
+                        }
                     }
                 }
                 if(item.has("proof") && verified(TagLedger.root(context),file,id,item.getString("proof")))
@@ -114,6 +128,12 @@ internal object TagScanCheck {
                 proposed!=null && (raw==proposed || legacy && '/' !in proposed &&
                     raw==proposed.split(';').joinToString("/") { it.trim() }) -> null
                 proposed==null && raw.isNotBlank() -> null
+                proposed!=null && finding.confidence==TagAuditConfidence.CLEAR_TEXT &&
+                    "; " in proposed && ',' !in proposed && raw==proposed.replace("; ",", ") ->
+                    finding.copy(before=raw,reason="Explicit remixer credits match in order. Normalize separators.")
+                raw.isNotBlank() && !proposed.isNullOrBlank() && finding.confidence==TagAuditConfidence.CLEAR_TEXT &&
+                    TagAuditRemixRules.disposableSource(raw) ->
+                    finding.copy(before=raw,reason="Explicit remix credit replaces a download address")
                 raw.isNotBlank() -> finding.copy(before=raw,confidence=TagAuditConfidence.REVIEW,
                     reason="Existing remix artist differs. Check before replacing.")
                 else -> finding.copy(before="",reason=finding.reason.replace("raw TPE4 must be checked before writing","empty remix artist tag"))
@@ -145,6 +165,10 @@ internal object TagScanCheck {
             val recordings=groups.get()
             val proofs=saved.get()
             val ready=now()
+            val cacheFile=File(context.cacheDir,"remixer-v1.bin")
+            val cache=if(genresOnly) emptyMap() else TagRemixerCache.read(cacheFile)
+            val fresh=HashMap<String,TagRemixerCache.Entry>()
+            var hits=0
             var diskMs=0L
             var checked=0
             var same=0
@@ -161,7 +185,11 @@ internal object TagScanCheck {
                     val row=result[index]
                     val t=row.track
                     items.put(JSONObject().put("song",t.key.toLong()).put("identity",t.testWriteProof)
-                        .put("remix",wants(row)).apply { proofs[t.key]?.let { put("proof",it.digest) } })
+                        .put("remix",wants(row)).apply {
+                            val proof=proofs[t.key]
+                            if(proof!=null) put("proof",proof.digest)
+                            else if(wants(row)) cache[t.testWriteProof]?.let { put("cached",it.identity) }
+                        })
                 }
                 val started=now()
                 val reply=JSONArray(TagAuditLiveLibrary.library(context,"library-inspect",JSONObject().put("items",items)))
@@ -172,12 +200,27 @@ internal object TagScanCheck {
                     val row=result[index]
                     val key=row.track.key
                     check(value.getLong("song").toString()==key)
+                    val path=checkNotNull(row.track.testWriteProof)
+                    var legacy=value.optBoolean("legacy")
                     val raw=if(wants(row)) {
                         checked++
-                        if(value.has("value")) value.getString("value") else { unavailable++; null }
+                        val saved=cache[path]
+                        when {
+                            TagRemixerCache.hit(saved,value.optString("hit"),key in proofs) -> {
+                                hits++
+                                val cached=checkNotNull(saved)
+                                legacy=cached.legacy
+                                fresh[path]=cached
+                                cached.text
+                            }
+                            value.has("value") -> value.getString("value").also { raw ->
+                                if(value.has("stamp")) fresh[path]=TagRemixerCache.Entry(value.getString("stamp"),raw,legacy)
+                            }
+                            else -> { unavailable++; null }
+                        }
                     } else row.track.rawRemixer
                     val verified=if(value.optBoolean("verified")) proofs[key]?.fields.orEmpty() else emptySet()
-                    val updated=if(wants(row)) reconcile(row,raw,value.optBoolean("legacy"),verified)
+                    val updated=if(wants(row)) reconcile(row,raw,legacy,verified)
                         else row.copy(written=verified-row.findings.map { it.field }.toSet())
                     if(updated.written.isNotEmpty()) restored++
                     if(wants(row) && updated.findings.none { it.field=="Remixer" }) same++
@@ -207,9 +250,13 @@ internal object TagScanCheck {
                 if(result.size<tracks.size) progress(result.size)
             }
             flush()
+            if(!genresOnly && fresh!=cache && !Thread.currentThread().isInterrupted) {
+                try { TagRemixerCache.save(cacheFile,fresh) }
+                catch(_:Exception) { android.util.Log.w("GoneSmart","TagAudit | remixer cache unavailable") }
+            }
             progress(result.size)
             log("local ms="+(now()-start)+" evidenceMs="+(ready-start)+" fileWaitMs="+diskMs+
-                " workers="+workers+" remixerChecked="+checked+" alreadyTagged="+same+
+                " workers="+workers+" cacheHits="+hits+" remixerChecked="+checked+" alreadyTagged="+same+
                 " unreadable="+unavailable+" historyCandidates="+proofs.size+" solved="+restored)
             return result
         } finally { pool.shutdownNow() }

@@ -179,12 +179,20 @@ internal class Mp3Stream private constructor(
             val parts=mutableListOf<Part>()
             val size=if(v==2) 6 else 10
             val global=v<4 && flags and 128!=0
+            // A small read-ahead window avoids seeking twice for each short frame.
+            // Jump over artwork instead of reading its payload during a remixer scan.
+            var start=-1L
+            var window=byteArrayOf()
             while(pos<end) {
-                f.seek(pos)
-                if(f.read()==0) break
+                if(start<0 || pos+size>start+window.size) {
+                    start=pos
+                    window=read(f,start,minOf(8192L,end-start).toInt())
+                }
+                val offset=(pos-start).toInt()
+                if(window[offset].toInt()==0) break
                 require(pos+size<=end)
                 val headSize=if(global) encodedLength(f,pos,size,end) else size
-                val raw=read(f,pos,headSize)
+                val raw=if(global) read(f,pos,headSize) else window.copyOfRange(offset,offset+size)
                 val head=if(global) unsync(raw,false) else raw
                 val name=String(head,0,if(v==2) 3 else 4,Charsets.US_ASCII)
                 require(chars.matches(name))
@@ -206,7 +214,9 @@ internal class Mp3Stream private constructor(
             if(prefixOnly) {
                 val remix=parts.filter { it.key=="TPE4" }.map {
                     require(it.size<=60000)
-                    it.copy(data=read(f,it.offset,it.size))
+                    val at=(it.offset-start).toInt()
+                    it.copy(data=if(at>=0 && at+it.size<=window.size) window.copyOfRange(at,at+it.size)
+                        else read(f,it.offset,it.size))
                 }
                 return@use Mp3Stream(file,audio,length,h,ext,remix,byteArrayOf())
             }
@@ -547,12 +557,42 @@ internal class Mp3Stream private constructor(
     }
 
     fun verifiedRegions(ids:Set<String>,patch:ByteArray):Pair<String,String> {
-        val original=sourceRegion.hash(source)
         val undo=inverse(ids,patch)
-        check(undo.outputRegion==sourceRegion && undo.regionHash()==original) {
-            "Cannot reconstruct original tags exactly"
+        check(undo.outputRegion==sourceRegion)
+        // The inverse must reconstruct every tag byte. Both projections share
+        // the unchanged audio interval, so feed each window to both digests once.
+        return RandomAccessFile(source,"r").use { f ->
+            check(f.length()==sourceRegion.length)
+            val window=prefixWindow(f)
+            val buffer=ByteArray(65536)
+            val raw=sourceRegion.digest()
+            val oldPrefix=stream()
+            if(window!=null) {
+                oldPrefix.write(window)
+                raw.update(window)
+            } else {
+                f.seek(0)
+                var left=audio
+                while(left>0) {
+                    val n=minOf(left,buffer.size.toLong()).toInt()
+                    f.readFully(buffer,0,n)
+                    oldPrefix.write(buffer,0,n)
+                    raw.update(buffer,0,n)
+                    left-=n
+                }
+            }
+            check(oldPrefix.finish()==digest { undo.prefix(f,it,buffer,window) }) {
+                "Cannot reconstruct original tags exactly"
+            }
+            val tail=read(f,audioEnd,legacy.size)
+            check(tail.contentEquals(undo.legacy)) { "Original ID3v1 changed" }
+            raw.update(tail)
+            val next=outputRegion.digest()
+            prefix(f,DigestOutputStream(sink,next),buffer,window)
+            next.update(legacy)
+            val original=sourceRegion.finish(raw,f,audio,next)
+            original to TagRegion.hex(next)
         }
-        return original to regionHash()
     }
 
     fun replace(expected:String,candidate:String,stamp:Long,regional:Boolean=false) {
@@ -590,7 +630,17 @@ internal data class TagRegion(val prefix:Long,val audioBytes:Long,val tail:Int) 
     fun digest()=MessageDigest.getInstance("SHA-256").apply {
         update("GoneSmart/regions/1/$prefix/$audioBytes/$tail/".toByteArray())
     }
-    fun finish(md:MessageDigest,f:RandomAccessFile,start:Long=prefix):String {
+    companion object {
+        private const val HEX="0123456789abcdef"
+        fun hex(md:MessageDigest)=buildString(64) {
+            for(b in md.digest()) {
+                append(HEX[(b.toInt() ushr 4) and 15])
+                append(HEX[b.toInt() and 15])
+            }
+        }
+    }
+
+    fun finish(md:MessageDigest,f:RandomAccessFile,start:Long=prefix,second:MessageDigest?=null):String {
         check(f.length()==start+audioBytes+tail)
         val width=minOf(16384L,audioBytes).toInt()
         val block=ByteArray(width)
@@ -599,9 +649,10 @@ internal data class TagRegion(val prefix:Long,val audioBytes:Long,val tail:Int) 
             f.seek(start+offset)
             f.readFully(block)
             md.update(block)
+            second?.update(block)
         }
         check(f.length()==start+audioBytes+tail)
-        return md.digest().joinToString("") { "%02x".format(it) }
+        return hex(md)
     }
     fun hash(file:File):String=RandomAccessFile(file,"r").use { f ->
         check(f.length()==length) { "File size changed" }

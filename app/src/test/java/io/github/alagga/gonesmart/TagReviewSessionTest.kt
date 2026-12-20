@@ -12,6 +12,55 @@ class TagReviewSessionTest {
     private val row=TagReviewSession.Row(t,emptyList(),TagAuditLookupPolicy.Query("Artist","Title","local"))
     private val session=TagReviewSession.Snapshot(listOf(row),listOf(row),setOf("Title","Artist"),TagReviewPolicy.Category.SELECTED,
         15,-6,emptySet(),emptySet(),emptyMap(),emptyMap(),emptyMap(),"")
+    @Test fun compactScanBindsPathAndRetainsColumns() {
+        val path="/storage/AB/Mix/José – 水.MP3"
+        val data=org.json.JSONArray(listOf("11",path,"Song","Artist","Album","Genre","Various","Writer",2021))
+        val t=TagScanWire.decode(org.json.JSONArray(data.toString()))
+        assertEquals("José – 水.MP3",t.filename)
+        assertEquals("/storage/AB/Mix",t.folder)
+        assertEquals("11",t.key)
+        assertEquals(listOf("Song","Artist","Album","Various","Writer","Genre","2021"),TagApplyPolicy.baseline(t))
+        assertEquals(TagTestTransaction.hash(path.toByteArray()),t.testWriteProof)
+        assertNull(TagScanWire.decode(data.put(1,path+".m4a")).testWriteProof)
+        assertTrue(runCatching { TagScanWire.decode(data.put("unexpected")) }.isFailure)
+    }
+
+    @Test fun remixerCacheChecksIdentityAndRejectsDamage() {
+        val file=File.createTempFile("remix","cache")
+        try {
+            val a="a".repeat(64)
+            val b="b".repeat(64)
+            val entry=TagRemixerCache.Entry(b,"Rémi; 東",true)
+            val entries=mapOf(a to entry,b to entry.copy(text=""))
+            TagRemixerCache.save(file,entries)
+            assertEquals(entries,TagRemixerCache.read(file))
+            assertTrue(TagRemixerCache.hit(entry,b,false))
+            assertFalse(TagRemixerCache.hit(entry,a,false))
+            assertFalse(TagRemixerCache.hit(entry,b,true))
+            assertFalse(TagRemixerCache.hit(entry,null,false))
+            file.writeBytes(file.readBytes().dropLast(1).toByteArray())
+            assertTrue(TagRemixerCache.read(file).isEmpty())
+        } finally { file.delete() }
+    }
+
+    @Test fun remixLabelsAndSiteOnlyTagsDoNotOverrideConflictingCredits() {
+        val label="Tune (Nova River Remix)"
+        assertTrue(TagAuditRemixRules.literalRemix("Nova River",label,label+".mp3"))
+        assertFalse(TagAuditRemixRules.literalRemix("Nova River",label,"Tune.mp3"))
+        assertFalse(TagAuditRemixRules.literalRemix("Nova River",label+" (Other Remix)",label))
+        assertFalse(TagAuditRemixRules.literalRemix("Deep House","(Deep House Remix)","(Deep House Remix)"))
+        val f=TagAuditFinding("Remixer","","Nova River","version",TagAuditConfidence.CLEAR_TEXT)
+        fun checkValue(raw:String,proposal:TagAuditFinding=f)=TagScanCheck.reconcile(
+            row.copy(findings=listOf(proposal)),raw,false,emptySet()).findings.single().confidence
+        assertEquals(TagAuditConfidence.CLEAR_TEXT,checkValue("www.example.com"))
+        assertEquals(TagAuditConfidence.CLEAR_TEXT,checkValue("TraxCrate.com"))
+        assertEquals(TagAuditConfidence.CLEAR_TEXT,checkValue("North, South",f.copy(proposed="North; South")))
+        assertEquals(TagAuditConfidence.REVIEW,checkValue("South, North",f.copy(proposed="North; South")))
+        assertEquals(TagAuditConfidence.REVIEW,checkValue("Other; www.example.com"))
+        assertEquals(TagAuditConfidence.REVIEW,checkValue("Other.Name"))
+        assertEquals(TagAuditConfidence.REVIEW,checkValue("www.example.com",f.copy(confidence=TagAuditConfidence.REVIEW)))
+    }
+
     @Test fun rescanUsesRealRemixerAndKeepsOtherFindings() {
         val proposal=TagAuditFinding("Remixer","","North; South","version",TagAuditConfidence.CLEAR_TEXT)
         val title=TagAuditFinding("Title","Title","Song","title",TagAuditConfidence.CLEAR_TEXT)
