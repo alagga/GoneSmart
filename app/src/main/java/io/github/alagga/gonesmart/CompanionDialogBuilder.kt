@@ -1,5 +1,6 @@
 package io.github.alagga.gonesmart
 
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.InsetDrawable
@@ -21,9 +22,24 @@ internal class CompanionDialogBuilder(private val owner: AppCompatActivity) : Al
         // checked states, focus and the default selector for native choice rows.
         dialog.listView?.apply {
             setBackgroundColor(LibraryToolUi.SURFACE)
-            divider = InsetDrawable(ColorDrawable(0x24BEBAC5), ui.dp(24), 0, ui.dp(24), 0)
+            val rows = this
+            val inset = ui.dp(24)
+            divider = object : InsetDrawable(ColorDrawable(0x24BEBAC5), inset, 0, inset, 0) {
+                override fun draw(canvas: Canvas) {
+                    // ListView can also request a divider in its bottom padding or
+                    // during overscroll. Only paint gaps bounded by attached rows.
+                    val first = rows.getChildAt(0) ?: return
+                    val last = rows.getChildAt(rows.childCount - 1) ?: return
+                    if (isDialogRowGap(bounds.top, bounds.bottom, first.bottom, last.top)) {
+                        super.draw(canvas)
+                    }
+                }
+            }
             dividerHeight = ui.dp(1).coerceAtLeast(1)
         }
         return dialog
     }
 }
+
+internal fun isDialogRowGap(top: Int, bottom: Int, firstRowBottom: Int, lastRowTop: Int): Boolean =
+    top >= firstRowBottom && bottom > top && bottom <= lastRowTop
