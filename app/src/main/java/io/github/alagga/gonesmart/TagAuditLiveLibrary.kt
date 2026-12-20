@@ -106,6 +106,13 @@ internal object TagAuditLiveLibrary {
         require(command in libraryCommands)
         val raw=request.toString()
         require(raw.length<=TagApplyPolicy.MAX_PAYLOAD)
+        if(command=="library-inspect") {
+            var attempts=0
+            return TagAuditTransferPolicy.inspectWithReconnect {
+                if(++attempts>1) Log.i("GoneSmart","TagAudit | reconnecting read-only inspection")
+                exchange(context,command,raw,{},{_,_,_->})
+            }
+        }
         return exchange(context,command,raw,{},{_,_,_->})
     }
 
@@ -119,10 +126,16 @@ internal object TagAuditLiveLibrary {
             context.applicationContext.sendBroadcast(Intent(REQUEST).setPackage(GMMP)
                 .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                 .putExtra("nonce",session.nonce).putExtra("command",command).putExtra("writePayload",raw))
-            check(session.acknowledged.await(25,TimeUnit.SECONDS)) { "No GMMP response. Restart GMMP and retry." }
+            val inspect=command=="library-inspect"
+            if(!session.acknowledged.await(if(inspect) 12L else 25L,TimeUnit.SECONDS)) {
+                if(inspect) throw TagAuditTransferPolicy.InspectionLost()
+                error("No GMMP response. Restart GMMP and retry.")
+            }
             val ackMs=android.os.SystemClock.elapsedRealtime()-started
             if(ackMs>=250) Log.i("GoneSmart","TagAudit | $command ack ms=$ackMs")
-            while(!session.done.await(30,TimeUnit.SECONDS)) {
+            while(!session.done.await(if(inspect) 4L else 30L,TimeUnit.SECONDS)) {
+                if(inspect && android.os.SystemClock.elapsedRealtime()-session.lastContact>=24000L)
+                    throw TagAuditTransferPolicy.InspectionLost()
                 check(android.os.SystemClock.elapsedRealtime()-session.lastContact<180000L) {
                     "GMMP stopped responding. Check Undo history before retrying."
                 }
@@ -149,6 +162,7 @@ internal object TagAuditLiveLibrary {
                     session.done.countDown()
                     return false
                 }
+                session.lastContact=android.os.SystemClock.elapsedRealtime()
                 session.claimed = true
                 session.acknowledged.countDown()
                 session.progress("Connected to GMMP · reading library…", 0, 0)
@@ -330,9 +344,10 @@ internal object TagAuditLiveLibrary {
                 }
                 if (command != null) {
                     if(command in libraryCommands) {
+                        val interval=if(command=="library-inspect") 6L else 45L
                         val pulse=keepAlive.scheduleWithFixedDelay({
                             runCatching { send(Intent().putExtra("libraryActive",true)) }
-                        },45,45,TimeUnit.SECONDS)
+                        },interval,interval,TimeUnit.SECONDS)
                         val outcome=try {
                             runCatching {
                                 TagLibraryHost(app,owner,queue) { bytes -> send(Intent().putExtra("ledger",bytes)) }.run(command,raw)

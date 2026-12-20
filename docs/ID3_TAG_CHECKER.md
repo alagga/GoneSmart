@@ -1,5 +1,9 @@
 # ID3 Tag Checker — live GMMP review milestone
 
+## Inspection recovery (2026-12-20)
+
+Capture 165c1f6c843a received all 18,862 rows in 9 s. GMMP restarted during the 58th inspection batch. The three-minute timeout reopened the previous review with zero Solved. This was not a completed verification. Inspect history candidates first, log aggregate outcomes early and return rows in catalogue order. Use a six-second inspection heartbeat and retry only a lost read once with a fresh nonce after 24 s of silence or a missing acknowledgement. Never retry writes, cancellation or validation errors. If still disconnected, explicitly mark incomplete results, keep verified rows and never treat an unanswered TPE4 as empty. A failed library read must not open old results. Save newly read cache entries every 512 and on completion. Export the Solved file count as informational header metadata only. No new host hooks or write changes.
+
 ## Local scan and write performance (2026-12-20)
 
 The same device showed 6.4 and 166.8 seconds from request to delivery for 18,862 rows. These totals include inter-process delivery. Neither proves slow SQL. The regular scan now negotiates fixed-order JSON arrays, bounded to 384 tracks and 100,000 characters, with foreground ordered delivery, nonce, sequence, exact count and uniqueness checks. Test copies and chronology keep their existing columns. Logcat separates query/count, cursor movement, preparation, transfer and longest acknowledgement. Inspect these together with readMs, fileWaitMs and cacheHits. The companion keeps its scan summary. No tag values or file paths added to diagnostics.

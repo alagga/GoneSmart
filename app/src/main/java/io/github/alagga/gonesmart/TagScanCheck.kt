@@ -185,9 +185,37 @@ internal object TagScanCheck {
         return row.copy(track=row.track.copy(rawRemixer=raw),findings=findings,written=active)
     }
 
+    // Inspect verified edits first, preserving relative order within both partitions.
+    // The UI always receives the original GMMP order.
+    fun priority(tracks:List<TagAuditTrack>,keys:Set<String>):List<TagAuditTrack> {
+        if(keys.isEmpty()) return tracks
+        val (history,other)=tracks.partition { it.key in keys }
+        return history+other
+    }
+
+    class Inspection {
+        var missed=0
+            private set
+        fun batch(items:JSONArray,read:()->String):JSONArray {
+            if(missed==0) {
+                try { return JSONArray(read()) }
+                catch(_:TagAuditTransferPolicy.InspectionLost) {
+                    if(Thread.currentThread().isInterrupted) throw InterruptedException()
+                }
+            }
+            // No empty frame, cache hit or positive proof for an unanswered request.
+            missed+=items.length()
+            return JSONArray().apply {
+                for(i in 0 until items.length()) {
+                    put(JSONObject().put("song",items.getJSONObject(i).getLong("song")).put("check","OFFLINE"))
+                }
+            }
+        }
+    }
+
     /** Keep IPC serial, overlapping its file reads with the next CPU chunks. */
     fun scan(context:Context,tracks:List<TagAuditTrack>,genresOnly:Boolean,
-             progress:(Int)->Unit,log:(String)->Unit):List<Row> {
+             progress:(Int)->Unit,inspection:Inspection,log:(String)->Unit):List<Row> {
         fun now()=android.os.SystemClock.elapsedRealtime()
         val start=now()
         val workers=Runtime.getRuntime().availableProcessors().coerceIn(1,3)
@@ -221,6 +249,19 @@ internal object TagScanCheck {
             var restored=0
             val result=ArrayList<Row>(tracks.size)
             val pending=ArrayList<Int>()
+            var loaded=0
+            var savedAt=0
+            fun checkpoint(finished:Boolean) {
+                if(genresOnly || Thread.currentThread().isInterrupted) return
+                if(!finished && loaded-savedAt<512) return
+                val complete=finished && inspection.missed==0
+                if(!complete && loaded==savedAt) return
+                try {
+                    val values=if(complete) fresh else cache+fresh
+                    if(values!=cache || savedAt>0) TagRemixerCache.save(cacheFile,values)
+                    savedAt=loaded
+                } catch(_:Exception) { android.util.Log.w("GoneSmart","TagAudit | remixer cache unavailable") }
+            }
             fun wants(row:Row)=!genresOnly && row.findings.any { it.field=="Remixer" }
             fun flush() {
                 if(pending.isEmpty()) return
@@ -237,7 +278,9 @@ internal object TagScanCheck {
                         })
                 }
                 val started=now()
-                val reply=JSONArray(TagAuditLiveLibrary.library(context,"library-inspect",JSONObject().put("items",items)))
+                val reply=inspection.batch(items) {
+                    TagAuditLiveLibrary.library(context,"library-inspect",JSONObject().put("items",items))
+                }
                 diskMs+=now()-started
                 check(reply.length()==pending.size)
                 for((j,index) in pending.withIndex()) {
@@ -259,7 +302,10 @@ internal object TagScanCheck {
                                 cached.text
                             }
                             value.has("value") -> value.getString("value").also { raw ->
-                                if(value.has("stamp")) fresh[path]=TagRemixerCache.Entry(value.getString("stamp"),raw,legacy)
+                                if(value.has("stamp")) {
+                                    fresh[path]=TagRemixerCache.Entry(value.getString("stamp"),raw,legacy)
+                                    loaded++
+                                }
                             }
                             else -> { unavailable++; null }
                         }
@@ -274,9 +320,10 @@ internal object TagScanCheck {
                     result[index]=updated
                 }
                 pending.clear()
+                checkpoint(false)
             }
-            // Immutable evidence is published before submission. Drain in library order.
-            val jobs=tracks.chunked(128).map { chunk ->
+            val ordered=priority(tracks,proofs.keys)
+            val jobs=ordered.chunked(128).map { chunk ->
                 pool.submit<List<Row>> {
                     chunk.map { track ->
                         if(Thread.currentThread().isInterrupted) throw InterruptedException()
@@ -293,20 +340,23 @@ internal object TagScanCheck {
                         pending.add(result.lastIndex)
                         if(pending.size==BATCH) flush()
                     }
+                    if(proofs.isNotEmpty() && result.size==proofs.size) {
+                        flush()
+                        log("historyCandidates="+proofs.size+" checks="+outcomes+" solved="+restored)
+                    }
                 }
                 if(result.size<tracks.size) progress(result.size)
             }
             flush()
-            if(!genresOnly && fresh!=cache && !Thread.currentThread().isInterrupted) {
-                try { TagRemixerCache.save(cacheFile,fresh) }
-                catch(_:Exception) { android.util.Log.w("GoneSmart","TagAudit | remixer cache unavailable") }
-            }
+            checkpoint(true)
             progress(result.size)
             log("local ms="+(now()-start)+" evidenceMs="+(ready-start)+" fileWaitMs="+diskMs+
                 " workers="+workers+" cacheHits="+hits+" remixerChecked="+checked+" alreadyTagged="+same+
-                " cachedEntries="+cache.size+" reusable="+fresh.size+" unreadable="+unavailable+
+                " disconnected="+inspection.missed+" cachedEntries="+cache.size+" reusable="+fresh.size+" unreadable="+unavailable+
                 " historyCandidates="+proofs.size+" checks="+outcomes+" solved="+restored)
-            return result
+            if(ordered===tracks) return result
+            val byKey=result.associateBy { it.track.key }
+            return tracks.map { byKey.getValue(it.key) }
         } finally { pool.shutdownNow() }
     }
 }
