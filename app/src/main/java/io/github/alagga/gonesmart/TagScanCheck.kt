@@ -12,33 +12,48 @@ import org.json.JSONObject
 internal object TagScanCheck {
     const val BATCH=32
 
-    fun identity(file:File):String? = fingerprint(file,false)
+    // Mount-specific device/inode/ctime values may be different on the next
+    // open. Never use them as a cross-session veto. This token is only a
+    // cache hint and a race check. Solved always hashes the live file below.
+    fun identity(file:File):String? {
+        return token(file.length(),file.lastModified())
+    }
 
-    private fun fingerprint(file:File,cache:Boolean):String? = runCatching {
-        if(android.os.Build.VERSION.SDK_INT<27) return null
-        val s=android.system.Os.stat(file.path)
-        if(s.st_ino<=0 || s.st_ctim.tv_sec<=0) return null
-        // Do not cache recent writes within a coarse filesystem timestamp tick.
-        if(cache && maxOf(s.st_ctim.tv_sec,s.st_mtim.tv_sec)>=System.currentTimeMillis()/1000-2) return null
-        TagTestTransaction.hash(listOf(s.st_dev,s.st_ino,s.st_size,s.st_mtim.tv_sec,s.st_mtim.tv_nsec,
-            s.st_ctim.tv_sec,s.st_ctim.tv_nsec).joinToString("/").toByteArray())
-    }.getOrNull()
+    private fun token(size:Long,modified:Long):String? {
+        if(size<4 || modified<=0) return null
+        return TagTestTransaction.hash("remix-v2/$size/$modified".toByteArray())
+    }
+
+    private fun cacheToken(file:File):String? {
+        val modified=file.lastModified()
+        if(modified<=0 || modified>=System.currentTimeMillis()-2000) return null
+        return token(file.length(),modified)
+    }
+
+    private val readers by lazy {
+        java.util.concurrent.Executors.newFixedThreadPool(3) { task ->
+            Thread(task,"GoneSmart-TagRead").apply { isDaemon=true }
+        }
+    }
 
     data class Proof(val digest:String,val fields:Set<String>)
     private data class Latest(val time:Long,val proof:Proof?)
 
     fun proof(r:JSONObject,t:TagAuditTrack):Proof? {
-        if(r.getString("state")!="verified" || !r.has("scanIdentity") || !TagFileHistory.matches(r,t)) return null
+        if(r.getString("state")!="verified" || !r.has("regionV1") || r.optLong("stamp")<=0L || !TagFileHistory.matches(r,t)) return null
         val active=r.namesOf("remaining")
         if(active.isEmpty()) return null
         val values=r.getJSONArray("after")
-        if(!TagApplyPolicy.baseline(t).withIndex().all { (i,v) ->
-                v==if(i==1 && r.has("verifiedArtist")) r.getString("verifiedArtist") else values.getString(i)
-            }) return null
+        val expected=List(TagApplyPolicy.indexedFields.size) { i ->
+            if(i==1 && r.has("verifiedArtist")) r.getString("verifiedArtist") else values.getString(i)
+        }
+        // GMMP can enumerate the same set of artist/genre relations in a
+        // different order after refresh. Use the same comparison as commit.
+        if(!TagWriteTestHost.matches(TagApplyPolicy.baseline(t),expected)) return null
         return Proof(TagTestTransaction.hash(TagLedger.encode(r)),active)
     }
 
-    fun history(root:File,tracks:List<TagAuditTrack>):Map<String,Proof> {
+    fun history(root:File,tracks:List<TagAuditTrack>,recorded:MutableSet<String> = hashSetOf()):Map<String,Proof> {
         val byId=tracks.associateBy { it.key }
         val latest=HashMap<String,Latest>()
         for(file in TagLedger.entries(root)) {
@@ -46,6 +61,7 @@ internal object TagScanCheck {
             val r=TagLedger.read(root,file.nameWithoutExtension)
             val id=r.getLong("song").toString()
             val track=byId[id] ?: continue
+            recorded.add(id)
             val time=if(r.getString("state")=="pending") Long.MAX_VALUE else r.getLong("time")
             val previous=latest[id]
             if(previous==null || time>previous.time) latest[id]=Latest(time,proof(r,track))
@@ -54,22 +70,57 @@ internal object TagScanCheck {
         return latest.mapNotNull { (k,v) -> v.proof?.let { k to it } }.toMap()
     }
 
-    fun unchanged(file:File,r:JSONObject,stat:(File)->String? = ::identity):Boolean {
-        val expected=r.getString("scanIdentity")
-        val layout=TagLedger.region(r,true) ?: return false
-        return file.path==r.getString("path") && file.length()==layout.length &&
-            file.lastModified()==r.getLong("stamp") && stat(file)==expected &&
-            layout.hash(file)==r.getString("afterHash") && stat(file)==expected
+    enum class Check { MATCH, HISTORY, PATH, SIZE, STAMP, CONTENT, CHANGED, ERROR }
+
+    private fun checkFile(file:File,indexedPath:String,r:JSONObject):Check {
+        val layout=TagLedger.region(r,true) ?: return Check.HISTORY
+        if(indexedPath!=r.getString("path")) return Check.PATH
+        if(file.length()!=layout.length) return Check.SIZE
+        val stamp=r.optLong("stamp")
+        if(stamp<=0 || file.lastModified()!=stamp) return Check.STAMP
+        if(layout.hash(file)!=r.getString("afterHash")) return Check.CONTENT
+        if(file.length()!=layout.length || file.lastModified()!=stamp) return Check.CHANGED
+        return Check.MATCH
     }
 
-    private fun verified(root:File,file:File,song:Long,proof:String):Boolean {
+    fun unchanged(file:File,r:JSONObject)=checkFile(file,file.path,r)==Check.MATCH
+
+    internal fun verify(root:File,file:File,indexedPath:String,song:Long,proof:String):Check {
         val dir=File(root,song.toString())
         val records=TagLedger.entries(dir).map { TagLedger.read(dir,it.nameWithoutExtension) }
-        if(records.any { it.getString("state")=="pending" || it.getLong("song")!=song }) return false
-        val time=records.maxOfOrNull { it.getLong("time") } ?: return false
-        val r=records.singleOrNull { it.getLong("time")==time } ?: return false
-        return r.getString("state")=="verified" && r.namesOf("remaining").isNotEmpty() &&
-            TagTestTransaction.hash(TagLedger.encode(r))==proof && unchanged(file,r)
+        if(records.any { it.getString("state")=="pending" || it.getLong("song")!=song }) return Check.HISTORY
+        val time=records.maxOfOrNull { it.getLong("time") } ?: return Check.HISTORY
+        val r=records.singleOrNull { it.getLong("time")==time } ?: return Check.HISTORY
+        if(r.getString("state")!="verified" || r.namesOf("remaining").isEmpty() ||
+            TagTestTransaction.hash(TagLedger.encode(r))!=proof) return Check.HISTORY
+        return checkFile(file,indexedPath,r)
+    }
+
+    // Keep SQL, ordered IPC, writes and recovery serial. Only read independent
+    // files concurrently. Each task owns its JSON objects, file and digest.
+    internal fun inspectOne(root:File,item:JSONObject,path:String,file:File):JSONObject {
+        val song=item.getLong("song")
+        val reply=JSONObject().put("song",song)
+        check(TagTestTransaction.hash(path.toByteArray())==item.getString("identity"))
+        val proof=if(item.has("proof")) item.getString("proof") else null
+        val outcome=if(proof!=null) verify(root,file,path,song,proof) else null
+        if(outcome!=null) reply.put("check",outcome.name)
+        if(item.getBoolean("remix")) {
+            val before=cacheToken(file)
+            if(before!=null && proof==null && before==item.optString("cached")) {
+                reply.put("hit",before)
+            } else {
+                val (value,legacy)=Mp3Stream.scanRemixer(file)
+                if(value.length<=4096) {
+                    if(before!=null) {
+                        check(before==identity(file))
+                        reply.put("stamp",before)
+                    }
+                    reply.put("value",value).put("legacy",legacy)
+                }
+            }
+        }
+        return reply
     }
 
     fun inspect(context:Context,owner:Any,request:JSONObject):String {
@@ -82,36 +133,26 @@ internal object TagScanCheck {
             ids.joinToString(",")+")") { c ->
             while(c.moveToNext()) check(paths.put(c.getLong(0),c.getString(1))==null)
         }
+        val root=TagLedger.root(context)
+        val work=items.mapIndexed { i,item ->
+            val id=ids[i]
+            readers.submit<JSONObject> {
+                try {
+                    val path=paths.getValue(id)
+                    val file=checkNotNull(TagDiagnosticId3.libraryFile(path))
+                    inspectOne(root,item,path,file)
+                } catch(_:Exception) {
+                    JSONObject().put("song",id).put("check",Check.ERROR.name)
+                }
+            }
+        }
         val result=JSONArray()
         var budget=90000
-        for((i,item) in items.withIndex()) {
-            val id=ids[i]
-            val reply=JSONObject().put("song",id)
-            try {
-                val path=paths.getValue(id)
-                check(TagTestTransaction.hash(path.toByteArray())==item.getString("identity"))
-                val file=checkNotNull(TagDiagnosticId3.libraryFile(path))
-                if(item.getBoolean("remix")) {
-                    val before=fingerprint(file,true)
-                    if(before!=null && !item.has("proof") && before==item.optString("cached")) {
-                        reply.put("hit",before)
-                    } else {
-                        val (value,legacy)=Mp3Stream.scanRemixer(file)
-                        val cost=JSONObject.quote(value).length
-                        if(value.length<=4096 && cost<=budget) {
-                            if(before!=null) {
-                                check(before==fingerprint(file,true))
-                                reply.put("stamp",before)
-                            }
-                            reply.put("value",value).put("legacy",legacy)
-                            budget-=cost
-                        }
-                    }
-                }
-                if(item.has("proof") && verified(TagLedger.root(context),file,id,item.getString("proof")))
-                    reply.put("verified",true)
-            } catch(_:Exception) {
-                // Inaccessible, unsupported or stale. No positive evidence for this file.
+        for(task in work) {
+            val reply=task.get()
+            if(reply.has("value")) {
+                val cost=JSONObject.quote(reply.getString("value")).length
+                if(cost>budget) reply.remove("value") else budget-=cost
             }
             result.put(reply)
         }
@@ -153,10 +194,13 @@ internal object TagScanCheck {
         val pool=java.util.concurrent.Executors.newFixedThreadPool(workers)
         try {
             val groups=pool.submit<TagAuditRecordingEvidence> { TagAuditRecordingEvidence(tracks) }
+            val recorded=hashSetOf<String>()
+            var historyOk=true
             val saved=pool.submit<Map<String,Proof>> {
-                try { history(TagLedger.root(context),tracks) }
+                try { history(TagLedger.root(context),tracks,recorded) }
                 catch(e:InterruptedException) { throw e }
                 catch(e:Exception) {
+                    historyOk=false
                     android.util.Log.w("GoneSmart","TagAudit | cannot validate history "+e.javaClass.simpleName)
                     emptyMap()
                 }
@@ -165,9 +209,10 @@ internal object TagScanCheck {
             val recordings=groups.get()
             val proofs=saved.get()
             val ready=now()
-            val cacheFile=File(context.cacheDir,"remixer-v1.bin")
+            val cacheFile=File(context.cacheDir,"remixer-v2.bin")
             val cache=if(genresOnly) emptyMap() else TagRemixerCache.read(cacheFile)
             val fresh=HashMap<String,TagRemixerCache.Entry>()
+            val outcomes=mutableMapOf<String,Int>()
             var hits=0
             var diskMs=0L
             var checked=0
@@ -188,7 +233,7 @@ internal object TagScanCheck {
                         .put("remix",wants(row)).apply {
                             val proof=proofs[t.key]
                             if(proof!=null) put("proof",proof.digest)
-                            else if(wants(row)) cache[t.testWriteProof]?.let { put("cached",it.identity) }
+                            else if(wants(row) && historyOk && t.key !in recorded) cache[t.testWriteProof]?.let { put("cached",it.identity) }
                         })
                 }
                 val started=now()
@@ -219,7 +264,9 @@ internal object TagScanCheck {
                             else -> { unavailable++; null }
                         }
                     } else row.track.rawRemixer
-                    val verified=if(value.optBoolean("verified")) proofs[key]?.fields.orEmpty() else emptySet()
+                    val outcome=value.optString("check","missing")
+                    if(key in proofs) outcomes[outcome]=(outcomes[outcome] ?: 0)+1
+                    val verified=if(outcome==Check.MATCH.name) proofs[key]?.fields.orEmpty() else emptySet()
                     val updated=if(wants(row)) reconcile(row,raw,legacy,verified)
                         else row.copy(written=verified-row.findings.map { it.field }.toSet())
                     if(updated.written.isNotEmpty()) restored++
@@ -257,7 +304,8 @@ internal object TagScanCheck {
             progress(result.size)
             log("local ms="+(now()-start)+" evidenceMs="+(ready-start)+" fileWaitMs="+diskMs+
                 " workers="+workers+" cacheHits="+hits+" remixerChecked="+checked+" alreadyTagged="+same+
-                " unreadable="+unavailable+" historyCandidates="+proofs.size+" solved="+restored)
+                " cachedEntries="+cache.size+" reusable="+fresh.size+" unreadable="+unavailable+
+                " historyCandidates="+proofs.size+" checks="+outcomes+" solved="+restored)
             return result
         } finally { pool.shutdownNow() }
     }

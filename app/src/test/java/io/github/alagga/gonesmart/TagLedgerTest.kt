@@ -20,7 +20,7 @@ class TagLedgerTest {
         assertTrue(runCatching { TagLedger.decode(TagLedger.encode(saved)) }.isFailure)
     }
 
-    @Test fun newScanRequiresFreshIdentityAndMatchingIndex() {
+    @Test fun newScanRequiresTimestampAndMatchingIndex() {
         val identity="a".repeat(64)
         val r=record().put("regionV1",JSONArray(listOf(10,10,64,0)))
         val track=TagAuditTrack("1","song.mp3","new","new","new","new","new","new",2022,
@@ -28,10 +28,13 @@ class TagLedgerTest {
         r.getJSONArray("after").put(6,"2022")
         val dir=Files.createTempDirectory("rescan").toFile()
         try {
-            TagLedger.save(dir,TagLedger.encode(r))
+            TagLedger.save(dir,TagLedger.encode(r.put("stamp",1234L)))
             assertTrue(TagScanCheck.history(dir,listOf(track)).isEmpty())
             r.put("state","verified")
+            r.remove("stamp")
             assertNull(TagScanCheck.proof(r,track))
+            r.put("stamp",1234L)
+            assertNotNull(TagScanCheck.proof(r,track))
             r.put("scanIdentity",identity)
             TagLedger.save(dir,TagLedger.encode(r))
             assertEquals(setOf("Title"),TagScanCheck.history(dir,listOf(track)).getValue("1").fields)
@@ -55,17 +58,69 @@ class TagLedgerTest {
             val stamp=f.lastModified()
             val r=record().put("regionV1",JSONArray(listOf(10,10,64,0))).put("path",f.path)
                 .put("stamp",stamp).put("scanIdentity","original").put("afterHash",TagRegion(10,64,0).hash(f))
-            assertTrue(TagScanCheck.unchanged(f,r) { "original" })
-            assertFalse(TagScanCheck.unchanged(f,r) { "replacement" })
-            assertFalse(TagScanCheck.unchanged(f,r) { null })
+            assertTrue(TagScanCheck.unchanged(f,r))
+            assertFalse(TagScanCheck.unchanged(f,r.put("path","/storage/music/other.mp3")))
+            r.put("path",f.path)
             check(f.setLastModified(stamp-10000))
-            assertFalse(TagScanCheck.unchanged(f,r) { "original" })
+            assertFalse(TagScanCheck.unchanged(f,r))
             for(offset in listOf(3,60)) {
                 f.writeBytes(ByteArray(74).also { it[offset]=1 })
                 check(f.setLastModified(stamp))
-                assertFalse(TagScanCheck.unchanged(f,r) { "original" })
+                assertFalse(TagScanCheck.unchanged(f,r))
             }
         } finally { f.delete() }
+    }
+
+    @Test fun rescanAcrossPrivateJournalsRechecksContentEvenWhenCacheWouldHit() {
+        val dir=Files.createTempDirectory("live-rescan").toFile()
+        try {
+            val companion=dir.resolve("companion")
+            val host=dir.resolve("host")
+            val file=dir.resolve("song.mp3")
+            val frame="TPE4".toByteArray()+byteArrayOf(0,0,0,6,0,0,0)+"North".toByteArray()
+            val tag=byteArrayOf(73,68,51,4,0,0,0,0,0,16)+frame
+            val audio=byteArrayOf(-1,-5,-112,0)+ByteArray(80000)
+            file.writeBytes(tag+audio)
+            check(file.setLastModified(System.currentTimeMillis()-10000))
+            val layout=Mp3Stream.open(file).sourceRegion
+            val stamp=file.lastModified()
+            val r=record().put("regionV1",JSONArray(listOf(layout.prefix,layout.prefix,layout.audioBytes,0L)))
+                .put("stamp",stamp).put("afterHash",layout.hash(file))
+                .put("fields",JSONArray(listOf("Remixer"))).put("remaining",JSONArray(listOf("Remixer")))
+                .put("rawBefore",JSONObject().put("Remixer","")).put("rawAfter",JSONObject().put("Remixer","North"))
+            r.getJSONArray("after").put(1,"B; A").put(6,"2022")
+            val path=r.getString("path")
+            val t=TagAuditTrack("1","song.mp3","new","A; B","new","new","new","new",2022,
+                testWriteProof=TagTestTransaction.hash(path.toByteArray()))
+            fun saveBoth() {
+                val data=TagLedger.encode(r)
+                TagLedger.save(companion,data)
+                TagLedger.save(host.resolve("1"),data)
+            }
+            saveBoth()
+            r.put("state","verified").put("scanIdentity","a".repeat(64))
+            saveBoth()
+            val proof=TagScanCheck.history(companion,listOf(t)).getValue("1")
+            val item=JSONObject().put("song",1).put("identity",t.testWriteProof).put("remix",true)
+            fun inspect()=TagScanCheck.inspectOne(host,JSONObject(item.toString()),path,file)
+            val token=inspect().getString("stamp")
+            item.put("cached",token)
+            assertEquals(token,inspect().getString("hit"))
+            item.put("proof",proof.digest)
+            val reply=inspect()
+            assertEquals("MATCH",reply.getString("check"))
+            assertEquals("North",reply.getString("value"))
+            val f=TagAuditFinding("Remixer","","North","version",TagAuditConfidence.CLEAR_TEXT)
+            val row=TagReviewSession.Row(t,listOf(f),null)
+            val solved=TagScanCheck.reconcile(row,reply.getString("value"),false,proof.fields)
+            assertTrue(solved.findings.isEmpty())
+            assertEquals(setOf("Remixer"),solved.written)
+            file.writeBytes(tag.copyOf().also { it[21]=83 }+audio)
+            check(file.setLastModified(stamp))
+            assertEquals("CONTENT",inspect().getString("check"))
+            item.put("proof","0".repeat(64))
+            assertEquals("HISTORY",inspect().getString("check"))
+        } finally { dir.deleteRecursively() }
     }
 
     private fun record():JSONObject {
