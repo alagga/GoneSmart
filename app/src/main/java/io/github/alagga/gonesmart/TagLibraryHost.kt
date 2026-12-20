@@ -165,7 +165,8 @@ internal class TagLibraryHost(
         val undo=command=="library-undo"
         val direct=command=="library-apply" && request.optBoolean("direct",false)
         require(undo || direct && !request.has("proof") && !request.has("checks") && !request.has("quickPreview"))
-        var regional=true
+        val portable=if(direct && request.has("restore")) request.getJSONObject("restore") else null
+        var regional=portable?.getBoolean("regional") ?: true
         val excluded=JSONObject()
         fun result(state:String)=if(excluded.length()==0) state else
             "partial:"+JSONObject().put("state",state).put("excluded",excluded).toString()
@@ -218,7 +219,8 @@ internal class TagLibraryHost(
             rawOriginal=rawValues(old,fields)
             if("album" in keys(fields)) returnTo=original
         } else {
-            val edit=TagApplyJson.decode(request.getString("edit")).single()
+            val edit=TagApplyJson.decode(request.getString("edit"),portable!=null).single()
+            val originals=portable?.let { TagPortableRestore.validate(it,edit) }
             check(edit.id==song && edit.filename==file.name && Host.matches(before.values,edit.indexed)) {
                 "Indexed values changed. Rescan before writing."
             }
@@ -237,6 +239,7 @@ internal class TagLibraryHost(
                 excluded.put("Year","Original year cannot be restored safely")
             }
             val blocked=excluded.keys().asSequence().toSet()
+            check(portable==null || blocked.isEmpty()) { "Cannot safely restore the complete selection" }
             if(blocked.isNotEmpty()) {
                 log("excluded="+blocked.joinToString(","))
             }
@@ -256,7 +259,8 @@ internal class TagLibraryHost(
                 rawOriginal.put(f,if(value.isEmpty()) JSONObject.NULL else value)
             }
             fun candidate():Mp3Stream {
-                val rawFields=indexed.mapIndexedNotNull { i,name -> replacements[name]?.let { Host.fields[i].key to it } }.toMap()
+                val tagValues=originals ?: replacements
+                val rawFields=indexed.mapIndexedNotNull { i,name -> tagValues[name]?.let { Host.fields[i].key to it } }.toMap()
                 val remix=replacements["Remixer"]?.let { if(it.isEmpty()) emptyList() else it.split(';').map(String::trim) }
                 fun build(compact:Boolean):Mp3Stream {
                     val sample=old.sample(includeAudio=rawFields.isNotEmpty(),reuseProbe=compact)
@@ -273,7 +277,11 @@ internal class TagLibraryHost(
                 }
             }
             after=candidate()
-            if(Host.matches(before.values,values) && after.unchangedTags()) {
+            if(originals!=null) {
+                for((field,value) in originals)
+                    check(after.display(TagUndoPatch.frames.getValue(field))==value) { "Original $field cannot be represented safely" }
+            }
+            if(portable==null && Host.matches(before.values,values) && after.unchangedTags()) {
                 val current=Host.index(owner,file)
                 check(file.lastModified()==initialStamp && current.id==song && Host.matches(current.values,values))
                 return result("current")
@@ -292,6 +300,8 @@ internal class TagLibraryHost(
         clock.mark("prepare")
         val (hash,candidateHash)=if(regional) after.verifiedRegions(frames(fields),patch)
             else after.verifiedHashes(frames(fields),patch)
+        // Bind to the live source covered by commit and rollback before any staging.
+        if(portable!=null) TagPortableRestore.checkImage(portable,regional,hash)
         if(undo) {
             check(hash==undoHash) { "File changed since this edit" }
             if(remaining.isEmpty()) check(candidateHash==restoredHash) { "Cannot reconstruct original file exactly" }

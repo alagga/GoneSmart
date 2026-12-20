@@ -22,7 +22,8 @@ internal class TagLibraryActions(
     private val progress:(String,Int,Int)->Unit, private val finish:(String,Set<String>)->Unit
 ) {
     data class Plan(val track:TagAuditTrack,val values:Map<String,String>,val origins:Map<String,String>)
-    private data class Work(val label:String,val payload:JSONObject,val plan:Plan?=null,val receipt:JSONObject?=null)
+    private data class Work(val label:String,val payload:JSONObject,val plan:Plan?=null,val receipt:JSONObject?=null,
+                            val portable:TagPortableRestore.Plan?=null)
     @Volatile private var stopRequested=false
     fun stopAfterFile() { stopRequested=true }
     val applied=mutableMapOf<String,Map<String,String>>()
@@ -71,7 +72,79 @@ internal class TagLibraryActions(
     private val load=activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if(uri!=null) task("Checking backup…", {
             TagLedger.importHistory(root,checkNotNull(activity.contentResolver.openInputStream(uri)),::step)
-        }) { n -> info("Backup imported","$n history entries added. No music changed. Undo requires matching records in GMMP.") }
+        }) { n ->
+            dialog("History imported").setMessage("$n history entries added. No music changed. If the original GMMP history is missing, review tag values from this backup.")
+                .setNegativeButton("Close",null).setPositiveButton("Review restore") { _,_->prepareRestore(uri) }.show()
+        }
+    }
+
+    private val restorePicker=activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if(uri!=null) prepareRestore(uri)
+    }
+
+    private fun prepareRestore(uri:android.net.Uri) {
+        task("Checking restore candidates…",{
+            val dir=java.nio.file.Files.createTempDirectory(activity.cacheDir.toPath(),"tag-restore-").toFile()
+            try {
+                TagPortableRestore.unpack(dir,checkNotNull(activity.contentResolver.openInputStream(uri)),::step)
+                val op=checkNotNull(panel.job)
+                op.await()
+                val tracks=TagAuditLiveLibrary.request(activity.applicationContext) { _,done,total ->
+                    op.progress("Matching GMMP tracks",done,total)
+                    post { progress("Matching GMMP tracks",done,total) }
+                }
+                op.await()
+                val review=TagPortableRestore.review(dir,tracks,::step)
+                op.await()
+                review
+            } finally { dir.deleteRecursively() }
+        }) { review ->
+            if(review.plans.isEmpty()) info("Nothing to restore",
+                "No eligible changes among ${review.skipped} files. Check that GMMP has scanned the original paths and the indexed tags still match.")
+            else chooseRestore(review,BooleanArray(review.plans.size))
+        }
+    }
+
+    private fun chooseRestore(review:TagPortableRestore.Review,selected:BooleanArray) {
+        val plans=review.plans
+        val window=dialog("Restore tags · ${review.skipped} skipped")
+            .setMultiChoiceItems(plans.map { it.display }.toTypedArray(),selected) { _,i,on -> selected[i]=on }
+            .setPositiveButton("Review",null).setNeutralButton("Select all",null)
+            .setNegativeButton("Cancel",null).show()
+        val all=window.getButton(android.content.DialogInterface.BUTTON_NEUTRAL)
+        val confirm=window.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+        fun update() {
+            val count=selected.count { it }
+            all.text=if(count==plans.size) "Clear" else "Select all"
+            confirm.text="Review ($count)"
+            confirm.isEnabled=count>0
+        }
+        window.listView.setOnItemClickListener { _,_,i,_ ->
+            selected[i]=window.listView.isItemChecked(i)
+            update()
+        }
+        all.setOnClickListener {
+            selected.fill(!selected.all { it })
+            for(i in selected.indices) window.listView.setItemChecked(i,selected[i])
+            update()
+        }
+        confirm.setOnClickListener {
+            val chosen=plans.filterIndexed { i,_ -> selected[i] }
+            if(chosen.isEmpty()) return@setOnClickListener
+            window.dismiss()
+            dialog("Restore tags in ${chosen.size} files?")
+                .setMessage("Only use backups you trust. Restore the original values from the latest active edit per file. Changed files will be skipped. Each successful restore creates a new undo record. Playback statistics stay in GMMP.")
+                .setNegativeButton("Back") { _,_->chooseRestore(review,selected) }
+                .setPositiveButton("Restore tags") { _,_->
+                    val batch=uuid()
+                    execute("library-apply",object:AbstractList<Work>() {
+                        override val size get()=chosen.size
+                        override fun get(index:Int)=Work(chosen[index].edit.filename,
+                            JSONObject().put("batch",batch).put("direct",true),portable=chosen[index])
+                    })
+                }.show()
+        }
+        update()
     }
 
     private fun step(n:Int,total:Int) {
@@ -82,12 +155,13 @@ internal class TagLibraryActions(
     }
     fun archive() {
         if(busy()) return
-        dialog("Tag history backups").setItems(arrayOf("Export private backup","Import backup","Retrieve missing undo records")) { _,i ->
+        dialog("Tag history backups").setItems(arrayOf("Export private backup","Import backup","Retrieve missing undo records","Restore tags from backup")) { _,i ->
             when(i) {
-                0 -> dialog("Export history?").setMessage("Includes private file paths and original tag data. Keep the backup private. Undo also requires the matching GMMP records.")
+                0 -> dialog("Export history?").setMessage("Includes private file paths and original tag data. Keep the backup private. Keep the backup after writing to restore tag values even after reinstalling both apps.")
                     .setPositiveButton("Export") { _,_->save.launch("GoneSmart-tags-${System.currentTimeMillis()}.gsbackup") }
                     .setNegativeButton("Cancel",null).show()
                 1 -> load.launch(arrayOf("*/*"))
+                3 -> restorePicker.launch(arrayOf("*/*"))
                 else -> dialog("Retrieve undo records?")
                     .setMessage("After reinstalling GoneSmart, copy its saved undo records from GMMP back into this app. This does not restore songs or undo any edits.")
                     .setNegativeButton("Cancel",null).setPositiveButton("Retrieve") { _,_ ->
@@ -137,6 +211,14 @@ internal class TagLibraryActions(
     }
 
     private fun prepareDirect(w:Work) {
+        w.portable?.let { plan ->
+            w.payload.put("song",plan.edit.id).put("op",uuid())
+                .put("edit",TagApplyJson.encode(listOf(plan.edit),restore=true))
+                .put("restore",plan.proof())
+                .put("origin",JSONObject(plan.raw.keys.associateWith { "Backup restore" }).toString())
+            require(w.payload.toString().length<=TagApplyPolicy.MAX_PAYLOAD)
+            return
+        }
         val plan=checkNotNull(w.plan)
         val track=plan.track
         val edit=TagApplyPolicy.Edit(track.key.toLong(),track.filename,
@@ -155,7 +237,7 @@ internal class TagLibraryActions(
     private fun execute(command:String,work:List<Work>) {
         if(busy()) return
         val label=when(command) {
-            "library-apply" -> "Writing tags"
+            "library-apply" -> if(work.firstOrNull()?.portable!=null) "Restoring tags" else "Writing tags"
             "library-undo" -> "Undoing changes"
             else -> "Recovering files"
         }
@@ -233,7 +315,7 @@ internal class TagLibraryActions(
                         restored[receipt.getLong("song").toString()]=receipt
                     }
                     if(command=="library-apply" && (state=="verified" || nativeCase || current)) {
-                        val edit=TagApplyJson.decode(w.payload.getString("edit")).single()
+                        val edit=w.portable?.edit ?: TagApplyJson.decode(w.payload.getString("edit")).single()
                         val accepted=if(partial==null) edit.replacements else {
                             val excluded=partial.getJSONObject("excluded")
                             val blocked=excluded.keys().asSequence().toSet()
@@ -244,7 +326,11 @@ internal class TagLibraryActions(
                             edit.replacements.filterKeys { it in allowed }
                         }
                         if(current) android.util.Log.i("GoneSmart","TagLibrary | already current fields="+accepted.keys.sorted().joinToString(","))
-                        applied[edit.id.toString()]=if(nativeCase) {
+                        if(w.portable!=null && !current) {
+                            val receipt=TagLedger.read(root,w.payload.getString("op"))
+                            check(receipt.getLong("song")==edit.id && receipt.getString("state")=="verified")
+                            restored[edit.id.toString()]=receipt
+                        } else applied[edit.id.toString()]=if(nativeCase) {
                             val receipt=TagLedger.read(root,w.payload.getString("op"))
                             check(receipt.getLong("song")==edit.id && receipt.getString("state")=="verified")
                             accepted+("Artist" to receipt.getString("verifiedArtist"))

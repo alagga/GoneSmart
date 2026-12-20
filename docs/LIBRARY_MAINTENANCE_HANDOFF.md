@@ -1,5 +1,13 @@
 # Music library maintenance — implementation contract and continuation handoff
 
+## Standalone tag recovery (2026-12-20)
+
+After reinstalling both apps, reindex the original MP3 paths in GMMP. Choose Tag backups → Restore tags from backup and select a trusted .gsbackup exported **after** the edits. Import backup still only adds history and offers the same review separately. Neither opening a backup nor matching a file authorizes a write. Archives are private, unencrypted, checksummed and not authenticated.
+
+Review the remaining original values from the latest verified change per path. Skip pending, ambiguous, completely undone, missing or conflicting entries. Resolve a unique current GMMP ID using its exact path digest and matching index, independent of old numeric IDs. Before staging compare the live source with the post-edit digest from that revision (ID3 and bounded audio probes for regionV1, full hash for legacy). A matching Solved fingerprint alone never qualifies. Skip changed files including tags rewritten by playback. Never fall back to a filename or to older candidates.
+
+Only after explicit selection and confirmation, use the normal native Apply path with fresh operation IDs, current stats, new two-sided undo records and strict commit verification. Transfer proposed values only, never archive bytes, patch, path, stats or old album IDs to the writer. Restore tag values, not the original byte layout. Native format and safe album restrictions still apply. Keep the original Undo command restricted to paired journals. This does not restore lost music or the GMMP database.
+
 ## Background work and review identity (2026-12-20)
 
 User-started local scans, preview, report transfer, history backup and restore, Apply, Undo and Recovery use a private dataSync foreground service while the screen is minimized. Start while visible. Share cooperative pause, resume and cancel between screen and token-bound notifications. Finish an in-flight file and its journal before stopping. Never replay mutations automatically. The GMMP database transfer is one phase. Do not block ordered receivers on a pause. Only wait at worker boundaries. Android may defer brief foreground notifications. The long-lived online queues keep their existing WorkManager ownership and use the same ETA calculation.

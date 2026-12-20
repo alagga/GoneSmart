@@ -129,24 +129,10 @@ internal object TagLedger {
         check(dir.isDirectory || dir.mkdirs())
         val stage=Files.createTempDirectory(dir.toPath(),"import-").toFile()
         try {
-            DataInputStream(input.buffered()).use { stream ->
-                require(stream.readUTF()=="GoneSmart-tags-1")
-                val count=stream.readInt()
-                require(count in 0..100000)
-                var total=0L
-                repeat(count) { i ->
-                    step(i,count)
-                    val size=stream.readInt()
-                    total+=size
-                    require(size in 65..LIMIT+64 && total<=1024L*1024*1024)
-                    val bytes=ByteArray(size)
-                    stream.readFully(bytes)
-                    val key=decode(bytes).getString("op")
-                    val dest=file(dir,key)
-                    if(!dest.exists()) save(stage,bytes)
-                    else check(dest.readBytes().contentEquals(bytes)) { "Backup conflicts with newer history" }
-                }
-                require(stream.readUTF()=="end" && stream.read()==-1)
+            readArchive(input,step) { key,bytes ->
+                val dest=file(dir,key)
+                if(!dest.exists()) save(stage,bytes)
+                else check(dest.readBytes().contentEquals(bytes)) { "Backup conflicts with newer history" }
             }
             val files=entries(stage)
             // Commit the validated batch without pausing midway through publication.
@@ -154,5 +140,25 @@ internal object TagLedger {
             files.forEach { save(dir,it.readBytes()) }
             return files.size
         } finally { stage.deleteRecursively() }
+    }
+
+    fun readArchive(input:InputStream,step:(Int,Int)->Unit,accept:(String,ByteArray)->Unit) {
+        DataInputStream(input.buffered()).use { stream ->
+            require(stream.readUTF()=="GoneSmart-tags-1")
+            val count=stream.readInt()
+            require(count in 0..100000)
+            var total=0L
+            repeat(count) { i ->
+                step(i,count)
+                val size=stream.readInt()
+                total+=size
+                require(size in 65..LIMIT+64 && total<=1024L*1024*1024)
+                val bytes=ByteArray(size)
+                stream.readFully(bytes)
+                val key=decode(bytes).getString("op")
+                accept(key,bytes)
+            }
+            require(stream.readUTF()=="end" && stream.read()==-1)
+        }
     }
 }

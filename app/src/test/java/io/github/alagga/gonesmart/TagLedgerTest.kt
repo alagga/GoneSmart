@@ -129,6 +129,78 @@ class TagLedgerTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun standaloneBackupAfterReinstallRestoresAbsentFrameWithFreshUndo() {
+        val dir=Files.createTempDirectory("portable").toFile()
+        try {
+            val companion=dir.resolve("first")
+            val host=dir.resolve("host")
+            val stage=dir.resolve("stage").apply { mkdir() }
+            val file=dir.resolve("song.mp3")
+            val frame="TPE4".toByteArray()+byteArrayOf(0,0,0,6,0,0,0)+"North".toByteArray()
+            val tag=byteArrayOf(73,68,51,4,0,0,0,0,0,16)+frame
+            val audio=byteArrayOf(-1,-5,-112,0)+ByteArray(80000)
+            file.writeBytes(tag+audio)
+            val layout=Mp3Stream.open(file).sourceRegion
+            val r=record().put("regionV1",JSONArray(listOf(0L,layout.prefix,layout.audioBytes,0L)))
+                .put("stamp",file.lastModified()).put("afterHash",layout.hash(file)).put("state","verified")
+                .put("fields",JSONArray(listOf("Remixer"))).put("remaining",JSONArray(listOf("Remixer")))
+                .put("rawBefore",JSONObject().put("Remixer",JSONObject.NULL))
+                .put("rawAfter",JSONObject().put("Remixer","North"))
+            r.getJSONArray("after").put(6,"2022")
+            val path=r.getString("path")
+            val track=TagAuditTrack("987","song.mp3","new","new","new","new","new","new",2022,
+                testWriteProof=TagTestTransaction.hash(path.toByteArray()))
+            TagLedger.save(companion,TagLedger.encode(r))
+            TagLedger.save(host.resolve("1"),TagLedger.encode(r))
+            val backup=ByteArrayOutputStream()
+            TagLedger.export(companion,backup)
+            check(companion.deleteRecursively() && host.deleteRecursively())
+            TagPortableRestore.unpack(stage,backup.toByteArray().inputStream()) { _,_-> }
+            fun review(vararg tracks:TagAuditTrack)=TagPortableRestore.review(stage,tracks.toList())
+            assertTrue(review(track.copy(testWriteProof="moved")).plans.isEmpty())
+            assertTrue(review(track,track.copy(key="88")).plans.isEmpty())
+            assertTrue(review(track.copy(title="external")).plans.isEmpty())
+            val plan=review(track).plans.single()
+            assertEquals(987L,plan.edit.id)
+            assertFalse(plan.proof().has("patch"))
+            assertFalse(plan.proof().has("path"))
+            val edit=TagApplyJson.decode(TagApplyJson.encode(listOf(plan.edit),true),true).single()
+            val raw=TagPortableRestore.validate(plan.proof(),edit)
+            assertEquals("",raw.getValue("Remixer"))
+            file.writeBytes(tag.copyOf().also { it[21]=83 }+audio)
+            assertThrows(IllegalStateException::class.java) {
+                TagPortableRestore.checkImage(plan.proof(),true,layout.hash(file))
+            }
+            file.writeBytes(tag+audio)
+            val live=Mp3Stream.open(file)
+            val ids=setOf("TPE4")
+            val freshPatch=live.patch(ids)
+            val candidate=live.apply(TagDiagnosticId3.parse(TagDiagnosticId3.setRemixer(live.sample(false),emptyList())),ids)
+            val (old,next)=candidate.verifiedRegions(ids,freshPatch)
+            TagPortableRestore.checkImage(plan.proof(),true,old)
+            candidate.replace(old,next,file.lastModified(),true)
+            assertEquals("",Mp3Stream.open(file).display("TPE4"))
+            Mp3Stream.open(file).restorePlan(ids,freshPatch).replace(next,old,file.lastModified(),true)
+            assertArrayEquals(tag+audio,file.readBytes())
+            assertFalse(companion.exists() || host.exists())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun portableSelectionRejectsPendingAmbiguousAndUndoneEntries() {
+        val r=record().put("state","verified")
+        r.getJSONArray("after").put(6,"2022")
+        val track=TagAuditTrack("987","song.mp3","new","new","new","new","new","new",2022,
+            testWriteProof=TagTestTransaction.hash(r.getString("path").toByteArray()))
+        assertEquals("old",TagPortableRestore.plan(listOf(r),track).raw["Title"])
+        val other=record()
+        assertTrue(runCatching { TagPortableRestore.plan(listOf(r,other),track) }.isFailure)
+        other.put("state","verified")
+        assertTrue(runCatching { TagPortableRestore.plan(listOf(r,other),track) }.isFailure)
+        other.put("time",1235L).put("step",1).put("source",r.getString("op")).put("batch",r.getString("batch"))
+            .put("remaining",JSONArray()).put("beforeHash",r.getString("afterHash"))
+        assertTrue(runCatching { TagPortableRestore.plan(listOf(r,other),track) }.isFailure)
+    }
+
     private fun record():JSONObject {
         val id=UUID.randomUUID().toString()
         return JSONObject().put("version",1).put("song",1).put("op",id).put("source",id)
