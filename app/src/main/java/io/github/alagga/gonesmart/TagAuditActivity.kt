@@ -479,12 +479,13 @@ class TagAuditActivity : AppCompatActivity() {
                     post(token) { status.text = label; skin.progress(progress, done, total) }
                 }
                 val readMs=android.os.SystemClock.elapsedRealtime()-scanStart
+                val inspection=TagScanCheck.Inspection()
                 val inspected=TagScanCheck.scan(applicationContext,tracks,genresOnly,{ count ->
                     post(token) {
                         status.text = "Checking tags · " + count + " / " + tracks.size
                         skin.progress(progress,count,tracks.size)
                     }
-                }) { metrics -> Log.i("GoneSmart","TagAudit | revision="+BuildConfig.GIT_REVISION+" | readMs="+readMs+" "+metrics) }
+                },inspection) { metrics -> Log.i("GoneSmart","TagAudit | revision="+BuildConfig.GIT_REVISION+" | readMs="+readMs+" "+metrics) }
                 // Keep the first view a pure local audit; online evidence is
                 // applied only on an explicit refresh/start after that scan.
                 post(token) {
@@ -492,13 +493,27 @@ class TagAuditActivity : AppCompatActivity() {
                     lastPosition=0; lastOffset=0
                     genreBaseRows = inspected
                     rows = inspected
-                    status.text = "Checked " + rows.size + " tracks."
+                    val warning=if(inspection.missed>0)
+                        "GMMP disconnected. ${inspection.missed} files could not be checked. Only verified changes appear in Solved."
+                        else null
+                    status.text = warning ?: ("Checked " + rows.size + " tracks.")
                     if(rows.isEmpty()) saves.execute { savedReview.delete() } else checkpoint()
                     report("Tag audit live scan: " + rows.size + " tracks; genreMode=" + genresOnly)
                     finishWork()
+                    if(warning!=null) {
+                        report(warning)
+                        CompanionDialogBuilder(this).setTitle("Incomplete scan").setMessage(warning)
+                            .setPositiveButton("OK",null).show()
+                    }
                 }
             } catch (error: Exception) {
-                post(token) { status.text = error.message ?: "GMMP library read failed."; report(status.text.toString()); finishWork() }
+                post(token) {
+                    val detail=error.message ?: "GMMP library read failed."
+                    status.text=if(rows.isEmpty()) detail else "$detail Previous review kept."
+                    report(status.text.toString())
+                    task=null
+                    setBusy(false)
+                }
             }
         }
     }
@@ -804,6 +819,7 @@ class TagAuditActivity : AppCompatActivity() {
                     fun line(obj: org.json.JSONObject) { out.write(obj.toString()); out.write("\n") }
                     line(org.json.JSONObject().put("revision", BuildConfig.GIT_REVISION)
                         .put("tracks", snapshot.size).put("genreMode", mode)
+                        .put("solvedFiles",snapshot.count { it.written.isNotEmpty() && !TagApplyPolicy.unsupportedFormat(it.track) })
                         .put("onlineProvider",providerName).put("onlineState",onlineState?.summary() ?: org.json.JSONObject.NULL)
                         .put("requested", org.json.JSONArray(fields.toList())))
                     for (row in snapshot) {

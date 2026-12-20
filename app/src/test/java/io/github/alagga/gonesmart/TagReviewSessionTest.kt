@@ -12,6 +12,43 @@ class TagReviewSessionTest {
     private val row=TagReviewSession.Row(t,emptyList(),TagAuditLookupPolicy.Query("Artist","Title","local"))
     private val session=TagReviewSession.Snapshot(listOf(row),listOf(row),setOf("Title","Artist"),TagReviewPolicy.Category.SELECTED,
         15,-6,emptySet(),emptySet(),emptyMap(),emptyMap(),emptyMap(),"")
+    @Test fun restartRetriesOnlyInterruptedInspectionAndPreservesEarlierChecks() {
+        val tracks=listOf(t.copy(key="1"),t,t.copy(key="2"))
+        assertEquals(listOf("9","1","2"),TagScanCheck.priority(tracks,setOf("9")).map { it.key })
+        val scan=TagScanCheck.Inspection()
+        fun request(song:Int)=org.json.JSONArray().put(org.json.JSONObject().put("song",song))
+        var attempts=0
+        val verified=scan.batch(request(9)) {
+            TagAuditTransferPolicy.inspectWithReconnect {
+                if(++attempts==1) throw TagAuditTransferPolicy.InspectionLost()
+                request(9).apply { getJSONObject(0).put("check","MATCH") }.toString()
+            }
+        }
+        assertEquals(2,attempts)
+        assertEquals(0,scan.missed)
+        val offline=scan.batch(request(1)) {
+            TagAuditTransferPolicy.inspectWithReconnect<String> {
+                attempts++
+                throw TagAuditTransferPolicy.InspectionLost()
+            }
+        }
+        assertEquals(4,attempts)
+        assertEquals("OFFLINE",offline.getJSONObject(0).getString("check"))
+        assertFalse(offline.getJSONObject(0).has("value"))
+        val skipped=scan.batch(request(2)) { error("Repeated timeout") }
+        assertEquals(2,skipped.getJSONObject(0).getInt("song"))
+        assertEquals(2,scan.missed)
+        assertEquals("MATCH",verified.getJSONObject(0).getString("check"))
+        for(failure in listOf(InterruptedException(),IllegalStateException("protocol"))) {
+            var calls=0
+            val thrown=runCatching {
+                TagAuditTransferPolicy.inspectWithReconnect<String> { calls++; throw failure }
+            }.exceptionOrNull()
+            assertSame(failure,thrown)
+            assertEquals(1,calls)
+        }
+    }
+
     @Test fun compactScanBindsPathAndRetainsColumns() {
         val path="/storage/AB/Mix/José – 水.MP3"
         val data=org.json.JSONArray(listOf("11",path,"Song","Artist","Album","Genre","Various","Writer",2021))
