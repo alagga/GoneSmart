@@ -48,9 +48,10 @@ internal object ProviderDashboard {
                     RecommendationProvider.LISTENBRAINZ -> "ListenBrainz"
                     else -> id.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
                 }
+                val timing = if (h.requests > 0) "\n${h.requests} requests · ${h.elapsed / h.requests} ms avg" else ""
                 "$name · $status\nWeight %.2f · %d fills · %d errors".format(
                     (policy.weight(id) * factor).coerceIn(0.25, 1.5), h.fills, h.errors) +
-                    "\n${h.candidates} suggested · ${h.matches} local · ${h.accepted} accepted · ${h.unique} exclusive"
+                    "\n${h.candidates} suggested · ${h.matches} local · ${h.accepted} accepted · ${h.unique} exclusive$timing"
             }
     }
 }

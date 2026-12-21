@@ -21,16 +21,24 @@ internal class ListeningGraph(saved: String? = null) {
 
     fun learn(session: QueueSessionSnapshot): Boolean {
         val current = session.currentItem ?: return false
-        if (session.originOf(current) != QueueEntryOrigin.USER_QUEUE ||
-            !observed.add(session.sessionId to current.queueEntryId)) return false
-        if (observed.size > 256) observed.remove(observed.first())
-        val previous = session.pastItems.lastOrNull() ?: return false
-        if (session.originOf(previous) != QueueEntryOrigin.USER_QUEUE ||
-            previous.track.id == current.track.id) return false
-        val edge = key(previous.track) + "/" + key(current.track)
-        edges[edge] = ((edges.remove(edge) ?: 0) + 1).coerceAtMost(15)
-        if (edges.size > 4096) edges.remove(edges.keys.first())
-        return true
+        // Fills can be several plays apart. Only use adjacent, observed user rows,
+        // never bridge a generated row or learn from upcoming queue predictions.
+        var changed = false
+        val window = session.pastItems.takeLast(12) + current
+        for (i in 1 until window.size) {
+            val previous = window[i - 1]
+            val next = window[i]
+            if (session.originOf(previous) != QueueEntryOrigin.USER_QUEUE ||
+                session.originOf(next) != QueueEntryOrigin.USER_QUEUE ||
+                previous.track.id == next.track.id ||
+                !observed.add(session.sessionId to next.queueEntryId)) continue
+            if (observed.size > 256) observed.remove(observed.first())
+            val edge = key(previous.track) + "/" + key(next.track)
+            edges[edge] = ((edges.remove(edge) ?: 0) + 1).coerceAtMost(15)
+            if (edges.size > 4096) edges.remove(edges.keys.first())
+            changed = true
+        }
+        return changed
     }
 
     fun related(track: TrackInfo): Map<String, Double> {

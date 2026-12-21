@@ -88,4 +88,26 @@ class DiscoveryTest {
             session(QueueEntryOrigin.GONESMART), RecommendationProviderPolicy.from(GoneSmartOptions()))
         assertEquals(3L, signals.getValue(RecommendationProvider.LOCAL_METADATA).single().libraryTrack.track.id)
     }
+
+    @Test fun pastWindowLearnsNeitherAcrossGeneratedRowsNorTwice() {
+        val s = session(QueueEntryOrigin.USER_QUEUE)
+        val earlier = s.pastItems.single().copy(queueEntryId = 3, track = source.copy(id = 3))
+        val window = s.copy(pastItems = listOf(earlier) + s.pastItems,
+            originsByEntryId = s.originsByEntryId + (3L to QueueEntryOrigin.USER_QUEUE))
+        val model = ListeningGraph()
+        assertFalse(model.learn(window.copy(originsByEntryId = window.originsByEntryId +
+            (1L to QueueEntryOrigin.GONESMART))))
+        assertTrue(model.learn(window))
+        assertEquals(2, model.related(source).size)
+        assertFalse(model.learn(window))
+    }
+
+    @Test fun genreAloneCannotCreateCandidateAndCommaStaysInArtist() {
+        val rows = listOf(source, target).map { GmmpLibraryTrack(it, 2020, 8, 1, 0, null, null, null) }
+        val tags = mapOf(1L to DiscoveryTags().apply { addArtist("One, Two"); addGenre("House") },
+            2L to DiscoveryTags().apply { addArtist("Two"); addGenre("House") })
+        val result = LocalDiscovery().collect(null, rows, listOf(RecommendationSeed(source, SeedType.CURRENT, 0)),
+            session(QueueEntryOrigin.GONESMART), RecommendationProviderPolicy.from(GoneSmartOptions())) { tags }
+        assertTrue(result.getValue(RecommendationProvider.LOCAL_METADATA).isEmpty())
+    }
 }

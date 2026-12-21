@@ -4,6 +4,8 @@ import org.json.JSONObject
 
 /** A fill is a single sample, independent of how many rescue requests a provider made. */
 internal class ProviderHealth(data: JSONObject = JSONObject()) {
+    var requests = data.optInt("requests")
+    var elapsed = data.optLong("elapsed")
     var fills = data.optInt("fills")
     var candidates = data.optInt("candidates")
     var matches = data.optInt("matches")
@@ -15,7 +17,7 @@ internal class ProviderHealth(data: JSONObject = JSONObject()) {
     var error = data.optString("error", "")
     var recent = data.optString("recent", "")
 
-    fun save(): JSONObject = JSONObject().put("fills", fills).put("candidates", candidates)
+    fun save(): JSONObject = JSONObject().put("fills", fills).put("requests", requests).put("elapsed", elapsed).put("candidates", candidates)
         .put("matches", matches).put("accepted", accepted).put("unique", unique)
         .put("errors", errors).put("consecutive", consecutive).put("until", until)
         .put("error", error).put("recent", recent)
@@ -96,6 +98,19 @@ internal object ProviderMonitor {
 
     @Synchronized fun available(id: RecommendationProvider) =
         states.getValue(id).until <= System.currentTimeMillis()
+
+    fun <T> timed(id: RecommendationProvider, request: () -> T): T {
+        val start = System.nanoTime()
+        return try {
+            request()
+        } finally {
+            synchronized(this) {
+                val state = states.getValue(id)
+                state.requests++
+                state.elapsed += (System.nanoTime() - start) / 1_000_000L
+            }
+        }
+    }
 
     @Synchronized fun fail(id: RecommendationProvider, reason: String, seconds: Long = 0) {
         if (available(id)) states.getValue(id).fail(reason, System.currentTimeMillis(), seconds)

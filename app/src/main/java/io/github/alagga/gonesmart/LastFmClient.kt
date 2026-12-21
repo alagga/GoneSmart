@@ -548,7 +548,7 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
         val id = RecommendationProvider.LASTFM
         if (!audit && !ProviderMonitor.available(id)) throw java.io.IOException("Last.fm cooling down")
         try {
-            val root = JSONObject(get(url, audit))
+            val root = JSONObject(if (audit) get(url, true) else ProviderMonitor.timed(id) { get(url) })
             if (root.has("error")) {
                 val code = root.optInt("error", -1)
                 if (!audit && code !in setOf(6, 7)) ProviderMonitor.fail(id, when (code) {

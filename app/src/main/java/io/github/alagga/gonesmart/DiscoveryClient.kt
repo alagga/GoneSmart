@@ -29,7 +29,9 @@ internal class DiscoveryClient(private val request: (String) -> JSONObject = ::g
     private fun load(url: String): JSONObject {
         val now = System.currentTimeMillis()
         synchronized(cache) { cache[url]?.let { if (now - it.first in 0..1800000) return it.second } }
-        val value = request(url)
+        val source = if (url.startsWith("https://api.reccobeats.com/")) RecommendationProvider.RECCOBEATS
+            else RecommendationProvider.LISTENBRAINZ
+        val value = ProviderMonitor.timed(source) { request(url) }
         synchronized(cache) {
             cache[url] = now to value
             if (cache.size > 64) cache.remove(cache.keys.first())

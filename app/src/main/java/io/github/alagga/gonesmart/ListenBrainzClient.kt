@@ -234,7 +234,9 @@ class ListenBrainzClient : RecommendationProviderSource {
     }
 
     private fun postJson(url: String, body: JSONArray): ListenBrainzHttpResponse =
-        monitored(RecommendationProvider.LISTENBRAINZ) { postChecked(url, body) }
+        monitored(RecommendationProvider.LISTENBRAINZ) {
+            ProviderMonitor.timed(RecommendationProvider.LISTENBRAINZ) { postChecked(url, body) }
+        }
 
     private fun postChecked(url: String, body: JSONArray): ListenBrainzHttpResponse {
         val connection = URL(url).openConnection() as HttpURLConnection

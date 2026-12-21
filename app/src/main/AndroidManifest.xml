@@ -127,6 +127,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="io.github.alagga.gonesmart.action.RUNTIME_EVENT" />
+                <action android:name="io.github.alagga.gonesmart.action.PROVIDER_STATS" />
             </intent-filter>
         </receiver>
     </application>
