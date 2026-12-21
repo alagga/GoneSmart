@@ -66,8 +66,7 @@ internal object RecommendationQualityPolicy {
         if (match.finalScore >= minRecommendation) return true
         if (!match.verifiedLocalId || match.finalScore <= 0.0) return false
         return match.recommendation.contributions.any {
-            (it.provider == RecommendationProvider.LOCAL_LIBRARY ||
-                it.provider == RecommendationProvider.LOCAL_PLAYLIST) &&
+            !RecommendationProviderRegistry.require(it.provider).networkRequired &&
                 it.weightedScore > 0.0 &&
                 it.providerSimilarity * it.seedWeight * it.identityConfidence * match.matchScore >= minRecommendation
         }

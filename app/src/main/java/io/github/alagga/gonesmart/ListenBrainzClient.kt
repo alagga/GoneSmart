@@ -233,7 +233,10 @@ class ListenBrainzClient : RecommendationProviderSource {
         }
     }
 
-    private fun postJson(url: String, body: JSONArray): ListenBrainzHttpResponse {
+    private fun postJson(url: String, body: JSONArray): ListenBrainzHttpResponse =
+        monitored(RecommendationProvider.LISTENBRAINZ) { postChecked(url, body) }
+
+    private fun postChecked(url: String, body: JSONArray): ListenBrainzHttpResponse {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
@@ -248,6 +251,8 @@ class ListenBrainzClient : RecommendationProviderSource {
                 it.flush()
             }
             val status = connection.responseCode
+            if (status !in 200..299) throw ProviderFailure("HTTP $status",
+                connection.getHeaderField("Retry-After")?.toLongOrNull() ?: 0)
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val responseBody = if (stream != null) {
                 BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use(BufferedReader::readText)

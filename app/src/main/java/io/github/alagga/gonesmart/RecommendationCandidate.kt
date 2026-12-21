@@ -4,7 +4,10 @@ enum class RecommendationProvider {
     LISTENBRAINZ,
     LASTFM,
     LOCAL_PLAYLIST,
-    LOCAL_LIBRARY
+    LOCAL_LIBRARY,
+    LOCAL_METADATA,
+    LOCAL_LISTENING,
+    RECCOBEATS
 }
 
 data class RecommendationContribution(

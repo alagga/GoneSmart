@@ -641,12 +641,19 @@ class MainActivity : AppCompatActivity() {
         if (recommendationOptions.recommendationMode == RecommendationMode.SMART) {
             container.addView(infoCard(
                 title = "Smart weighting",
-                body = "GoneSmart automatically balances all recommendation sources to find related music and keep your mix varied."
+                body = "Weights adapt to local results. Local Listening learns from user queue transitions on this device. Generated tracks are excluded."
             ))
+            container.addView(verticalGap(10))
+            container.addView(settingGroup(listOf(
+                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED, "R", "ReccoBeats", "Send artist and title to ReccoBeats for suggestions. Metadata from Spotify.", COLOR_ACCENT)
+            )))
         } else {
             container.addView(settingGroup(listOf(
                 SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, "P", "Local Playlists", "Find related music in your regular playlists.", COLOR_GREEN),
                 SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, "A", "Local Library", "Recommendations based on related albums and music folders.", COLOR_GREEN),
+                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED, "M", "Local Metadata", "Related artists, remixers and releases close in time.", COLOR_GREEN),
+                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED, "L", "Local Listening", "Learn from user queue transitions on this device. Generated tracks are excluded.", COLOR_GREEN),
+                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED, "R", "ReccoBeats", "Send artist and title to ReccoBeats for suggestions. Metadata from Spotify.", COLOR_GREEN),
                 SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED, "L", "ListenBrainz", "Find similar songs and artists using ListenBrainz.", COLOR_ACCENT),
                 SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, "F", "Last.fm", "Find similar songs and artists using Last.fm.", COLOR_AMBER)
             )))
@@ -665,6 +672,30 @@ class MainActivity : AppCompatActivity() {
                 key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT,
                 value = recommendationOptions.localLibraryProviderWeight,
                 enabled = recommendationOptions.localLibraryProviderEnabled
+            ))
+            container.addView(verticalGap(10))
+            container.addView(providerWeightCard(
+                title = "Local Metadata weight",
+                subtitle = "Related artists, remixers and releases close in time.",
+                key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_WEIGHT,
+                value = recommendationOptions.localMetadataProviderWeight,
+                enabled = recommendationOptions.localMetadataProviderEnabled
+            ))
+            container.addView(verticalGap(10))
+            container.addView(providerWeightCard(
+                title = "Local Listening weight",
+                subtitle = "Learn from user queue transitions on this device. Generated tracks are excluded.",
+                key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_WEIGHT,
+                value = recommendationOptions.localListeningProviderWeight,
+                enabled = recommendationOptions.localListeningProviderEnabled
+            ))
+            container.addView(verticalGap(10))
+            container.addView(providerWeightCard(
+                title = "ReccoBeats weight",
+                subtitle = "Send artist and title to ReccoBeats for suggestions. Metadata from Spotify.",
+                key = GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_WEIGHT,
+                value = recommendationOptions.reccoBeatsProviderWeight,
+                enabled = recommendationOptions.reccoBeatsProviderEnabled
             ))
             container.addView(verticalGap(10))
             container.addView(providerWeightCard(
@@ -696,6 +727,16 @@ class MainActivity : AppCompatActivity() {
 
         }
 
+        container.addView(verticalGap(24))
+        container.addView(outlineButton("Provider statistics") {
+            CompanionDialogBuilder(this)
+                .setTitle("Provider statistics")
+                .setMessage(ProviderDashboard.describe(this, settingsRepository.read()))
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Retry on next fill") { _, _ ->
+                    settingsRepository.setString(ProviderDashboard.RETRY, System.currentTimeMillis().toString())
+                }.show()
+        })
         container.addView(verticalGap(24))
         container.addView(sectionTitle("MATCHING"))
         container.addView(minimumRatingCard())
@@ -1480,6 +1521,9 @@ class MainActivity : AppCompatActivity() {
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, options.lastFmProviderEnabled)
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, options.localPlaylistProviderEnabled)
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, options.localLibraryProviderEnabled)
+        setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED, options.localMetadataProviderEnabled)
+        setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED, options.localListeningProviderEnabled)
+        setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED, options.reccoBeatsProviderEnabled)
         refreshProviderWeightAvailability(options)
         refreshPlaylistSizeWeightingAvailability(options)
         setSwitch(GoneSmartSettingsKeys.KEY_PREFER_HIGHER_RATED, options.preferHigherRatedMatches)
@@ -1510,6 +1554,9 @@ class MainActivity : AppCompatActivity() {
         val availability = mapOf(
             GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT to options.localPlaylistProviderEnabled,
             GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT to options.localLibraryProviderEnabled,
+            GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_WEIGHT to options.localMetadataProviderEnabled,
+            GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_WEIGHT to options.localListeningProviderEnabled,
+            GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_WEIGHT to options.reccoBeatsProviderEnabled,
             GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT to options.listenBrainzProviderEnabled,
             GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT to options.lastFmProviderEnabled
         )
@@ -1564,6 +1611,12 @@ class MainActivity : AppCompatActivity() {
             RecommendationProvider.LOCAL_PLAYLIST
         GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED ->
             RecommendationProvider.LOCAL_LIBRARY
+        GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED ->
+            RecommendationProvider.LOCAL_METADATA
+        GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED ->
+            RecommendationProvider.LOCAL_LISTENING
+        GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED ->
+            RecommendationProvider.RECCOBEATS
         GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED ->
             RecommendationProvider.LISTENBRAINZ
         GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED ->
@@ -1603,6 +1656,9 @@ class MainActivity : AppCompatActivity() {
         if (
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED ||
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED ||
+            key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED ||
+            key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED ||
+            key == GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED ||
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED ||
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED
         ) {

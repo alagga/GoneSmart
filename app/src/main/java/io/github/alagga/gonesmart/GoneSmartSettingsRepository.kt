@@ -45,10 +45,16 @@ class GoneSmartSettingsRepository(
             .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, local.lastFmProviderEnabled)
             .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, local.localPlaylistProviderEnabled)
             .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, local.localLibraryProviderEnabled)
+            .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED, local.localMetadataProviderEnabled)
+            .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED, local.localListeningProviderEnabled)
+            .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED, local.reccoBeatsProviderEnabled)
             .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT, local.listenBrainzProviderWeight.toFloat())
             .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT, local.lastFmProviderWeight.toFloat())
             .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT, local.localPlaylistProviderWeight.toFloat())
             .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT, local.localLibraryProviderWeight.toFloat())
+            .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_WEIGHT, local.localMetadataProviderWeight.toFloat())
+            .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_WEIGHT, local.localListeningProviderWeight.toFloat())
+            .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_WEIGHT, local.reccoBeatsProviderWeight.toFloat())
             .putString(GoneSmartSettingsKeys.KEY_PLAYLIST_SIZE_WEIGHTING, local.playlistSizeWeighting.preferenceValue)
             .putString(GoneSmartSettingsKeys.KEY_RECOMMENDATION_VARIETY, local.recommendationVariety.preferenceValue)
             .putBoolean(GoneSmartSettingsKeys.KEY_PREFER_HIGHER_RATED, local.preferHigherRatedMatches)
@@ -123,7 +129,7 @@ class GoneSmartSettingsRepository(
     }
 
     internal fun ensureMatchHistoryToken() {
-        if (!isDetailedMatchHistoryEnabled()) return
+        // The aggregate provider dashboard uses the same transport credential.
         val remote = remotePreferences() ?: return
         // Persist the companion credential before exposing it to the host.
         // A disconnected framework must never disrupt other settings or audio profiles.
@@ -139,6 +145,10 @@ class GoneSmartSettingsRepository(
             }
         }
     }
+
+    internal fun acceptsDashboard(token: String?): Boolean = MatchHistoryTransportPolicy.accepts(
+        true, localPreferences.getString(DetailedMatchHistory.TOKEN_KEY, null), token
+    )
 
     internal fun canAcceptMatchHistory(token: String?): Boolean =
         MatchHistoryTransportPolicy.accepts(
@@ -179,10 +189,16 @@ class GoneSmartSettingsRepository(
             .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, options.lastFmProviderEnabled)
             .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, options.localPlaylistProviderEnabled)
             .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, options.localLibraryProviderEnabled)
+            .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED, options.localMetadataProviderEnabled)
+            .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED, options.localListeningProviderEnabled)
+            .putBoolean(GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED, options.reccoBeatsProviderEnabled)
             .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT, options.listenBrainzProviderWeight.toFloat())
             .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT, options.lastFmProviderWeight.toFloat())
             .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT, options.localPlaylistProviderWeight.toFloat())
             .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT, options.localLibraryProviderWeight.toFloat())
+            .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_WEIGHT, options.localMetadataProviderWeight.toFloat())
+            .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_WEIGHT, options.localListeningProviderWeight.toFloat())
+            .putFloat(GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_WEIGHT, options.reccoBeatsProviderWeight.toFloat())
             .putString(GoneSmartSettingsKeys.KEY_PLAYLIST_SIZE_WEIGHTING, options.playlistSizeWeighting.preferenceValue)
             .putString(GoneSmartSettingsKeys.KEY_RECOMMENDATION_VARIETY, options.recommendationVariety.preferenceValue)
             .putBoolean(GoneSmartSettingsKeys.KEY_PREFER_HIGHER_RATED, options.preferHigherRatedMatches)

@@ -179,8 +179,7 @@ class LocalLibraryMatcher(
                     if (recommendation.localTrackContributions.isEmpty()) recommendation
                     else {
                         val external = recommendation.contributions.filter {
-                            it.provider != RecommendationProvider.LOCAL_PLAYLIST &&
-                                it.provider != RecommendationProvider.LOCAL_LIBRARY
+                            RecommendationProviderRegistry.require(it.provider).networkRequired
                         }
                         if (external.isEmpty()) null else recommendation.copy(
                             contributions = external,

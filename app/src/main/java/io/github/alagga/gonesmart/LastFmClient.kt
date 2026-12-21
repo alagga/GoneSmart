@@ -545,14 +545,26 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
     }
 
     private fun requestJson(url: String, audit: Boolean = false): JSONObject {
-        val root = JSONObject(get(url, audit))
-        if (root.has("error")) {
-            throw LastFmApiException(
-                errorCode = root.optInt("error", -1),
-                message = root.optString("message", "Unknown Last.fm error")
-            )
+        val id = RecommendationProvider.LASTFM
+        if (!audit && !ProviderMonitor.available(id)) throw java.io.IOException("Last.fm cooling down")
+        try {
+            val root = JSONObject(get(url, audit))
+            if (root.has("error")) {
+                val code = root.optInt("error", -1)
+                if (!audit && code !in setOf(6, 7)) ProviderMonitor.fail(id, when (code) {
+                    33 -> "Last.fm Pro required (33)"
+                    10, 26 -> "Invalid or suspended key ($code)"
+                    29 -> "Rate limit (429)"
+                    else -> "API error $code"
+                })
+                throw LastFmApiException(code, "Last.fm request failed")
+            }
+            if (!audit) ProviderMonitor.success(id)
+            return root
+        } catch (e: Exception) {
+            if (!audit && e !is LastFmApiException) ProviderMonitor.fail(id, genreAuditFailure(e))
+            throw e
         }
-        return root
     }
 
     private fun get(url: String, audit: Boolean = false): String {
@@ -578,14 +590,10 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
             }
 
             if (statusCode !in 200..299) {
-                if (audit) {
-                    // Track-level misses can arrive as HTTP errors with a JSON API code.
-                    // Do not swallow rate limits, credentials or server failures.
-                    val apiError = runCatching { JSONObject(body) }.getOrNull()
-                    if (statusCode in 400..404 && apiError?.has("error") == true) return body
-                    throw LastFmHttpException(statusCode)
-                }
-                error("Last.fm HTTP $statusCode: $body")
+                if (!audit && statusCode == 429) ProviderMonitor.fail(RecommendationProvider.LASTFM,
+                    "HTTP 429", connection.getHeaderField("Retry-After")?.toLongOrNull() ?: 0)
+                if (statusCode in 400..404 && runCatching { JSONObject(body).has("error") }.getOrDefault(false)) return body
+                throw LastFmHttpException(statusCode)
             }
             return body
         } finally {
