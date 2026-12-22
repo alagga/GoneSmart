@@ -67,7 +67,7 @@ class DiscoveryTest {
         val past = QueueItemInfo(0, 0, 0, 1, source, QueueItemState.PAST)
         val now = QueueItemInfo(1, 1, 1, 2, target, QueueItemState.CURRENT)
         return QueueSessionSnapshot(1, false, "test", now, listOf(past), emptyList(), emptyList(),
-            listOf(past, now), emptyList(), emptyList(), mapOf(1L to QueueEntryOrigin.USER_QUEUE, 2L to origin))
+            listOf(past, now), emptyList(), emptyList(), mapOf(1L to QueueEntryOrigin.USER_QUEUE, 2L to origin), setOf(2L))
     }
 
     @Test fun learningExcludesGeneratedAndRepeatedObservations() {
@@ -92,7 +92,7 @@ class DiscoveryTest {
     @Test fun pastWindowLearnsNeitherAcrossGeneratedRowsNorTwice() {
         val s = session(QueueEntryOrigin.USER_QUEUE)
         val earlier = s.pastItems.single().copy(queueEntryId = 3, track = source.copy(id = 3))
-        val window = s.copy(pastItems = listOf(earlier) + s.pastItems,
+        val window = s.copy(individualAdditions = setOf(1L, 2L), pastItems = listOf(earlier) + s.pastItems,
             originsByEntryId = s.originsByEntryId + (3L to QueueEntryOrigin.USER_QUEUE))
         val model = ListeningGraph()
         assertFalse(model.learn(window.copy(originsByEntryId = window.originsByEntryId +
@@ -109,5 +109,34 @@ class DiscoveryTest {
         val result = LocalDiscovery().collect(null, rows, listOf(RecommendationSeed(source, SeedType.CURRENT, 0)),
             session(QueueEntryOrigin.GONESMART), RecommendationProviderPolicy.from(GoneSmartOptions())) { tags }
         assertTrue(result.getValue(RecommendationProvider.LOCAL_METADATA).isEmpty())
+    }
+
+    @Test fun noPassiveLearningEvenForIdenticalPlaylistRepeatedInAnotherSession() {
+        val model = ListeningGraph()
+        val playlist = session(QueueEntryOrigin.USER_QUEUE).copy(individualAdditions = emptySet())
+        repeat(5) { assertFalse(model.learn(playlist.copy(sessionId = it.toLong()))) }
+        assertTrue(model.related(source).isEmpty())
+    }
+
+    @Test fun networkDefaultsAndSelectiveConsentInBothModes() {
+        for (mode in RecommendationMode.entries) {
+            val options = GoneSmartOptions(recommendationMode = mode)
+            val policy = RecommendationProviderPolicy.from(options)
+            assertFalse(policy.enabledProviders.any { RecommendationProviderRegistry.require(it).networkRequired })
+            val opted = RecommendationProviderPolicy.from(options.copy(listenBrainzProviderEnabled = true))
+            assertTrue(opted.isEnabled(RecommendationProvider.LISTENBRAINZ))
+            assertFalse(opted.isEnabled(RecommendationProvider.LASTFM))
+            assertFalse(opted.isEnabled(RecommendationProvider.RECCOBEATS))
+        }
+    }
+
+    @Test fun composerCreatesWeakRelationshipAndArtistWins() {
+        val rows = listOf(source, target.copy(artist = "Other"), target.copy(id = 3)).map {
+            GmmpLibraryTrack(it, 2020, 8, 1, 0, null, null, null)
+        }
+        val tags = rows.associate { it.track.id to DiscoveryTags().apply { addComposer("A Composer") } }
+        val result = LocalDiscovery().collect(null, rows, listOf(RecommendationSeed(source, SeedType.CURRENT, 0)),
+            session(QueueEntryOrigin.GONESMART), RecommendationProviderPolicy.from(GoneSmartOptions())) { tags }
+        assertEquals(listOf(3L, 2L), result.getValue(RecommendationProvider.LOCAL_METADATA).map { it.libraryTrack.track.id })
     }
 }

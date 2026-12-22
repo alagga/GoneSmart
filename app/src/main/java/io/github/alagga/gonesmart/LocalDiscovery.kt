@@ -28,7 +28,8 @@ internal class ListeningGraph(saved: String? = null) {
         for (i in 1 until window.size) {
             val previous = window[i - 1]
             val next = window[i]
-            if (session.originOf(previous) != QueueEntryOrigin.USER_QUEUE ||
+            if (next.queueEntryId !in session.individualAdditions ||
+                session.originOf(previous) != QueueEntryOrigin.USER_QUEUE ||
                 session.originOf(next) != QueueEntryOrigin.USER_QUEUE ||
                 previous.track.id == next.track.id ||
                 !observed.add(session.sessionId to next.queueEntryId)) continue
@@ -48,7 +49,7 @@ internal class ListeningGraph(saved: String? = null) {
             if (!edge.startsWith("$id/") && !edge.endsWith("/$id")) continue
             val forward = edge.startsWith("$id/")
             val other = if (forward) edge.substringAfter('/') else edge.substringBefore('/')
-            val score = minOf(0.94, 0.36 + count * 0.12) * if (forward) 1.0 else 0.8
+            val score = minOf(0.94, 0.31 + count * 0.14) * if (forward) 1.0 else 0.8
             scores[other] = maxOf(scores[other] ?: 0.0, score)
         }
         return scores
@@ -58,6 +59,12 @@ internal class ListeningGraph(saved: String? = null) {
 internal class DiscoveryTags {
     val artists = mutableSetOf<String>()
     val genres = mutableSetOf<String>()
+    val composers = mutableSetOf<String>()
+    fun addComposer(value: String) {
+        val key = MetadataTextRules.key(value)
+        if (composers.size < 6 && key.length >= 3 && !MetadataTextRules.missing(key) &&
+            key !in setOf("various", "various artists", "traditional")) composers.add(key)
+    }
     fun addArtist(value: String) {
         val key = value.trim().lowercase()
         if (artists.size < 6 && key.length >= 2 && key !in setOf("unknown", "unknown artist", "various artists")) artists.add(key)
@@ -75,9 +82,25 @@ internal class LocalDiscovery {
     private var entities = emptyMap<Long, DiscoveryTags>()
     private val tracks = hashMapOf<String, GmmpLibraryTrack>()
     private val artists = hashMapOf<String, MutableList<GmmpLibraryTrack>>()
-    private val remix = Regex("""(?i)[(\[]([^()\[\]]{1,90}?)\s+(?:remix|bootleg|rework|edit)[)\]]""")
-    private fun remixer(t: TrackInfo) = remix.find(t.title.orEmpty())?.groupValues?.get(1)
-        ?.trim()?.lowercase()?.takeUnless { it in setOf("radio", "club", "extended", "original", "single", "short") }
+    private val remixers = hashMapOf<Long, Set<String>>()
+    private val credited = hashSetOf<String>()
+    private fun producers(t: TrackInfo): Set<String> {
+        val raw = MetadataTextRules.remixerCreditFromTitle(t.title.orEmpty()) {
+            MetadataTextRules.key(it) in credited
+        }?.name ?: return emptySet()
+        val key = MetadataTextRules.key(raw)
+        if (key in credited) return setOf(key)
+        val parts = key.split(" & ", " x ", " and ", ", ").map { it.trim() }
+        return if (parts.size in 2..4 && parts.all { it in credited }) parts.toSet() else setOf(key)
+    }
+    private fun composerKeys(t: TrackInfo) = entities[t.id]?.composers.orEmpty().map { "composer:$it" }
+    private fun listeningScore(row: GmmpLibraryTrack, base: Double): Double {
+        val plays = row.playCount.coerceAtLeast(0).toDouble()
+        val skips = row.skipCount.coerceAtLeast(0).toDouble()
+        val reliability = if (plays + skips < 3) 1.0 else 0.60 + 0.50 * (plays + 1) / (plays + skips + 2)
+        val rating = row.ratingStars?.let { 1.0 + (it - 3.0) * 0.06 } ?: 1.0
+        return (base * reliability * rating).coerceIn(0.0, 0.98)
+    }
     private fun names(t: TrackInfo) = entities[t.id]?.artists?.takeIf { it.isNotEmpty() } ?: t.artist.orEmpty().split(';').map { it.trim().lowercase() }
         .filter { it.length >= 2 && it !in setOf("various artists", "unknown", "unknown artist") }
         .take(6).toSet()
@@ -94,19 +117,27 @@ internal class LocalDiscovery {
             snapshot = null
             entities = emptyMap()
             tracks.clear()
+            remixers.clear()
+            credited.clear()
             artists.clear()
             return emptyMap()
         }
-        val prefs = if (learn) context?.getSharedPreferences("gs_listening_v1", Context.MODE_PRIVATE) else null
+        val prefs = if (learn) context?.getSharedPreferences("gs_listening_v2", Context.MODE_PRIVATE) else null
         val model = graph ?: ListeningGraph(prefs?.getString("graph", null)).also { if (learn) graph = it }
         if (learn && model.learn(session)) prefs?.edit()?.putString("graph", model.save())?.apply()
         if (snapshot !== library || (tags && artists.isEmpty()) || (!tags && artists.isNotEmpty())) {
+            remixers.clear()
+            credited.clear()
             artists.clear()
             tracks.clear()
             entities = if (tags) loadTags() else emptyMap()
+            if (tags) library.forEach { credited.addAll(names(it.track)) }
             for (row in library) {
                 tracks[model.key(row.track)] = row
-                if (tags) for (name in names(row.track) + listOfNotNull(remixer(row.track))) {
+                if (!tags) continue
+                val remixes = producers(row.track)
+                if (remixes.isNotEmpty()) remixers[row.track.id] = remixes
+                for (name in names(row.track) + remixes + composerKeys(row.track)) {
                     val group = artists.getOrPut(name) { mutableListOf() }
                     if (group.size < 256) group.add(row)
                 }
@@ -116,22 +147,27 @@ internal class LocalDiscovery {
         return buildMap {
             if (learn) put(listening, seeds.flatMap { seed ->
                 model.related(seed.track).mapNotNull { (key, score) ->
-                    tracks[key]?.let { LibraryAffinitySignal(seed, it, score) }
+                    tracks[key]?.let { LibraryAffinitySignal(seed, it, listeningScore(it, score)) }
                 }.sortedByDescending { it.score }.take(40)
             })
             if (tags) put(metadata, seeds.flatMap { seed ->
                 val t = seed.track
                 val year = tracks[model.key(t)]?.year ?: 0
-                val producer = remixer(t)
-                val keys = if (producer != null) setOf(producer) else names(t)
+                val producer = remixers[t.id] ?: producers(t)
+                val keys = if (producer.isNotEmpty()) producer else names(t) + composerKeys(t)
+                if (producer.isEmpty() && MetadataTextRules.hasRemixMarker(t.title.orEmpty()) &&
+                    t.title.orEmpty().contains("remix", true)) return@flatMap emptyList<LibraryAffinitySignal>()
                 keys.flatMap { artists[it].orEmpty() }.distinctBy { it.track.id }.mapNotNull { row ->
                     if (row.track.id == t.id) return@mapNotNull null
-                    val other = remixer(row.track)
+                    val other = remixers[row.track.id].orEmpty()
+                    val sharedArtist = names(row.track).any { it in keys }
                     val score = when {
-                        producer != null && producer == other -> 0.89
-                        producer != null || other in keys -> 0.72
-                        other != null -> 0.37
-                        keys.size > 1 && names(row.track).containsAll(keys) -> 0.75
+                        producer.isNotEmpty() && other.any { it in producer } -> 0.89
+                        other.isNotEmpty() && producer.isNotEmpty() -> return@mapNotNull null
+                        producer.isNotEmpty() || other.any { it in keys } -> 0.72
+                        other.isNotEmpty() -> 0.37
+                        !sharedArtist -> 0.43
+                        names(t).size > 1 && names(row.track).containsAll(names(t)) -> 0.75
                         else -> 0.52
                     }
                     val bonus = if (year > 0 && row.year > 0 && abs(year - row.year) <= 3) 0.06 else 0.0

@@ -173,8 +173,13 @@ class LocalLibraryMatcher(
         val directTrackIds = directMatches.mapTo(hashSetOf()) { it.track.id }
         val externalExcludedIds = excludedTrackIds + directTrackIds
 
+        // Local IDs have already been matched above. Do not spend the online
+        // matching budget on rows which have no external contribution.
         val preparedRecommendations =
-            selectedRecommendations
+            recommendations.asSequence()
+                .filter { row -> row.contributions.any { RecommendationProviderRegistry.require(it.provider).networkRequired } }
+                .take(MAX_EXTERNAL_CANDIDATES)
+                .toList()
                 .mapNotNull { recommendation ->
                     if (recommendation.localTrackContributions.isEmpty()) recommendation
                     else {

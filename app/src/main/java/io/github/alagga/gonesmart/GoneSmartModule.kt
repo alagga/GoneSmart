@@ -360,12 +360,13 @@ class GoneSmartModule : XposedModule() {
         )
 
     private val listenBrainzClient =
-        ListenBrainzClient()
+        ListenBrainzClient { options.listenBrainzProviderEnabled }
 
     private val lastFmClient =
         LastFmClient(
             apiKey =
-                BuildConfig.LASTFM_API_KEY
+                BuildConfig.LASTFM_API_KEY,
+            permitted = { options.lastFmProviderEnabled }
         )
 
     private val artistCatalog =
@@ -544,7 +545,9 @@ class GoneSmartModule : XposedModule() {
     private val localPlaylistAffinityProvider =
         LocalPlaylistAffinityProvider()
 
-    private val discoveryClient = DiscoveryClient()
+    private val discoveryClient = DiscoveryClient(permitted = { id ->
+        RecommendationProviderPolicy.from(options).isEnabled(id)
+    })
     private val localDiscovery = LocalDiscovery()
     private val localLibraryAffinityProvider = LocalLibraryAffinityProvider()
 
@@ -7888,7 +7891,12 @@ class GoneSmartModule : XposedModule() {
                 accepted: List<LocalRecommendationMatch>) {
                 runCatching {
                     ProviderMonitor.record(providerPolicy.attempted, candidates, matches, accepted)
+                    providerPolicy.attempted.forEach { id ->
+                        val problem = ProviderMonitor.reason(id)
+                        if (problem.isNotEmpty()) Log.w(TAG, "PROVIDER FAILURE | $id | $problem")
+                    }
                     ProviderMonitor.changes(providerPolicy.enabledProviders).forEach { notice ->
+                        Log.i(TAG, "PROVIDER HEALTH | $notice")
                         runtimeReporter.reportEvent(GoneSmartRuntimeContract.CATEGORY_SMART_DJ, notice)
                     }
                     ProviderDashboard.publish(gmmpAppContext,
@@ -7996,6 +8004,9 @@ class GoneSmartModule : XposedModule() {
                     if (providerPolicy.isEnabled(id)) ProviderMonitor.fail(id, "Local index unavailable")
                 }
             }.getOrNull()?.forEach { (id, signals) ->
+                if (id == RecommendationProvider.LOCAL_LISTENING && signals.isEmpty()) {
+                    providerPolicy.attempted.remove(id)
+                }
                 rawContributions += signals.mapNotNull { signal ->
                     val track = signal.libraryTrack.track
                     val artist = track.artist?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
@@ -8847,7 +8858,8 @@ class GoneSmartModule : XposedModule() {
                         metadata = metadata,
                         library = library,
                         broadSearch = broadSearch,
-                        allowArtistFallback = allowArtistFallback,
+                        // Allow a bounded artist rescue even when local providers fill the pool.
+                        allowArtistFallback = allowArtistFallback || (!broadSearch && seedNumber == 1),
                         artistFallbackOnly = artistFallbackOnly
                     )
                 }
@@ -8872,7 +8884,9 @@ class GoneSmartModule : XposedModule() {
             ProviderMonitor.available(RecommendationProvider.RECCOBEATS)) {
             tasks += RecommendationProvider.RECCOBEATS to providerExecutor.submit<List<RawRecommendationContribution>> {
                 monitored(RecommendationProvider.RECCOBEATS) {
-                    discoveryClient.recommendations(metadata).mapIndexed { rank, row ->
+                    discoveryClient.recommendations(metadata).also { rows ->
+                        Log.i(TAG, "RECCOBEATS | seed=$seedNumber | results=${rows.size}")
+                    }.mapIndexed { rank, row ->
                         RawRecommendationContribution(RecommendationProvider.RECCOBEATS, seed,
                             row.artists.joinToString("; "), row.title, null, 0.88 / (1 + 0.025 * rank),
                             seedWeight(seed), 0.9)
@@ -8892,8 +8906,10 @@ class GoneSmartModule : XposedModule() {
                 Thread.currentThread().interrupt()
                 return emptyList()
             } catch (throwable: Throwable) {
-                ProviderMonitor.fail(provider, "Request failed")
-                Log.w(TAG, "$provider contribution task failed for seed $seedNumber")
+                if (RecommendationProviderPolicy.from(options).isEnabled(provider)) {
+                    ProviderMonitor.fail(provider, "Request failed")
+                    Log.w(TAG, "$provider | seed=$seedNumber | failure=${ProviderMonitor.reason(provider)}")
+                }
                 emptyList()
             }
 
@@ -9061,7 +9077,7 @@ class GoneSmartModule : XposedModule() {
         providerPolicy: RecommendationProviderPolicy
     ): List<RawRecommendationContribution> {
         if (!providerPolicy.isEnabled(RecommendationProvider.LASTFM) ||
-            !lastFmClient.isConfigured()
+            !lastFmClient.isConfigured() || !ProviderMonitor.available(RecommendationProvider.LASTFM)
         ) return emptyList()
 
         val results = mutableListOf<RawRecommendationContribution>()
@@ -9328,6 +9344,7 @@ class GoneSmartModule : XposedModule() {
                         discoveryClient.radio(artistMbid, RecommendationProviderPolicy.from(options).variety)
                     }
                     expanded = expandLocal(radio)
+                    Log.i(TAG, "LB RADIO | artists=${radio.size} | local=${expanded.size}")
                 }
                 if (expanded.isNotEmpty()) {
                     Log.i(

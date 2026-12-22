@@ -55,8 +55,13 @@ internal class ProviderHealth(data: JSONObject = JSONObject()) {
         }).takeLast(20)
     }
 
+    private fun remaining(now: Long): String {
+        val minutes = (until - now + 59999) / 60000
+        return if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
+    }
+
     fun status(now: Long): String = when {
-        until > now -> "$error · retry in ${1 + (until - now) / 60000} min"
+        until > now -> "$error · retry in ${remaining(now)}"
         error.isNotEmpty() -> "$error · retry pending"
         recent.length < 5 -> "Collecting data"
         recent.takeLast(5).all { it == '0' } -> "No local matches in 5 fills"
@@ -85,7 +90,9 @@ internal object ProviderMonitor {
         if (!loaded) {
             val root = runCatching { JSONObject(json ?: "{}") }.getOrNull()
             states.keys.forEach { id ->
-                root?.optJSONObject(id.name)?.let { states[id] = ProviderHealth(it) }
+                if (id != RecommendationProvider.LOCAL_LISTENING || root?.optInt("listeningVersion") == 2) {
+                    root?.optJSONObject(id.name)?.let { states[id] = ProviderHealth(it) }
+                }
             }
             retry = root?.optString("retry", "").orEmpty()
             loaded = true
@@ -95,6 +102,8 @@ internal object ProviderMonitor {
             retry = requested
         }
     }
+
+    @Synchronized fun reason(id: RecommendationProvider) = states.getValue(id).error
 
     @Synchronized fun available(id: RecommendationProvider) =
         states.getValue(id).until <= System.currentTimeMillis()
@@ -140,7 +149,7 @@ internal object ProviderMonitor {
     }
 
     @Synchronized fun snapshot(): String {
-        val root = JSONObject().put("retry", retry).put("time", System.currentTimeMillis())
+        val root = JSONObject().put("listeningVersion", 2).put("retry", retry).put("time", System.currentTimeMillis())
         states.forEach { (id, state) -> root.put(id.name, state.save()) }
         return root.toString()
     }

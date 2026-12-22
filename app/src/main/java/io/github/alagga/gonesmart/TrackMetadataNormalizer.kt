@@ -201,6 +201,19 @@ class TrackMetadataNormalizer(
             )
     }
 
+    internal fun creditCatalog(): Set<String> = knownAmpersandArtistsProvider()
+
+    private class Credits(val source: Set<String>) {
+        val exact = source.mapTo(hashSetOf(), MetadataTextRules::key)
+        val patterns = source.filter { '&' in it }.sortedByDescending { it.length }
+            .map { Regex(Regex.escape(it), RegexOption.IGNORE_CASE) }
+    }
+    @Volatile private var lastCredits: Credits? = null
+    private fun credits(): Credits {
+        val source = creditCatalog()
+        return lastCredits?.takeIf { it.source === source } ?: Credits(source).also { lastCredits = it }
+    }
+
     fun normalize(
         track: TrackInfo
     ): NormalizedTrackMetadata {
@@ -889,10 +902,10 @@ class TrackMetadataNormalizer(
             return emptyList()
         }
 
-        val known = knownAmpersandArtistsProvider()
+        val known = credits().exact
         val artistPart =
             MetadataTextRules.versionCredit(versionLabel) { name ->
-                known.any { MetadataTextRules.same(it, name) }
+                MetadataTextRules.key(name) in known
             }?.name
                 ?: return emptyList()
 
@@ -923,46 +936,11 @@ class TrackMetadataNormalizer(
         var protected =
             cleaned
 
-        val knownNames = knownAmpersandArtistsProvider()
-        // An exact known GMMP credit must not be split by other separators.
-        if (knownNames.any { MetadataTextRules.same(it, cleaned) }) return listOf(cleaned)
-
-        val knownAmpersandArtists =
-            knownNames
-                .sortedByDescending {
-                    it.length
-                }
-
-        knownAmpersandArtists
-            .forEach { knownArtist ->
-
-                if (
-                    knownArtist.isBlank()
-                ) {
-                    return@forEach
-                }
-
-                val regex =
-                    Regex(
-                        Regex.escape(
-                            knownArtist
-                        ),
-                        RegexOption.IGNORE_CASE
-                    )
-
-                protected =
-                    regex.replace(
-                        protected
-                    ) { matchResult ->
-
-                        matchResult
-                            .value
-                            .replace(
-                                "&",
-                                AMPERSAND_TOKEN
-                            )
-                    }
-            }
+        val known = credits()
+        if (MetadataTextRules.key(cleaned) in known.exact) return listOf(cleaned)
+        if ('&' in cleaned) known.patterns.forEach { regex ->
+            protected = regex.replace(protected) { it.value.replace("&", AMPERSAND_TOKEN) }
+        }
 
         protected =
             protected

@@ -373,6 +373,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showTab(tab: Tab) {
         activeTab = tab
+        providerBadges.clear()
         switches.clear()
         settingRows.clear()
         providerWeightCards.clear()
@@ -638,25 +639,27 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("RECOMMENDATION SOURCES"))
         container.addView(recommendationModeCard(recommendationOptions))
         container.addView(verticalGap(10))
-        if (recommendationOptions.recommendationMode == RecommendationMode.SMART) {
-            container.addView(infoCard(
-                title = "Smart weighting",
-                body = "Weights adapt to local results. Local Listening learns from user queue transitions on this device. Generated tracks are excluded."
-            ))
+        val smart = recommendationOptions.recommendationMode == RecommendationMode.SMART
+        if (smart) {
+            container.addView(infoCard("Smart weighting", "Local sources work offline. Weights adapt to accepted results. Online sources are optional."))
             container.addView(verticalGap(10))
-            container.addView(settingGroup(listOf(
-                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED, "R", "ReccoBeats", "Send artist and title to ReccoBeats for suggestions. Metadata from Spotify.", COLOR_ACCENT)
-            )))
-        } else {
-            container.addView(settingGroup(listOf(
-                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, "P", "Local Playlists", "Find related music in your regular playlists.", COLOR_GREEN),
-                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, "A", "Local Library", "Recommendations based on related albums and music folders.", COLOR_GREEN),
-                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED, "M", "Local Metadata", "Related artists, remixers and releases close in time.", COLOR_GREEN),
-                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED, "L", "Local Listening", "Learn from user queue transitions on this device. Generated tracks are excluded.", COLOR_GREEN),
-                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED, "R", "ReccoBeats", "Send artist and title to ReccoBeats for suggestions. Metadata from Spotify.", COLOR_GREEN),
-                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED, "L", "ListenBrainz", "Find similar songs and artists using ListenBrainz.", COLOR_ACCENT),
-                SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, "F", "Last.fm", "Find similar songs and artists using Last.fm.", COLOR_AMBER)
-            )))
+        }
+        container.addView(settingGroup(buildList {
+            if (!smart) {
+                add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, "P", "Local Playlists", "Use your regular playlists.", COLOR_GREEN))
+                add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, "A", "Local Library", "Use related albums and folders.", COLOR_GREEN))
+                add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED, "M", "Local Metadata", "Use artists, remixes and composers.", COLOR_GREEN))
+            }
+            add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED, "L", "Local Listening", "Learn from individual queue additions on this device. Playlist order is ignored.", COLOR_GREEN))
+        }))
+        container.addView(verticalGap(16))
+        container.addView(sectionTitle("ONLINE SOURCES"))
+        container.addView(settingGroup(listOf(
+            SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED, "L", "ListenBrainz", "Share artist, title and music IDs with ListenBrainz.", COLOR_ACCENT),
+            SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, "F", "Last.fm", "Share artist, title, tags and music IDs with Last.fm.", COLOR_ACCENT),
+            SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED, "R", "ReccoBeats", "Share artist and title with ReccoBeats. Metadata from Spotify.", COLOR_ACCENT)
+        )))
+        if (!smart) {
             container.addView(verticalGap(10))
             container.addView(providerWeightCard(
                 title = "Local Playlist weight",
@@ -676,7 +679,7 @@ class MainActivity : AppCompatActivity() {
             container.addView(verticalGap(10))
             container.addView(providerWeightCard(
                 title = "Local Metadata weight",
-                subtitle = "Related artists, remixers and releases close in time.",
+                subtitle = "Influence of shared artists, remixers and composers.",
                 key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_WEIGHT,
                 value = recommendationOptions.localMetadataProviderWeight,
                 enabled = recommendationOptions.localMetadataProviderEnabled
@@ -684,7 +687,7 @@ class MainActivity : AppCompatActivity() {
             container.addView(verticalGap(10))
             container.addView(providerWeightCard(
                 title = "Local Listening weight",
-                subtitle = "Learn from user queue transitions on this device. Generated tracks are excluded.",
+                subtitle = "Influence of individual queue additions and listening history.",
                 key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_WEIGHT,
                 value = recommendationOptions.localListeningProviderWeight,
                 enabled = recommendationOptions.localListeningProviderEnabled
@@ -729,13 +732,7 @@ class MainActivity : AppCompatActivity() {
 
         container.addView(verticalGap(24))
         container.addView(outlineButton("Provider statistics") {
-            CompanionDialogBuilder(this)
-                .setTitle("Provider statistics")
-                .setMessage(ProviderDashboard.describe(this, settingsRepository.read()))
-                .setPositiveButton("Close", null)
-                .setNeutralButton("Retry on next fill") { _, _ ->
-                    settingsRepository.setString(ProviderDashboard.RETRY, System.currentTimeMillis().toString())
-                }.show()
+            showProviderStatistics()
         })
         container.addView(verticalGap(24))
         container.addView(sectionTitle("MATCHING"))
@@ -1482,6 +1479,16 @@ class MainActivity : AppCompatActivity() {
         }
         labels.addView(textView(spec.title, 16f, COLOR_TEXT, bold = true))
         labels.addView(textView(spec.subtitle, 13f, COLOR_TEXT_SECONDARY).apply { setPadding(0, dp(3), 0, 0) })
+        recommendationProviderForSetting(spec.key)?.let { id ->
+            if (RecommendationProviderRegistry.require(id).networkRequired) {
+                val badge = textView("", 13f, COLOR_AMBER, bold = true).apply {
+                    visibility = View.GONE
+                    setPadding(0, dp(5), 0, 0)
+                }
+                providerBadges[id] = spec.key to badge
+                labels.addView(badge)
+            }
+        }
         row.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val switch = SwitchMaterial(this).apply {
             buttonTintList = null
@@ -1651,6 +1658,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         settingsRepository.setBoolean(key, checked)
+        if (provider != null) refreshProviderBadges()
         if (key == GoneSmartSettingsKeys.KEY_PLAYLIST_FOLDERS) refreshPlaylistFolderAvailability()
         if (key == GoneSmartSettingsKeys.KEY_SMART_PLAYLIST_FOLDERS) refreshSmartPlaylistFolderAvailability()
         if (
@@ -1678,7 +1686,112 @@ class MainActivity : AppCompatActivity() {
         switch.setOnCheckedChangeListener { _, checked -> onSettingChanged(key, checked) }
     }
 
+    private val providerBadges = mutableMapOf<RecommendationProvider, Pair<String, TextView>>()
+
+    private fun refreshProviderBadges() {
+        if (providerBadges.isEmpty()) return
+        val data = ProviderDashboard.latest(this)
+        val now = System.currentTimeMillis()
+        providerBadges.forEach { (id, pair) ->
+            val (key, label) = pair
+            val state = ProviderHealth(data.optJSONObject(id.name) ?: org.json.JSONObject())
+            val enabled = switches[key]?.isChecked == true
+            val paused = enabled && state.until > now
+            val detail = when {
+                !enabled -> ""
+                paused -> "Paused · " + state.status(now)
+                state.error.isNotEmpty() -> state.status(now)
+                state.recent.length >= 5 && state.status(now) != "Active" -> state.status(now)
+                else -> ""
+            }
+            if (label.text.toString() != detail) label.text = detail
+            label.visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
+            val providerName = ProviderDashboard.name(id)
+            switches[key]?.apply {
+                alpha = if (paused) 0.6f else 1f
+                thumbTintList = ColorStateList.valueOf(if (paused) COLOR_AMBER else if (enabled) COLOR_ACCENT else 0xFFC8C5CE.toInt())
+                contentDescription = listOf(providerName, detail).filter { it.isNotBlank() }.joinToString(", ")
+            }
+        }
+    }
+
+    private fun showProviderStatistics() {
+        val data = ProviderDashboard.latest(this)
+        val policy = RecommendationProviderPolicy.from(settingsRepository.read())
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(6), dp(16), dp(12))
+        }
+        content.addView(textView(ProviderDashboard.updated(data), 13f, COLOR_TEXT_SECONDARY))
+        content.addView(textView("Accepted counts pool candidates. Tap a source for details.", 13f, COLOR_TEXT_SECONDARY))
+        val now = System.currentTimeMillis()
+        for (online in listOf(true, false)) {
+            content.addView(verticalGap(14))
+            content.addView(sectionTitle(if (online) "ONLINE" else "ON DEVICE"))
+            for (id in RecommendationProvider.entries.filter { RecommendationProviderRegistry.require(it).networkRequired == online }) {
+                val h = ProviderHealth(data.optJSONObject(id.name) ?: org.json.JSONObject())
+                val enabled = policy.isEnabled(id)
+                val status = if (enabled) h.status(now) else "Off"
+                val tone = when {
+                    !enabled || status == "Collecting data" -> COLOR_TEXT_SECONDARY
+                    status == "Active" -> COLOR_GREEN
+                    else -> COLOR_AMBER
+                }
+                val panel = card().apply {
+                    setCardBackgroundColor(COLOR_SURFACE_2)
+                    setContentPadding(dp(14), dp(12), dp(14), dp(12))
+                }
+                val block = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                val heading = textView(ProviderDashboard.name(id) + "   ▾", 16f, COLOR_TEXT, true)
+                block.addView(heading)
+                block.addView(textView(status, 13f, tone, true))
+                val numbers = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                for ((label, count) in listOf("Found" to h.candidates, "Local" to h.matches, "Accepted" to h.accepted)) {
+                    val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                    cell.addView(textView(count.toString(), 17f, COLOR_TEXT, true))
+                    cell.addView(textView(label, 12f, COLOR_TEXT_SECONDARY))
+                    numbers.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                }
+                block.addView(verticalGap(8))
+                block.addView(numbers)
+                val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+                fun metric(label: String, value: String) {
+                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    row.addView(textView(label, 13f, COLOR_TEXT_SECONDARY), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    row.addView(textView(value, 13f, COLOR_TEXT, true))
+                    details.addView(verticalGap(5))
+                    details.addView(row)
+                }
+                val factor = if (policy.mode == RecommendationMode.SMART) h.factor() else 1.0
+                metric("Next weight", if (enabled && h.until <= now) "%.2f".format((policy.weight(id) * factor).coerceIn(0.25, 1.5)) else "—")
+                metric("Pool fills", h.fills.toString())
+                metric("Exclusive", h.unique.toString())
+                metric("Errors", h.errors.toString())
+                if (online) {
+                    metric("Requests", h.requests.toString())
+                    metric("Mean response", if (h.requests > 0) "${h.elapsed / h.requests} ms" else "—")
+                }
+                block.addView(details)
+                panel.addView(block)
+                panel.setOnClickListener {
+                    val open = details.visibility != View.VISIBLE
+                    details.visibility = if (open) View.VISIBLE else View.GONE
+                    heading.text = ProviderDashboard.name(id) + if (open) "   ▴" else "   ▾"
+                }
+                content.addView(panel)
+                content.addView(verticalGap(8))
+            }
+        }
+        content.addView(outlineButton("Retry on next fill") {
+            settingsRepository.setString(ProviderDashboard.RETRY, System.currentTimeMillis().toString())
+            Toast.makeText(this, "Retry requested. Rate limits still apply.", Toast.LENGTH_SHORT).show()
+        })
+        CompanionDialogBuilder(this).setTitle("Provider statistics")
+            .setView(ScrollView(this).apply { addView(content) }).setPositiveButton("Close", null).show()
+    }
+
     private fun refreshStatus() {
+        refreshProviderBadges()
         if (!::statusHeadline.isInitialized) return
 
         val service = GoneSmartApplication.xposedService

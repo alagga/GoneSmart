@@ -18,8 +18,8 @@ object GoneSmartSettingsKeys {
     const val KEY_TRACK_MIX = "track_mix_enabled"
 
     const val KEY_RECOMMENDATION_MODE = "recommendation_mode"
-    const val KEY_PROVIDER_LISTENBRAINZ_ENABLED = "provider_listenbrainz_enabled"
-    const val KEY_PROVIDER_LASTFM_ENABLED = "provider_lastfm_enabled"
+    const val KEY_PROVIDER_LISTENBRAINZ_ENABLED = "provider_listenbrainz_consent_v2"
+    const val KEY_PROVIDER_LASTFM_ENABLED = "provider_lastfm_consent_v2"
     const val KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED = "provider_local_playlist_enabled"
     const val KEY_PROVIDER_LOCAL_LIBRARY_ENABLED = "provider_local_library_enabled"
     const val KEY_PROVIDER_LOCAL_METADATA_ENABLED = "provider_local_metadata_enabled"

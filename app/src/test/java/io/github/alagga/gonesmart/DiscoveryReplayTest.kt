@@ -17,6 +17,9 @@ class DiscoveryReplayTest {
             val genres = json.getJSONArray(5)
             repeat(artists.length()) { tags.addArtist(artists.getString(it)) }
             repeat(genres.length()) { tags.addGenre(genres.getString(it)) }
+            json.optJSONArray(6)?.let { composers ->
+                repeat(composers.length()) { tags.addComposer(composers.getString(it)) }
+            }
             entities[id] = tags
             val track = TrackInfo(id, json.getString(1), tags.artists.joinToString(","), null, null)
             GmmpLibraryTrack(track, json.getInt(2), json.getInt(3), 0, 0, null, null, null)

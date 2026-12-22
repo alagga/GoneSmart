@@ -13,7 +13,7 @@ internal fun <T> monitored(id: RecommendationProvider, request: () -> T): T {
     try {
         return request().also { ProviderMonitor.success(id) }
     } catch (e: Exception) {
-        if (!Thread.currentThread().isInterrupted) {
+        if (!Thread.currentThread().isInterrupted && e !is java.util.concurrent.CancellationException) {
             ProviderMonitor.fail(id, (e as? ProviderFailure)?.reason ?: e.javaClass.simpleName,
                 (e as? ProviderFailure)?.retrySeconds ?: 0)
         }
@@ -23,7 +23,8 @@ internal fun <T> monitored(id: RecommendationProvider, request: () -> T): T {
 
 internal data class ReccoTrack(val id: String, val title: String, val artists: List<String>)
 
-internal class DiscoveryClient(private val request: (String) -> JSONObject = ::getDiscoveryJson) {
+internal class DiscoveryClient(private val permitted: (RecommendationProvider) -> Boolean = { true },
+    private val request: (String) -> JSONObject = ::getDiscoveryJson) {
     private val cache = linkedMapOf<String, Pair<Long, JSONObject>>()
 
     private fun load(url: String): JSONObject {
@@ -31,6 +32,7 @@ internal class DiscoveryClient(private val request: (String) -> JSONObject = ::g
         synchronized(cache) { cache[url]?.let { if (now - it.first in 0..1800000) return it.second } }
         val source = if (url.startsWith("https://api.reccobeats.com/")) RecommendationProvider.RECCOBEATS
             else RecommendationProvider.LISTENBRAINZ
+        if (!permitted(source)) throw java.util.concurrent.CancellationException()
         val value = ProviderMonitor.timed(source) { request(url) }
         synchronized(cache) {
             cache[url] = now to value
@@ -58,9 +60,16 @@ internal class DiscoveryClient(private val request: (String) -> JSONObject = ::g
         fun enc(value: String) = URLEncoder.encode(value, "UTF-8")
         fun key(value: String) = value.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
         val api = "https://api.reccobeats.com/v1/track"
-        val found = tracks("$api/search?searchText=${enc(title)}&artist=${enc(artist)}&size=25")
+        // Use the short title for search, but retain the full version for validation.
+        val query = metadata.baseTitle.ifBlank { title }
+        val found = tracks("$api/search?searchText=${enc(query)}&artist=${enc(artist)}&size=50")
         val exact = found.firstOrNull { row ->
-            key(row.title) == key(title) && row.artists.any { key(it) == key(artist) }
+            val sameArtist = row.artists.any { key(it) == key(artist) }
+            val sameVersion = key(row.title) == key(title) ||
+                (metadata.versionLabel == null && !MetadataTextRules.hasRemixMarker(title) &&
+                    metadata.featuredArtists.isNotEmpty() && key(row.title) == key(query) &&
+                    metadata.featuredArtists.all { feature -> row.artists.any { key(it) == key(feature) } })
+            sameArtist && sameVersion
         } ?: return emptyList()
         return tracks("$api/recommendation?size=30&seeds=${enc(exact.id)}")
             .filterNot { it.id == exact.id }.distinctBy { it.id }

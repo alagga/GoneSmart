@@ -4,21 +4,25 @@ class RecommendationAggregator(
     private val metadataNormalizer: TrackMetadataNormalizer
 ) {
 
+    private val keys = linkedMapOf<Pair<String, String>, String>()
+    private var catalog: Set<String>? = null
+
+    @Synchronized
     fun aggregate(
         contributions: List<RawRecommendationContribution>
     ): List<RecommendationCandidate> {
 
-        val grouped =
-            contributions
-                .groupBy {
-                    candidateKey(
-                        artist =
-                            it.artist,
-
-                        title =
-                            it.title
-                    )
-                }
+        val current = metadataNormalizer.creditCatalog()
+        if (catalog !== current) {
+            keys.clear()
+            catalog = current
+        }
+        val grouped = contributions.groupBy {
+            keys.getOrPut(it.artist to it.title) {
+                if (keys.size >= 4096) keys.remove(keys.keys.first())
+                candidateKey(it.artist, it.title)
+            }
+        }
 
         return grouped
             .values

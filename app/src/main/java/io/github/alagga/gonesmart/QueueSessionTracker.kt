@@ -17,7 +17,8 @@ data class QueueSessionSnapshot(
     val sessionItems: List<QueueItemInfo>,
     val userAnchorTracks: List<TrackInfo>,
     val recentGeneratedTracks: List<TrackInfo>,
-    val originsByEntryId: Map<Long, QueueEntryOrigin>
+    val originsByEntryId: Map<Long, QueueEntryOrigin>,
+    val individualAdditions: Set<Long> = emptySet()
 ) {
     fun originOf(
         item: QueueItemInfo
@@ -47,6 +48,7 @@ class QueueSessionTracker {
             3
     }
 
+    private val individual = mutableSetOf<Long>()
     private var initialized = false
     private var sessionId = 0L
     private var previousItemsByEntryId = emptyMap<Long, QueueItemInfo>()
@@ -78,6 +80,7 @@ class QueueSessionTracker {
             "Cannot start a queue session from an empty queue"
         }
 
+        individual.clear()
         sessionId += 1L
         sessionMemberEntryIds.clear()
         originsByEntryId.clear()
@@ -128,6 +131,7 @@ class QueueSessionTracker {
             sessionId +=
                 1L
 
+            individual.clear()
             sessionMemberEntryIds.clear()
             originsByEntryId.clear()
             userAnchorTracksById.clear()
@@ -187,6 +191,16 @@ class QueueSessionTracker {
 
         } else {
 
+            // Only a single insertion into the otherwise unchanged, playing queue.
+            // Never infer a deliberate choice from the initial playlist or a rebuilt window.
+            val added = (currentIds - previousIds).singleOrNull()
+            if (added != null && previousIds.isNotEmpty() && currentIds.containsAll(previousIds) &&
+                context.currentItem?.queueEntryId == previousItemsByEntryId.values.firstOrNull {
+                    it.state == QueueItemState.CURRENT
+                }?.queueEntryId && context.currentItem != null &&
+                context.items.any { it.queueEntryId == added && it.state == QueueItemState.UPCOMING }) {
+                individual.add(added)
+            }
             /*
              * Queue entries that appear outside our own refill
              * hook are deliberate/external queue content and
@@ -227,6 +241,7 @@ class QueueSessionTracker {
                 currentIds
             )
 
+        individual.retainAll(currentIds)
         previousItemsByEntryId =
             context
                 .items
@@ -270,6 +285,7 @@ class QueueSessionTracker {
         addedItems
             .forEach { item ->
 
+                individual.remove(item.queueEntryId)
                 sessionMemberEntryIds +=
                     item.queueEntryId
 
@@ -452,6 +468,7 @@ class QueueSessionTracker {
                 recentGeneratedTracksById
                     .values
                     .toList(),
+            individualAdditions = individual.toSet(),
             originsByEntryId =
                 originsByEntryId
                     .toMap()

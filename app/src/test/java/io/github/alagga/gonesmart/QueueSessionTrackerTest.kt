@@ -110,4 +110,15 @@ class QueueSessionTrackerTest {
         assertTrue(forced.recentGeneratedTracks.isEmpty())
         assertEquals("explicit Track Auto-DJ seed", forced.reason)
     }
+
+    @Test fun individualAdditionsExcludeInitialAndBatchEntries() {
+        val tracker = QueueSessionTracker()
+        val items = listOf(item(10, 4, 1, QueueItemState.CURRENT), item(11, 5, 2, QueueItemState.UPCOMING))
+        assertTrue(tracker.observe(QueueContext(1, items)).individualAdditions.isEmpty())
+        val expanded = items + item(12, 6, 3, QueueItemState.UPCOMING)
+        assertEquals(setOf(12L), tracker.observe(QueueContext(1, expanded)).individualAdditions)
+        val more = expanded + listOf(item(13, 7, 4, QueueItemState.UPCOMING), item(14, 8, 5, QueueItemState.UPCOMING))
+        assertEquals(setOf(12L), tracker.observe(QueueContext(1, more)).individualAdditions)
+        assertTrue(tracker.forceNewSession(QueueContext(1, more), "reset").individualAdditions.isEmpty())
+    }
 }

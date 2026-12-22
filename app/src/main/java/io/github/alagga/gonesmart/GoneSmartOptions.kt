@@ -15,8 +15,8 @@ data class GoneSmartOptions(
     val flipQueueEnabled: Boolean = false,
     val trackMixEnabled: Boolean = true,
     val recommendationMode: RecommendationMode = RecommendationMode.SMART,
-    val listenBrainzProviderEnabled: Boolean = true,
-    val lastFmProviderEnabled: Boolean = true,
+    val listenBrainzProviderEnabled: Boolean = false,
+    val lastFmProviderEnabled: Boolean = false,
     val localPlaylistProviderEnabled: Boolean = true,
     val localLibraryProviderEnabled: Boolean = true,
     val localMetadataProviderEnabled: Boolean = true,
@@ -114,11 +114,11 @@ data class GoneSmartOptions(
                 ),
                 listenBrainzProviderEnabled = preferences.getBoolean(
                     GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED,
-                    true
+                    false
                 ),
                 lastFmProviderEnabled = preferences.getBoolean(
                     GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED,
-                    true
+                    false
                 ),
                 localPlaylistProviderEnabled = preferences.getBoolean(
                     GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED,

@@ -34,7 +34,7 @@ private data class LastFmSimilarArtist(
     val match: Double
 )
 
-class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
+class LastFmClient(private val apiKey: String, private val permitted: () -> Boolean = { true }) : RecommendationProviderSource {
     override val descriptor =
         RecommendationProviderRegistry.require(RecommendationProvider.LASTFM)
 
@@ -546,6 +546,7 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
 
     private fun requestJson(url: String, audit: Boolean = false): JSONObject {
         val id = RecommendationProvider.LASTFM
+        if (!audit && !permitted()) throw java.util.concurrent.CancellationException()
         if (!audit && !ProviderMonitor.available(id)) throw java.io.IOException("Last.fm cooling down")
         try {
             val root = JSONObject(if (audit) get(url, true) else ProviderMonitor.timed(id) { get(url) })

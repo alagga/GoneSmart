@@ -42,7 +42,7 @@ object RecommendationSourceSelectionPolicy {
         provider: RecommendationProvider,
         options: GoneSmartOptions
     ): Boolean {
-        if (!isEnabled(provider, options)) return true
+        if (options.recommendationMode == RecommendationMode.SMART || !isEnabled(provider, options)) return true
 
         return RecommendationProvider.entries
             .count { isEnabled(it, options) } > 1
@@ -119,7 +119,13 @@ data class RecommendationProviderPolicy(
                 return RecommendationProviderPolicy(
                     mode = RecommendationMode.SMART,
                     enabledProviders = RecommendationProvider.entries.filterTo(mutableSetOf()) {
-                        it != RecommendationProvider.RECCOBEATS || options.reccoBeatsProviderEnabled
+                        when (it) {
+                            RecommendationProvider.LISTENBRAINZ -> options.listenBrainzProviderEnabled
+                            RecommendationProvider.LASTFM -> options.lastFmProviderEnabled
+                            RecommendationProvider.RECCOBEATS -> options.reccoBeatsProviderEnabled
+                            RecommendationProvider.LOCAL_LISTENING -> options.localListeningProviderEnabled
+                            else -> true
+                        }
                     },
                     providerWeights = defaultWeights(),
                     playlistSizeWeighting = PlaylistSizeWeighting.BALANCED,
