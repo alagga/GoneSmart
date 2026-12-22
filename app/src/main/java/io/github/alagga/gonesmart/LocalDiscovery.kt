@@ -16,6 +16,7 @@ internal class ListeningGraph(saved: String? = null) {
         }
     }
 
+    val size get() = edges.size
     fun save() = JSONObject(edges as Map<*, *>).toString()
     fun key(t: TrackInfo) = "${t.id}:${(t.path ?: t.title).hashCode()}"
 
@@ -105,6 +106,25 @@ internal class LocalDiscovery {
         .filter { it.length >= 2 && it !in setOf("various artists", "unknown", "unknown artist") }
         .take(6).toSet()
 
+    @Synchronized fun observe(context: Context?, session: QueueSessionSnapshot): Boolean {
+        val prefs = context?.getSharedPreferences("gs_listening_v2", Context.MODE_PRIVATE)
+        val model = graph ?: ListeningGraph(prefs?.getString("graph", null)).also { graph = it }
+        val changed = model.learn(session)
+        if (changed) prefs?.edit()?.putString("graph", model.save())?.apply()
+        ProviderMonitor.relationships(model.size)
+        if (context != null) {
+            val reason = when {
+                changed -> "learned"
+                session.individualAdditions.isEmpty() -> "no-single-insertion"
+                session.pastItems.isEmpty() -> "no-previous-row"
+                else -> "pending-generated-or-already-seen"
+            }
+            android.util.Log.i("GoneSmart", "LOCAL LISTENING | session=${session.sessionId} | " +
+                "individual=${session.individualAdditions.size} | links=${model.size} | result=$reason")
+        }
+        return changed
+    }
+
     @Synchronized fun collect(context: Context?, library: List<GmmpLibraryTrack>, seeds: List<RecommendationSeed>,
         session: QueueSessionSnapshot, policy: RecommendationProviderPolicy,
         loadTags: () -> Map<Long, DiscoveryTags> = { emptyMap() }
@@ -122,9 +142,8 @@ internal class LocalDiscovery {
             artists.clear()
             return emptyMap()
         }
-        val prefs = if (learn) context?.getSharedPreferences("gs_listening_v2", Context.MODE_PRIVATE) else null
-        val model = graph ?: ListeningGraph(prefs?.getString("graph", null)).also { if (learn) graph = it }
-        if (learn && model.learn(session)) prefs?.edit()?.putString("graph", model.save())?.apply()
+        if (learn) observe(context, session)
+        val model = graph ?: ListeningGraph()
         if (snapshot !== library || (tags && artists.isEmpty()) || (!tags && artists.isNotEmpty())) {
             remixers.clear()
             credited.clear()

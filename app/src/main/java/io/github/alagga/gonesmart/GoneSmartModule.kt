@@ -288,6 +288,8 @@ class GoneSmartModule : XposedModule() {
             if (
                 key != GoneSmartSettingsKeys.KEY_SHOW_STATUS_MESSAGES &&
                 key != GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY &&
+                key != ProviderDashboard.STATS &&
+                key != ProviderDashboard.WEIGHTS &&
                 key != GoneSmartSettingsKeys.KEY_MULTI_PLAYLIST &&
                 key != GoneSmartSettingsKeys.KEY_PLAYLIST_FOLDERS &&
                 key != GoneSmartSettingsKeys.KEY_SMART_PLAYLIST_FOLDERS &&
@@ -6017,7 +6019,7 @@ class GoneSmartModule : XposedModule() {
                     trackMixController.onBootstrapNativeRefillFinished(applied)
                     val afterBootstrap = readQueueContext(autoDjInstance)
                     if (beforeBootstrap != null && afterBootstrap != null) {
-                        queueSessionTracker.commitGeneratedAdditions(
+                        val appended = queueSessionTracker.commitGeneratedAdditions(
                             beforeContext = beforeBootstrap,
                             afterContext = afterBootstrap,
                             origin = if (applied.isNotEmpty()) {
@@ -6026,6 +6028,11 @@ class GoneSmartModule : XposedModule() {
                                 QueueEntryOrigin.NATIVE_AUTO_DJ
                             }
                         )
+                        if (applied.isNotEmpty() && appended.sortedBy { it.queuePosition }
+                                .take(applied.size).map { it.track.id } == applied) {
+                            ProviderMonitor.appended(applied)
+                            pipelineExecutor.execute { publishProviderUpdate() }
+                        }
                         logNewAutoDjQueueDuplicates(
                             beforeBootstrap, afterBootstrap,
                             if (applied.isNotEmpty()) QueueEntryOrigin.GONESMART
@@ -6234,9 +6241,14 @@ class GoneSmartModule : XposedModule() {
                         beforeContext
                     )
 
-            logQueueSession(
-                session
-            )
+            logQueueSession(session)
+            if (options.localListeningProviderEnabled && session.individualAdditions.isNotEmpty()) {
+                pipelineExecutor.execute {
+                    if (options.localListeningProviderEnabled) runCatching {
+                        if (localDiscovery.observe(gmmpAppContext, session)) publishProviderUpdate()
+                    }.onFailure { Log.w(TAG, "LOCAL LISTENING | observation unavailable") }
+                }
+            }
 
             val gmmpSettings =
                 gmmpAutoDjSettingsReader
@@ -6605,6 +6617,10 @@ class GoneSmartModule : XposedModule() {
                     .filter { it.queueEntryId !in previousEntryIds }
                     .sortedBy { it.queuePosition }
                     .map { it.track.id }
+                if (materialized.isNotEmpty() && materialized == selectionWindow.selectedTrackIds) {
+                    ProviderMonitor.appended(materialized)
+                    pipelineExecutor.execute { publishProviderUpdate() }
+                }
                 if (selectionWindow.selectedTrackIds.isNotEmpty()) {
                     Log.i(TAG, "SMART DJ SELECT QUEUE VERIFY | " +
                         "matched=${materialized == selectionWindow.selectedTrackIds}" +
@@ -7878,8 +7894,7 @@ class GoneSmartModule : XposedModule() {
                 return emptyList()
             }
 
-            runCatching { ProviderDashboard.start(gmmpAppContext,
-                remoteSettingsPreferences?.getString(ProviderDashboard.RETRY, null).orEmpty()) }
+            runCatching { ProviderDashboard.start(gmmpAppContext, remoteSettingsPreferences) }
             val providerPolicy = ProviderMonitor.adapt(RecommendationProviderPolicy.from(options))
             providerPolicy.enabledProviders.filterTo(providerPolicy.attempted) {
                 !RecommendationProviderRegistry.require(it).networkRequired
@@ -8249,12 +8264,9 @@ class GoneSmartModule : XposedModule() {
             if (directLocalTrackCount < rescueCandidateTarget &&
                 networkStateReader.getState() == GoneSmartNetworkState.ONLINE
             ) {
-                val remixGenreContributions = collectRemixGenreLibraryContributions(
-                    seeds = seeds,
-                    library = library,
-                    excludedTrackIds = excludedTrackIds,
-                    providerPolicy = providerPolicy
-                )
+                val remixGenreContributions = boundedGenreRescue(providerPolicy) {
+                    collectRemixGenreLibraryContributions(seeds, library, excludedTrackIds, providerPolicy)
+                }
                 if (generation != pipelineGeneration.get()) return emptyList()
                 if (remixGenreContributions.isNotEmpty()) {
                     rawContributions += remixGenreContributions
@@ -8846,6 +8858,7 @@ class GoneSmartModule : XposedModule() {
         }
 
         val startedNs = System.nanoTime()
+        if (providerPolicy.remainingNs() == 0L) return emptyList()
         val tasks = mutableListOf<Pair<RecommendationProvider, Future<List<RawRecommendationContribution>>>>()
 
         if (providerPolicy.isEnabled(RecommendationProvider.LISTENBRAINZ) &&
@@ -8900,7 +8913,12 @@ class GoneSmartModule : XposedModule() {
         val result = mutableListOf<RawRecommendationContribution>()
         for ((provider, future) in tasks) {
             val contributions = try {
-                future.get()
+                future.get(providerPolicy.remainingNs(), java.util.concurrent.TimeUnit.NANOSECONDS)
+            } catch (_: java.util.concurrent.TimeoutException) {
+                future.cancel(true)
+                ProviderMonitor.fail(provider, "Online time budget exceeded")
+                Log.w(TAG, "$provider | seed=$seedNumber | online deadline reached")
+                emptyList()
             } catch (interrupted: InterruptedException) {
                 tasks.forEach { it.second.cancel(true) }
                 Thread.currentThread().interrupt()
@@ -9070,6 +9088,27 @@ class GoneSmartModule : XposedModule() {
      * against the local catalog reaches songs omitted by top-track charts.
      * Only explicit remix producers can authorize this special rescue path.
      */
+    private fun boundedGenreRescue(policy: RecommendationProviderPolicy,
+        work: () -> List<RawRecommendationContribution>): List<RawRecommendationContribution> {
+        val id = RecommendationProvider.LASTFM
+        if (!policy.isEnabled(id) || !ProviderMonitor.available(id) || policy.remainingNs() == 0L) return emptyList()
+        val task = providerExecutor.submit<List<RawRecommendationContribution>> { work() }
+        return try {
+            task.get(policy.remainingNs(), java.util.concurrent.TimeUnit.NANOSECONDS)
+        } catch (_: InterruptedException) {
+            task.cancel(true)
+            Thread.currentThread().interrupt()
+            emptyList()
+        } catch (_: java.util.concurrent.TimeoutException) {
+            task.cancel(true)
+            ProviderMonitor.fail(id, "Online time budget exceeded")
+            emptyList()
+        } catch (_: java.util.concurrent.ExecutionException) {
+            ProviderMonitor.fail(id, "Genre lookup failed")
+            emptyList()
+        }
+    }
+
     private fun collectRemixGenreLibraryContributions(
         seeds: List<RecommendationSeed>,
         library: List<GmmpLibraryTrack>,
@@ -9809,6 +9848,13 @@ class GoneSmartModule : XposedModule() {
                 )
     }
 
+    private fun publishProviderUpdate() {
+        runCatching {
+            ProviderDashboard.publish(gmmpAppContext,
+                remoteSettingsPreferences?.getString(DetailedMatchHistory.TOKEN_KEY, null))
+        }.onFailure { Log.w(TAG, "Provider update unavailable") }
+    }
+
     private fun logQueueSession(
         session: QueueSessionSnapshot
     ) {
@@ -9823,6 +9869,7 @@ class GoneSmartModule : XposedModule() {
                 "past=${session.pastItems.size} | " +
                 "upcoming=${session.upcomingItems.size} | " +
                 "manualUpcoming=${session.manualUpcomingItems.size} | " +
+                "individual=${session.individualAdditions.size} | " +
                 "userAnchors=${session.userAnchorTracks.size} | " +
                 "generatedContext=${session.recentGeneratedTracks.size}"
         )

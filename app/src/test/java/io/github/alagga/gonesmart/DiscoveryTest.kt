@@ -8,6 +8,68 @@ class DiscoveryTest {
     private val source = TrackInfo(1, "Levels", "Avicii", null, "/levels")
     private val target = TrackInfo(2, "Wake Me Up", "Avicii", null, "/wake")
 
+    @Test fun resetsKeepTheirOwnScopeAcrossPersistence() {
+        val h = ProviderHealth()
+        repeat(10) { h.sample(10, 4, 2, 1) }
+        h.verifiedAppend()
+        h.fail("Pro required", 10)
+        val before = h.factor()
+        assertTrue(before > 1)
+        val restored = ProviderHealth(h.save())
+        restored.resetStats()
+        assertEquals(before, restored.factor(), 0.00001)
+        assertEquals(0, restored.fills)
+        assertEquals(0, restored.queued)
+        assertEquals(h.until, restored.until)
+        h.resetWeights()
+        val reset = ProviderHealth(h.save())
+        assertEquals(1.0, reset.factor(), 0.0)
+        assertEquals(10, reset.fills)
+        assertEquals(1, reset.queued)
+        assertEquals(1, reset.errors)
+        assertEquals(restored.until, reset.until)
+    }
+
+    @Test fun buildCountersDoNotChangeWeightOrLifetime() {
+        val h = ProviderHealth()
+        repeat(10) { h.sample(8, 3, 2, 1) }
+        val baseline = h.save()
+        h.sample(6, 2, 1, 0)
+        val current = ProviderHealth(h.save())
+        current.subtract(baseline)
+        assertEquals(6, current.candidates)
+        assertEquals(1, current.fills)
+        assertEquals(11, h.fills)
+        assertEquals(h.factor(), current.factor(), 0.0)
+    }
+
+    @Test fun smartHonorsLocalSelectionAndVariety() {
+        val options = GoneSmartOptions(localMetadataProviderEnabled = false,
+            localPlaylistProviderEnabled = false, localListeningProviderEnabled = false,
+            recommendationVariety = RecommendationVariety.HIGH)
+        val policy = RecommendationProviderPolicy.from(options)
+        assertEquals(setOf(RecommendationProvider.LOCAL_LIBRARY), policy.enabledProviders)
+        assertEquals(RecommendationVariety.HIGH, policy.variety)
+        assertFalse(RecommendationSourceSelectionPolicy.canDisable(RecommendationProvider.LOCAL_LIBRARY, options))
+    }
+
+    @Test fun cohesionRewardsFocusedPlaylistsAndHandlesMissingTags() {
+        val rows = (1L..16L).map { GmmpLibraryTrack(source.copy(id = it, artist = null), 2020, 8, 1, 0, null, null, null) }
+        assertEquals(1.0, playlistCohesion(rows), 0.0)
+        assertTrue(playlistCohesion(rows.map { it.copy(genre = "House") }) >
+            playlistCohesion(rows.map { it.copy(genre = "genre" + it.track.id) }))
+    }
+
+    @Test fun varietySpacesArtistsAndAlbumsWithinQualityLimits() {
+        fun order(mode: RecommendationVariety) = ControlledVarietyPolicy.spaceRepeats(
+            listOf(1, 2, 3, 4, 5), mode, { if (it == 5) 0.1 else 1.0 },
+            { if (it < 3) "A" else "B" }, { if (it == 4) 2L else 1L })
+        assertEquals(listOf(1, 2, 3, 4, 5), order(RecommendationVariety.OFF))
+        for (mode in listOf(RecommendationVariety.BALANCED, RecommendationVariety.HIGH)) {
+            assertEquals(listOf(1, 4, 2, 3, 5), order(mode))
+        }
+    }
+
     @Test fun smartRequiresConsentForNewNetworkProvider() {
         val smart = RecommendationProviderPolicy.from(GoneSmartOptions())
         assertFalse(smart.isEnabled(RecommendationProvider.RECCOBEATS))

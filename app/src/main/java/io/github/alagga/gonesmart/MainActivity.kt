@@ -641,15 +641,13 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(10))
         val smart = recommendationOptions.recommendationMode == RecommendationMode.SMART
         if (smart) {
-            container.addView(infoCard("Smart weighting", "Local sources work offline. Weights adapt to accepted results. Online sources are optional."))
+            container.addView(infoCard("Smart weighting", "Choose sources below. Smart adjusts their weights using local matches, exclusive results and verified queue additions."))
             container.addView(verticalGap(10))
         }
         container.addView(settingGroup(buildList {
-            if (!smart) {
-                add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, "P", "Local Playlists", "Use your regular playlists.", COLOR_GREEN))
-                add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, "A", "Local Library", "Use related albums and folders.", COLOR_GREEN))
-                add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED, "M", "Local Metadata", "Use artists, remixes and composers.", COLOR_GREEN))
-            }
+            add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, "P", "Local Playlists", "Use your regular playlists.", COLOR_GREEN))
+            add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, "A", "Local Library", "Use related albums and folders.", COLOR_GREEN))
+            add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED, "M", "Local Metadata", "Use artists, remixes and composers.", COLOR_GREEN))
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED, "L", "Local Listening", "Learn from individual queue additions on this device. Playlist order is ignored.", COLOR_GREEN))
         }))
         container.addView(verticalGap(16))
@@ -725,10 +723,12 @@ class MainActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             container.addView(verticalGap(10))
             container.addView(playlistSizeWeightingCard(recommendationOptions))
+        } else {
             container.addView(verticalGap(10))
-            container.addView(recommendationVarietyCard(recommendationOptions))
-
+            container.addView(outlineButton("Reset adaptive weights") { confirmProviderReset(true) })
         }
+        container.addView(verticalGap(10))
+        container.addView(recommendationVarietyCard(recommendationOptions))
 
         container.addView(verticalGap(24))
         container.addView(outlineButton("Provider statistics") {
@@ -790,7 +790,7 @@ class MainActivity : AppCompatActivity() {
         content.addView(row)
         content.addView(textView(
             if (options.recommendationMode == RecommendationMode.SMART)
-                "Recommended. GoneSmart automatically balances all recommendation sources. Tap to customize."
+                "Recommended. GoneSmart automatically balances enabled recommendation sources. Tap to customize."
             else
                 "Choose your recommendation sources and how much they influence your mix.",
             13f,
@@ -905,7 +905,7 @@ class MainActivity : AppCompatActivity() {
         row.addView(textView(label, 15f, COLOR_ACCENT, bold = true))
         content.addView(row)
         content.addView(textView(
-            "Rotates only among near-equal final matches. Clear score gaps remain deterministic; High uses a wider near-tie window.",
+            "Space out repeat artists and albums among close matches. Balanced aims for up to 3 tracks per artist in 10, High for 2. Off keeps score order.",
             13f,
             COLOR_TEXT_SECONDARY
         ).apply { setPadding(0, dp(5), 0, 0) })
@@ -1258,7 +1258,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("RECOMMENDATION SOURCES"))
         container.addView(infoCard(
             title = "Local Playlists + Local Library + ListenBrainz + Last.fm",
-            body = "Smart mode combines your regular playlists, related albums and folders, and online recommendations from ListenBrainz and Last.fm. In Custom mode, choose sources and adjust their weights. Local sources work offline. GoneSmart only plays music already in your library."
+            body = "Choose sources in either mode. Smart adapts weights automatically. Custom uses your sliders. Online sources are optional. Local sources work offline. GoneSmart only plays music already in your library."
         ))
         container.addView(verticalGap(12))
         container.addView(outlineButton("Open ListenBrainz") {
@@ -1715,7 +1715,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showProviderStatistics() {
+    private fun confirmProviderReset(weights: Boolean, done: () -> Unit = {}) {
+        CompanionDialogBuilder(this)
+            .setTitle(if (weights) "Reset adaptive weights?" else "Reset provider statistics?")
+            .setMessage(if (weights)
+                "Start Smart learning again at the next pool fill. Custom weights, statistics, listening links and provider pauses are kept."
+                else "Clear counters for both periods at the next pool fill. Adaptive weights, listening links and provider pauses are kept.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Reset") { _, _ ->
+                settingsRepository.setString(if (weights) ProviderDashboard.WEIGHTS else ProviderDashboard.STATS,
+                    java.util.UUID.randomUUID().toString())
+                Toast.makeText(this, "Reset scheduled for the next pool fill.", Toast.LENGTH_SHORT).show()
+                done()
+            }.show()
+    }
+
+    private fun showProviderStatistics(thisBuild: Boolean = true) {
         val data = ProviderDashboard.latest(this)
         val policy = RecommendationProviderPolicy.from(settingsRepository.read())
         val content = LinearLayout(this).apply {
@@ -1723,13 +1738,25 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(16), dp(6), dp(16), dp(12))
         }
         content.addView(textView(ProviderDashboard.updated(data), 13f, COLOR_TEXT_SECONDARY))
-        content.addView(textView("Accepted counts pool candidates. Tap a source for details.", 13f, COLOR_TEXT_SECONDARY))
+        val resetWeights = settingsRepository.pendingReset(ProviderDashboard.WEIGHTS, data.optString("weightReset"))
+        val resetStats = settingsRepository.pendingReset(ProviderDashboard.STATS, data.optString("statsReset"))
+        lateinit var dialog: android.app.Dialog
+        content.addView(textView(if (thisBuild) "Since this build" else "All builds since last reset", 16f, COLOR_TEXT, true))
+        content.addView(outlineButton(if (thisBuild) "Show all builds" else "Show this build") {
+            dialog.dismiss()
+            showProviderStatistics(!thisBuild)
+        })
+        if (resetWeights || resetStats) content.addView(textView("Reset pending until next pool fill", 13f, COLOR_AMBER))
+        content.addView(textView("Accepted counts pool candidates. Queued counts verified additions attributed to a source. Tap a source for details.", 13f, COLOR_TEXT_SECONDARY))
         val now = System.currentTimeMillis()
         for (online in listOf(true, false)) {
             content.addView(verticalGap(14))
             content.addView(sectionTitle(if (online) "ONLINE" else "ON DEVICE"))
             for (id in RecommendationProvider.entries.filter { RecommendationProviderRegistry.require(it).networkRequired == online }) {
                 val h = ProviderHealth(data.optJSONObject(id.name) ?: org.json.JSONObject())
+                if (resetWeights) h.resetWeights()
+                if (resetStats || (thisBuild && data.optString("revision") != BuildConfig.GIT_REVISION)) h.resetStats()
+                else if (thisBuild) h.subtract(data.optJSONObject("baseline")?.optJSONObject(id.name))
                 val enabled = policy.isEnabled(id)
                 val status = if (enabled) h.status(now) else "Off"
                 val tone = when {
@@ -1766,6 +1793,9 @@ class MainActivity : AppCompatActivity() {
                 metric("Next weight", if (enabled && h.until <= now) "%.2f".format((policy.weight(id) * factor).coerceIn(0.25, 1.5)) else "—")
                 metric("Pool fills", h.fills.toString())
                 metric("Exclusive", h.unique.toString())
+                metric("Queued", h.queued.toString())
+                if (id == RecommendationProvider.LOCAL_LISTENING)
+                    metric("Saved links (all time)", data.optInt("relationships").toString())
                 metric("Errors", h.errors.toString())
                 if (online) {
                     metric("Requests", h.requests.toString())
@@ -1786,7 +1816,13 @@ class MainActivity : AppCompatActivity() {
             settingsRepository.setString(ProviderDashboard.RETRY, System.currentTimeMillis().toString())
             Toast.makeText(this, "Retry requested. Rate limits still apply.", Toast.LENGTH_SHORT).show()
         })
-        CompanionDialogBuilder(this).setTitle("Provider statistics")
+        content.addView(outlineButton("Reset statistics") {
+            confirmProviderReset(false) {
+                dialog.dismiss()
+                showProviderStatistics(thisBuild)
+            }
+        })
+        dialog = CompanionDialogBuilder(this).setTitle("Provider statistics")
             .setView(ScrollView(this).apply { addView(content) }).setPositiveButton("Close", null).show()
     }
 

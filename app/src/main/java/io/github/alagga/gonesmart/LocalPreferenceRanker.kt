@@ -431,13 +431,7 @@ class LocalPreferenceRanker(
                     MAX_RESULTS
                 )
 
-        val variety =
-            if (options.recommendationMode == RecommendationMode.SMART) {
-                RecommendationVariety.BALANCED
-            } else {
-                options.recommendationVariety
-            }
-
+        val variety = options.recommendationVariety
         val varietyResult =
             ControlledVarietyPolicy.reorder(
                 items = limited,
@@ -455,7 +449,8 @@ class LocalPreferenceRanker(
                 "largestBucket=${varietyResult.largestBucket}"
         )
 
-        return varietyResult.items
+        return ControlledVarietyPolicy.spaceRepeats(varietyResult.items, variety,
+            { it.rankingScore }, { it.track.artist }, { it.libraryTrack.albumId })
     }
 
     fun ratingThresholdProfile(

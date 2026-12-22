@@ -42,13 +42,13 @@ object RecommendationSourceSelectionPolicy {
         provider: RecommendationProvider,
         options: GoneSmartOptions
     ): Boolean {
-        if (options.recommendationMode == RecommendationMode.SMART || !isEnabled(provider, options)) return true
+        if (!isEnabled(provider, options)) return true
 
         return RecommendationProvider.entries
             .count { isEnabled(it, options) } > 1
     }
 
-    private fun isEnabled(
+    internal fun isEnabled(
         provider: RecommendationProvider,
         options: GoneSmartOptions
     ): Boolean = when (provider) {
@@ -70,6 +70,10 @@ data class RecommendationProviderPolicy(
     val variety: RecommendationVariety
 ) {
     internal val attempted = mutableSetOf<RecommendationProvider>()
+
+    // A single deadline covers all seeds, fallback rounds and tag rescue.
+    private val deadline by lazy { System.nanoTime() + 3_500_000_000L }
+    internal fun remainingNs() = (deadline - System.nanoTime()).coerceAtLeast(0L)
 
     fun isEnabled(provider: RecommendationProvider): Boolean =
         provider in enabledProviders
@@ -119,17 +123,11 @@ data class RecommendationProviderPolicy(
                 return RecommendationProviderPolicy(
                     mode = RecommendationMode.SMART,
                     enabledProviders = RecommendationProvider.entries.filterTo(mutableSetOf()) {
-                        when (it) {
-                            RecommendationProvider.LISTENBRAINZ -> options.listenBrainzProviderEnabled
-                            RecommendationProvider.LASTFM -> options.lastFmProviderEnabled
-                            RecommendationProvider.RECCOBEATS -> options.reccoBeatsProviderEnabled
-                            RecommendationProvider.LOCAL_LISTENING -> options.localListeningProviderEnabled
-                            else -> true
-                        }
+                        RecommendationSourceSelectionPolicy.isEnabled(it, options)
                     },
                     providerWeights = defaultWeights(),
                     playlistSizeWeighting = PlaylistSizeWeighting.BALANCED,
-                    variety = RecommendationVariety.BALANCED
+                    variety = options.recommendationVariety
                 )
             }
 

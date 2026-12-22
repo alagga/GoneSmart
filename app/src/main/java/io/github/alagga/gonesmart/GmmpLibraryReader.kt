@@ -28,7 +28,9 @@ data class GmmpLibraryTrack(
     val skipCount: Int,
     val dateAddedEpochMs: Long?,
     val dateUpdatedEpochMs: Long?,
-    val lastPlayedEpochMs: Long?
+    val lastPlayedEpochMs: Long?,
+    val albumId: Long? = null,
+    val genre: String? = null
 ) {
     val ratingStars: Double?
         get() =
@@ -656,6 +658,8 @@ class GmmpLibraryReader {
             val path = column("track_uri")
             val artist = column("artist")
             val albumArtist = column("albumartist")
+            val album = column("album_id")
+            val genre = column("genre")
             val year = column("track_year")
             val rating = column("song_rating")
             val playCount = column("playcount")
@@ -681,6 +685,8 @@ class GmmpLibraryReader {
                                 path = if (cursor.isNull(path)) null
                                     else cursor.getString(path)
                             ),
+                            albumId = cursor.getLong(album).takeIf { it > 0L },
+                            genre = cursor.getString(genre),
                             year = if (cursor.isNull(year)) 0
                                 else cursor.getInt(year),
                             ratingRaw = if (cursor.isNull(rating)) 0

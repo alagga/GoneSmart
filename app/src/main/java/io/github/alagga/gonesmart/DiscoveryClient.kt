@@ -32,7 +32,7 @@ internal class DiscoveryClient(private val permitted: (RecommendationProvider) -
         synchronized(cache) { cache[url]?.let { if (now - it.first in 0..1800000) return it.second } }
         val source = if (url.startsWith("https://api.reccobeats.com/")) RecommendationProvider.RECCOBEATS
             else RecommendationProvider.LISTENBRAINZ
-        if (!permitted(source)) throw java.util.concurrent.CancellationException()
+        if (Thread.currentThread().isInterrupted || !permitted(source)) throw java.util.concurrent.CancellationException()
         val value = ProviderMonitor.timed(source) { request(url) }
         synchronized(cache) {
             cache[url] = now to value

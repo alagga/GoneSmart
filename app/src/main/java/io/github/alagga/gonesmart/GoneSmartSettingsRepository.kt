@@ -20,6 +20,10 @@ class GoneSmartSettingsRepository(
     fun synchronizeWithFramework() {
         val remote = remotePreferences() ?: return
 
+        for (key in listOf(ProviderDashboard.WEIGHTS, ProviderDashboard.STATS, ProviderDashboard.RETRY)) {
+            val value = localPreferences.getString(key, null) ?: continue
+            if (remote.getString(key, null) != value) remote.edit().putString(key, value).apply()
+        }
         if (remote.getBoolean(GoneSmartSettingsKeys.KEY_INITIALIZED, false)) {
             copyRemoteToLocal(remote)
             ensureMatchHistoryToken()
@@ -118,6 +122,9 @@ class GoneSmartSettingsRepository(
             remoteEditor.apply()
         }
     }
+
+    internal fun pendingReset(key: String, applied: String): Boolean =
+        localPreferences.getString(key, null)?.let { it != applied } == true
 
     fun setString(key: String, value: String) {
         localPreferences.edit().putString(key, value).apply()

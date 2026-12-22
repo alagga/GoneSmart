@@ -8,12 +8,16 @@ import java.text.DateFormat
 
 internal object ProviderDashboard {
     const val ACTION = "io.github.alagga.gonesmart.PROVIDER_STATS"
+    const val WEIGHTS = "provider_weight_reset"
+    const val STATS = "provider_stats_reset"
     const val RETRY = "provider_retry"
     private const val KEY = "dashboard"
     private fun prefs(context: Context) = context.getSharedPreferences("gs_provider_health", Context.MODE_PRIVATE)
 
-    fun start(context: Context?, retry: String) {
-        ProviderMonitor.restore(context?.let { prefs(it).getString(KEY, null) }, retry)
+    fun start(context: Context?, remote: android.content.SharedPreferences?) {
+        fun token(key: String) = remote?.getString(key, null).orEmpty()
+        ProviderMonitor.restore(context?.let { prefs(it).getString(KEY, null) }, token(RETRY),
+            token(WEIGHTS), token(STATS), BuildConfig.GIT_REVISION)
     }
 
     fun publish(context: Context?, token: String?) {
