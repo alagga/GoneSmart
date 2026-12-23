@@ -228,6 +228,35 @@ class Mp3StreamTest {
         assertEquals(b,Mp3Stream.hash(file))
     }
 
+    @Test fun mixedLegacyIdsStackedTagsAndRemovalsRoundTrip()=testFile { file ->
+        val main=frame(3,"TT2\u0000","Old")+frame(3,"TALB","Link")+frame(3,"TCO\u0000","Rock")+ByteArray(60)
+        val tail=legacy("Old",true).also { "Link".toByteArray().copyInto(it,63) }
+        val fields=setOf("TIT2","TALB","TCON")
+        for(size in listOf(0,246940,556032)) {
+            val other=if(size==0) byteArrayOf() else header(4,size)+ByteArray(size).apply {
+                frame(4,"TIT2","Other").copyInto(this)
+                header(4,99).copyInto(this,50)
+            }
+            val original=header(3,main.size)+main+other+audio+tail
+            file.writeBytes(original)
+            val old=Mp3Stream.open(file)
+            assertEquals("Old",old.display("TIT2"))
+            val patch=old.patch(fields)
+            val next=old.apply(native(),fields)
+            val (a,b)=next.verifiedRegions(fields,patch)
+            next.replace(a,b,file.lastModified(),true)
+            val live=Mp3Stream.open(file)
+            assertEquals("New title",live.display("TIT2"))
+            assertEquals("",live.display("TALB"))
+            assertEquals("",live.display("TCON"))
+            assertArrayEquals(other+audio,file.readBytes().copyOfRange(10+main.size,original.size-128))
+            live.restorePlan(fields,patch).replace(b,a,file.lastModified(),true)
+            assertArrayEquals(original,file.readBytes())
+        }
+        file.writeBytes(header(3,main.size)+main+header(4,0xfffffff)+audio)
+        assertTrue(runCatching { Mp3Stream.open(file) }.isFailure)
+    }
+
     @Test fun addMissingRemixerAndUndoAcrossTagVersions()=testFile { file ->
         val ids=setOf("TPE4")
         for(v in listOf(0,2,3,4)) {

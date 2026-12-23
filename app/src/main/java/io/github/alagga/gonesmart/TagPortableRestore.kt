@@ -105,8 +105,8 @@ internal object TagPortableRestore {
         TagApplyPolicy.checked(listOf(edit),restore=true)
         return edit.replacements.keys.associateWith { f ->
             val raw=values.get(f) as String
-            require(raw.length<=4096 && raw.none(Char::isISOControl))
-            if(f=="Year" && raw.isNotEmpty()) require((raw.toIntOrNull() ?: 0) in 1901..9999)
+            require(TagApplyPolicy.validText(f,raw,edit.indexed))
+            if(f=="Year" && raw.isNotEmpty()) require(TagApplyPolicy.restorableYear(raw))
             if(f=="Remixer") require(raw==edit.replacements[f])
             raw
         }

@@ -14,7 +14,8 @@ internal class Mp3Stream private constructor(
     private val source: File, private val audio:Long, private val audioEnd:Long,
     private val header:ByteArray, private val extra:ByteArray,
     private val parts:List<Part>, private val legacy:ByteArray,
-    private val probe:ByteArray?=null
+    private val probe:ByteArray?=null,
+    private val continuation:Long=0L
 ) {
     private data class Part(val key:String,val offset:Long,val size:Int,val data:ByteArray?=null)
     private val version get()=header.getOrNull(3)?.toInt() ?: 0
@@ -45,6 +46,7 @@ internal class Mp3Stream private constructor(
             for(i in 0 until n) b[p+n-1-i]=((value ushr (i*(if(sync) 7 else 8))) and (if(sync) 127 else 255)).toByte()
         }
         private fun canonical(name:String,v:Int):String = when {
+            v==3 && name.endsWith('\u0000') -> canonical(name.take(3),2)
             v==2 -> short.entries.firstOrNull { it.value==name }?.key ?: name
             name=="TYER" -> "TDRC"
             else -> name
@@ -150,7 +152,7 @@ internal class Mp3Stream private constructor(
         // Scan only. The prefix-only object cannot escape to a write or an undo.
         fun scanRemixer(file:File):Pair<String,Boolean> {
             val tag=parse(file,false,true)
-            return tag.display("TPE4") to (tag.version in 2..3)
+            return tag.remixerSnapshot()
         }
 
         private fun parse(file:File,keepProbe:Boolean,prefixOnly:Boolean):Mp3Stream=RandomAccessFile(file,"r").use { f ->
@@ -164,8 +166,27 @@ internal class Mp3Stream private constructor(
             }
             val end=if(h.isEmpty()) 0L else 10L+number(h,6,4,true)
             val footer=v==4 && flags and 16!=0
-            val audio=end+if(footer) 10 else 0
-            require(audio<length)
+            val primaryEnd=end+if(footer) 10 else 0
+            var audio=primaryEnd
+            check(audio<length) { "Truncated ID3 tag" }
+            // Only follow contiguous tags at a declared boundary. Never scan artwork for sync.
+            var blocks=0
+            while(!prefixOnly && audio>0 && length-audio>=10) {
+                val next=read(f,audio,10)
+                if(String(next,0,3,Charsets.US_ASCII)!="ID3") break
+                val version=next[3].toInt()
+                val bits=next[5].toInt() and 255
+                check(++blocks<=4 && version in 2..4 && next[4].toInt()==0 &&
+                    bits and (when(version){2->127;3->31;else->15})==0) { "Unsupported stacked ID3 header" }
+                audio+=10L+number(next,6,4,true)
+                if(version==4 && bits and 16!=0) {
+                    check(length-audio>=10 && read(f,audio,10).contentEquals("3DI".toByteArray()+next.copyOfRange(3,10))) {
+                        "Invalid stacked ID3 footer"
+                    }
+                    audio+=10
+                }
+                check(audio<=268435475L && length-audio>=4) { "Invalid stacked ID3 length" }
+            }
             if(footer) check(read(f,end,10).contentEquals("3DI".toByteArray()+h.copyOfRange(3,10)))
             var pos=h.size.toLong()
             var ext=byteArrayOf()
@@ -195,9 +216,11 @@ internal class Mp3Stream private constructor(
                 val raw=if(global) read(f,pos,headSize) else window.copyOfRange(offset,offset+size)
                 val head=if(global) unsync(raw,false) else raw
                 val name=String(head,0,if(v==2) 3 else 4,Charsets.US_ASCII)
-                require(chars.matches(name))
+                require(chars.matches(name) || (v==3 && name.endsWith('\u0000') && chars.matches(name.take(3)))) {
+                    "Invalid ID3 frame name at offset $pos"
+                }
                 val n=if(v==2) number(head,3,3,false) else number(head,4,4,v==4)
-                require(n>0 && pos+headSize+n<=end)
+                require(n>0 && pos+headSize+n<=end) { "Invalid ID3 frame length at offset $pos" }
                 val total=headSize+if(global) encodedLength(f,pos+headSize,n,end) else n
                 parts.add(Part(canonical(name,v),pos,total))
                 pos+=total
@@ -231,22 +254,24 @@ internal class Mp3Stream private constructor(
                 sample[i].toInt()==-1 && second and 0xe6==0xe2 && second and 24!=8 &&
                     third and 0xf0!=0xf0 && third and 12!=12
             }) { "No MPEG Layer III audio found" }
-            Mp3Stream(file,audio,audioEnd,h,ext,parts,tail,if(keepProbe) sample else null)
+            Mp3Stream(file,audio,audioEnd,h,ext,parts,tail,if(keepProbe) sample else null,audio-primaryEnd)
         }
     }
 
-    private fun data(part:Part):ByteArray {
+    fun remixerSnapshot()=display("TPE4") to (version in 2..3)
+    private fun data(part:Part,opened:RandomAccessFile?=null):ByteArray {
         check(part.size<=60000) { "Selected text frame exceeds the undo record limit" }
-        return part.data ?: RandomAccessFile(source,"r").use { read(it,part.offset,part.size) }
+        return part.data ?: if(opened!=null) read(opened,part.offset,part.size) else RandomAccessFile(source,"r").use { read(it,part.offset,part.size) }
     }
     private fun selected(key:String):Part? {
         val matches=parts.filter { it.key==key }
         check(matches.size<=1) { "Duplicate $key frames" }
         return matches.singleOrNull()
     }
-    fun text(key:String):String? {
+    fun text(key:String):String?=text(key,null)
+    private fun text(key:String,opened:RandomAccessFile?):String? {
         val part=selected(key) ?: return null
-        val raw=data(part)
+        val raw=data(part,opened)
         val frame=if(version<4 && flags and 128!=0) unsync(raw,false) else raw
         val p=if(version==2) 6 else 10
         val mode=if(version==2) 0 else frame[9].toInt() and 255
@@ -261,7 +286,7 @@ internal class Mp3Stream private constructor(
         val md=MessageDigest.getInstance("SHA-256")
         md.update("GoneSmart/solved/2/${sourceRegion.audioBytes}/".toByteArray())
         for(key in short.keys.sorted()) {
-            val value=text(key)
+            val value=text(key,file)
             val bytes=value?.toByteArray(Charsets.UTF_8)
             md.update("$key/${bytes?.size ?: -1}/".toByteArray())
             if(bytes!=null) md.update(bytes)
@@ -276,6 +301,7 @@ internal class Mp3Stream private constructor(
         text(key)?.let { return it.replace("\u0000","; ") }
         if(legacy.isEmpty()) return ""
         val range=ranges[key] ?: return ""
+        if(key=="TCON" && legacy[127].toInt()==-1) return ""
         if(key=="TCON") return "ID3v1 #"+(legacy[127].toInt() and 255)
         return String(legacy,range.first,range.count(),Charsets.ISO_8859_1).trimEnd('\u0000',' ')
     }
@@ -311,6 +337,10 @@ internal class Mp3Stream private constructor(
             Part(key,0,raw.size,raw)
         }
         val tail=if(legacy.isEmpty()) legacy else native.bytes.takeLast(128).toByteArray()
+        if(tail.isNotEmpty()) for(key in ids) {
+            val range=ranges[key] ?: continue
+            if(native.text(key)==null) tail.fill(if(key=="TCON") -1 else 0,range.first,range.last+1)
+        }
         val result=merge(next,tail,ids)
         ids.forEach { key ->
             val expected=native.text(key)
@@ -332,7 +362,7 @@ internal class Mp3Stream private constructor(
         if(v==3 && ext.isNotEmpty()) put(ext,6,4,n-needed.toInt(),false)
         val end=legacy.clone()
         if(end.isNotEmpty()) for(id in ids) ranges[id]?.forEach { end[it]=tail[it] }
-        return Mp3Stream(source,audio,audioEnd,h,ext,out,end)
+        return Mp3Stream(source,audio,audioEnd,h,ext,out,end,continuation=continuation)
     }
 
     // Compare two actual files, never a virtual edit plan. Hash large frames in place.
@@ -407,7 +437,7 @@ internal class Mp3Stream private constructor(
                 list.add(pos,Part(key,0,raw.size,raw))
             }
             require(input.available()==0)
-            Mp3Stream(source,audio,audioEnd,h,ext,list,tail)
+            Mp3Stream(source,audio,audioEnd,h,ext,list,tail,continuation=continuation)
         }
     }
 
@@ -550,6 +580,7 @@ internal class Mp3Stream private constructor(
             out.write(buffer,0,n); padding-=n
         }
         if(footer) out.write("3DI".toByteArray()+header.copyOfRange(3,10))
+        if(continuation>0) copy(f,audio-continuation,continuation,out,buffer)
     }
 
     private fun render(out:OutputStream) {
@@ -562,7 +593,7 @@ internal class Mp3Stream private constructor(
     }
     fun hash()=digest(::render)
     val sourceRegion get()=TagRegion(audio,audioEnd-audio,legacy.size)
-    val outputRegion get()=TagRegion(header.size.toLong()+capacity+(if(footer) 10 else 0),audioEnd-audio,legacy.size)
+    val outputRegion get()=TagRegion(header.size.toLong()+capacity+(if(footer) 10 else 0)+continuation,audioEnd-audio,legacy.size)
 
     fun regionHash():String = RandomAccessFile(source,"r").use { f ->
         val layout=outputRegion

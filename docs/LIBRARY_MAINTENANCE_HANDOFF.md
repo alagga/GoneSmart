@@ -1,5 +1,11 @@
 # Music library maintenance — implementation contract and continuation handoff
 
+## 2026-12-23 · Batch writer follow-up
+
+Reproduce legacy MP3 layouts with Mp3StreamTest synthetic fixtures. Only the leading ID3 tag is edited. Keep consecutive tags opaque and byte-exact inside the verified prefix. Validate sizes, footers, block count and the audio probe. Mixed v2.3 envelopes can carry NUL-padded v2.2 names. Preserve original envelopes for undo. Never normalize indexed paths. Reuse an open file for solved text checks and the parsed layout for remixer inspection under the same identity guard. New review findings retain priority.
+
+Check real GMMP index readback for blank albums and missing years on subsequent field use. Never bypass journal, peer or rollback checks. The last write issues export is private until shared and includes filenames. No device acceptance claimed.
+
 ## Standalone tag recovery (2026-12-20)
 
 After reinstalling both apps, reindex the original MP3 paths in GMMP. Choose Tag backups → Restore tags from backup and select a trusted .gsbackup exported **after** the edits. Import backup still only adds history and offers the same review separately. Neither opening a backup nor matching a file authorizes a write. Archives are private, unencrypted, checksummed and not authenticated.

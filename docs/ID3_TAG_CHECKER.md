@@ -1,5 +1,11 @@
 # ID3 Tag Checker — live GMMP review milestone
 
+## Large write batches (2026-12-23)
+
+Review reports → Export last write issues shares a JSONL ZIP containing counts, timing and affected filenames, song IDs, states and reasons. The local snapshot is replaced on the next write batch and refreshed every 100 attempts and at exit. A scan leaves it intact. Use Undo history for authoritative recovery. Counts of completed files include partial and already current results.
+
+An explicit album or genre clear removes the frame and clears its ID3v1 fallback. Album clears require a unique source and unchanged single or empty album artist. Only GMMP updates the index. Preserve exact inverse bytes and check peers. A missing indexed year (0) is valid during recovery. New years still pass normal validation.
+
 ## Standalone tag recovery (2026-12-20)
 
 After reinstalling both apps, reindex the original MP3 paths in GMMP. Choose Tag backups → Restore tags from backup and select a trusted .gsbackup exported **after** the edits. Import backup still only adds history and offers the same review separately. Neither opening a backup nor matching a file authorizes a write. Archives are private, unencrypted, checksummed and not authenticated.

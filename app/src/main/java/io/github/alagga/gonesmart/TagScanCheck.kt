@@ -85,7 +85,7 @@ internal object TagScanCheck {
 
     fun unchanged(file:File,r:JSONObject)=checkFile(file,file.path,r)==Check.MATCH
 
-    internal fun verify(root:File,file:File,indexedPath:String,song:Long,proof:String):Check {
+    internal fun verify(root:File,file:File,indexedPath:String,song:Long,proof:String,parsed:(Mp3Stream)->Unit={}):Check {
         val dir=File(root,song.toString())
         val records=TagLedger.entries(dir).map { TagLedger.read(dir,it.nameWithoutExtension) }
         if(records.any { it.getString("state")=="pending" || it.getLong("song")!=song }) return Check.HISTORY
@@ -100,7 +100,7 @@ internal object TagScanCheck {
         val size=file.length()
         val stamp=file.lastModified()
         if(stamp<=0L) return Check.STAMP
-        val current=runCatching { Mp3Stream.open(file).solvedHash() }.getOrNull()
+        val current=runCatching { Mp3Stream.open(file).also(parsed).solvedHash() }.getOrNull()
         if(current==null) return checkFile(file,indexedPath,r)
         if(size!=file.length() || stamp!=file.lastModified()) return Check.CHANGED
         if(expected!=null) return if(expected==current) Check.MATCH else Check.CONTENT
@@ -117,14 +117,17 @@ internal object TagScanCheck {
         val reply=JSONObject().put("song",song)
         check(TagTestTransaction.hash(path.toByteArray())==item.getString("identity"))
         val proof=if(item.has("proof")) item.getString("proof") else null
-        val outcome=if(proof!=null) verify(root,file,path,song,proof) else null
+        val remix=item.getBoolean("remix")
+        val stamp=if(remix) cacheToken(file) else null
+        var opened:Mp3Stream?=null
+        val outcome=if(proof!=null) verify(root,file,path,song,proof) { opened=it } else null
         if(outcome!=null) reply.put("check",outcome.name)
-        if(item.getBoolean("remix")) {
-            val before=cacheToken(file)
+        if(remix) {
+            val before=stamp
             if(before!=null && proof==null && before==item.optString("cached")) {
                 reply.put("hit",before)
             } else {
-                val (value,legacy)=Mp3Stream.scanRemixer(file)
+                val (value,legacy)=if(outcome==Check.MATCH && before!=null && opened!=null) checkNotNull(opened).remixerSnapshot() else Mp3Stream.scanRemixer(file)
                 if(value.length<=4096) {
                     if(before!=null) {
                         check(before==identity(file))

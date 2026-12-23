@@ -20,7 +20,8 @@ internal class TagLibraryHost(
     private val jobs by lazy { TagNativeIndexWorker(context) }
     private val indexed = TagApplyPolicy.indexedFields
     private fun log(message:String) = Unit.also {
-        Log.i("GoneSmart","TagLibrary | revision="+BuildConfig.GIT_REVISION+" | "+message)
+        if(message !in setOf("native apply job submitted","native job terminal=SUCCEEDED","indexed fields=ALL PASS","journal=verified"))
+            Log.i("GoneSmart","TagLibrary | revision="+BuildConfig.GIT_REVISION+" | "+message)
     }
     private fun keys(fields:Set<String>):Set<String> {
         val names = indexed.mapIndexedNotNull { i,f -> Host.fields[i].key.takeIf { f in fields } }.toSet()
@@ -40,7 +41,14 @@ internal class TagLibraryHost(
             check(!c.moveToNext())
             value
         }
-        val file=TagDiagnosticId3.libraryFile(path) ?: error("Requires a writable local MP3 on shared storage")
+        val file=TagDiagnosticId3.libraryFile(path) ?: error(when {
+            !path.startsWith("/storage/") || path.contains("/Android/",true) -> "Unsupported shared storage path"
+            !path.endsWith(".mp3",true) -> "Unsupported file extension"
+            path.any(TagApplyPolicy::unsafePathChar) -> "Invalid characters in storage path"
+            !File(path).isFile -> "Indexed file missing or inaccessible on storage"
+            File(path).length()<4 -> "Empty or truncated MP3 file"
+            else -> "Storage path cannot be resolved safely"
+        })
         check(file.canWrite() && file.parentFile?.canWrite()==true) { "Storage is read-only" }
         return file
     }
@@ -68,6 +76,17 @@ internal class TagLibraryHost(
 
     private fun verifyAlbum(before:Index, values:List<String>, names:Set<String>) {
         if ("album" !in names) return
+        if(values[2].isEmpty() || before.values[2].isEmpty()) {
+            check(before.albumId>0 && before.values[2]!=values[2] && values[3]==before.values[3] && ';' !in values[3]) {
+                "Album clear requires an unchanged, unambiguous album artist"
+            }
+            fun quote(s:String)="'"+s.replace("'","''")+"'"
+            val source=Host.albumCandidates(quote(before.values[2]),quote(before.values[3]),"a.album_year="+before.albumYear)
+            check(GmmpReadOnlySql.query(owner,source) { c ->
+                c.moveToFirst() && c.getLong(0)==before.albumId && !c.moveToNext()
+            }) { "Ambiguous original album identity" }
+            return
+        }
         Host.preflight(owner,before)
         check(values[2].isNotBlank() && values[3].isNotBlank() && ';' !in values[3]) {
             "Cannot safely remove or disambiguate this album"
@@ -90,7 +109,7 @@ internal class TagLibraryHost(
             parts.append(" ").append(label).append("=").append(now-previous)
             previous=now
         }
-        fun slow()=previous-start>=500
+        fun slow()=previous-start>=1500
         fun summary()="ms total=${previous-start}$parts"
     }
 
@@ -111,7 +130,8 @@ internal class TagLibraryHost(
             // Exceptions escaping staging (including unconfirmed recovery) stop the batch.
             if(command!="library-apply" || staging ||
                 (e !is IllegalArgumentException && e !is IllegalStateException)) throw e
-            "skipped:"+(e.message?.take(180) ?: "Could not verify this track")
+            "skipped:"+(e.message?.take(180)?.takeUnless { it=="Failed requirement." || it=="Check failed." }
+                ?: "Tag validation failed · "+diagnostic(e))
         }
     }
 
@@ -235,7 +255,7 @@ internal class TagLibraryHost(
                 for(field in requested.intersect(setOf("Album","Album artist")))
                     excluded.put(field,e.message ?: "Album cannot be safely restored")
             }
-            if("Year" in requested && (before.values[6].toIntOrNull() ?: 0) !in 1901..9999) {
+            if("Year" in requested && !TagApplyPolicy.restorableYear(before.values[6])) {
                 excluded.put("Year","Original year cannot be restored safely")
             }
             val blocked=excluded.keys().asSequence().toSet()
@@ -260,8 +280,9 @@ internal class TagLibraryHost(
             }
             fun candidate():Mp3Stream {
                 val tagValues=originals ?: replacements
-                val rawFields=indexed.mapIndexedNotNull { i,name -> tagValues[name]?.let { Host.fields[i].key to it } }.toMap()
+                val rawFields=indexed.mapIndexedNotNull { i,name -> tagValues[name]?.takeIf { it.isNotEmpty() }?.let { Host.fields[i].key to it } }.toMap()
                 val remix=replacements["Remixer"]?.let { if(it.isEmpty()) emptyList() else it.split(';').map(String::trim) }
+                if(rawFields.isEmpty() && remix==null) return old.apply(old.sample(false),frames(fields))
                 fun build(compact:Boolean):Mp3Stream {
                     val sample=old.sample(includeAudio=rawFields.isNotEmpty(),reuseProbe=compact)
                     val bytes=synchronized(nativeLock) { native.candidate(context,sample,rawFields,remix) { log("sample audio differs · projecting selected tags only") } }
@@ -384,7 +405,8 @@ internal class TagLibraryHost(
                     log("artist mismatch "+TagApplyPolicy.artistDifference(values[1],actual[1]))
                     throw IndexMismatch("Artist differs in GMMP")
                 }
-                throw IndexMismatch("GMMP index verification failed")
+                val differing=indexed.indices.filter { actual[it]!=values[it] }.map { indexed[it] }
+                throw IndexMismatch("GMMP index verification failed · "+differing.joinToString().ifEmpty { "album identity or statistics" })
             }
             check(Host.peerHash(owner,before)==peers) { "Other album tracks changed" }
             check(file.lastModified()==stamp) { "File timestamp changed" }
@@ -426,7 +448,7 @@ internal class TagLibraryHost(
         if(solvedV2!=null && TagLedger.encode(r).size+128<TagLedger.LIMIT) r.put("solvedV2",solvedV2)
         finish(root,r,"verified")
         clock.mark("finish")
-        log("$command "+clock.summary()+" bytes="+file.length()+
+        if(command!="library-apply" || clock.slow() || song%100L==0L) log("$command "+clock.summary()+" bytes="+file.length()+
             " scope="+(if(regional) "regions-v1" else "legacy")+" tagBytes="+(after.outputRegion.prefix+after.outputRegion.tail))
         return result(if(verifiedArtist!=null) "verified-case" else "verified")
     }

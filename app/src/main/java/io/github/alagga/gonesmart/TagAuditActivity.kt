@@ -303,8 +303,8 @@ class TagAuditActivity : AppCompatActivity() {
         toolbar.menu.add("Review reports").setOnMenuItemClickListener {
             if(busy || rows.isEmpty()) Toast.makeText(this,"Scan or resume a review first.",Toast.LENGTH_SHORT).show()
             else CompanionDialogBuilder(this).setTitle("Review reports")
-                .setItems(arrayOf("Export review report","Import review report")) { _,n ->
-                    if(n==0) exportReview() else reportPicker.launch(arrayOf("*/*"))
+                .setItems(arrayOf("Export review report","Import review report","Export last write issues")) { _,n ->
+                    if(n==2) TagBatchReport.share(this) else if(n==0) exportReview() else reportPicker.launch(arrayOf("*/*"))
                 }.show()
             true
         }

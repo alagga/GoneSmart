@@ -93,7 +93,7 @@ internal object LibraryReviewExport {
                 val dir = File(app.cacheDir, "diagnostics").apply { mkdirs() }
                 output = File(dir, "GoneSmart-" + name + "-" + System.currentTimeMillis() + ".zip")
                 // Keep only recent exports from these tools; never touch other diagnostics.
-                dir.listFiles()?.filter { it.name.startsWith("GoneSmart-tag-review-") ||
+                dir.listFiles()?.filter { it.name.startsWith("GoneSmart-tag-review-") || it.name.startsWith("GoneSmart-tag-failures-") ||
                     it.name.startsWith("GoneSmart-date-review-") }?.sortedByDescending { it.lastModified() }
                     ?.drop(3)?.forEach { it.delete() }
                 ZipOutputStream(output.outputStream().buffered()).use { zip ->

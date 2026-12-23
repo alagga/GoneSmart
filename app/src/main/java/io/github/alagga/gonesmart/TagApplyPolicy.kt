@@ -97,18 +97,30 @@ internal object TagApplyPolicy {
         return selected-excluded
     }
 
+    // Some indexed names contain legacy C1 bytes. Never normalize a path or introduce
+    // these characters into new credits. Keep line separators and ASCII controls out.
+    fun unsafePathChar(c:Char)=c.code<32 || c.code==127 || c.code==133
+    fun restorableYear(value:String)=value.length in 1..4 && value.all { it in '0'..'9' }
+    fun validText(field:String,value:String,indexed:List<String>):Boolean {
+        if(value.length>4096 || value.any(::unsafePathChar)) return false
+        if(value.none(Char::isISOControl)) return true
+        if(field!="Artist") return false
+        val source=indexed[1].split(';').map(String::trim).toMutableList()
+        return value.split(';').filter { it.any(Char::isISOControl) }.all { source.remove(it.trim()) }
+    }
+
     fun checked(edits: List<Edit>,restore:Boolean=false): List<Edit> {
         require(edits.size in 1..MAX_TRACKS && edits.map { it.id }.distinct().size==edits.size) { "Select one or two distinct test copies" }
         edits.forEach { edit ->
             require(edit.id>0 && edit.filename.endsWith(".mp3",true) && edit.filename.length in 5..512 &&
-                '/' !in edit.filename && '\\' !in edit.filename && edit.filename.none(Char::isISOControl))
+                '/' !in edit.filename && '\\' !in edit.filename && edit.filename.none(::unsafePathChar)) { "Invalid MP3 file name" }
             require(edit.digest.matches(Regex("[a-f0-9]{64}")) && edit.indexed.size==indexedFields.size &&
                 edit.indexed.all { it.length<=4096 && '\u0000' !in it })
             require(edit.replacements.isNotEmpty() && edit.replacements.keys.all { it in fields })
             edit.replacements.forEach { (field,value) ->
-                require(value.length<=4096 && value.none(Char::isISOControl))
+                require(validText(field,value,edit.indexed)) { "Invalid $field text or length" }
                 if(value.isEmpty()) require(field in setOf("Album","Genre","Remixer") || restore && field!="Year")
-                else require(TagReviewPolicy.manualValue(field,value)==value)
+                else require(if(restore && field=="Year") restorableYear(value) else TagReviewPolicy.manualValue(field,value)==value) { "Invalid $field value" }
                 if(field=="Remixer" && value.isNotEmpty()) require(value.split(';').let { parts ->
                     parts.size<=16 && parts.all { it.trim().isNotEmpty() && it.trim().length<=512 } })
                 val index=indexedFields.indexOf(field)
