@@ -116,8 +116,9 @@ class MainActivity : AppCompatActivity() {
     private var shownQoLNoticeKey: String? = null
 
     private var scanAllAudio = false
+    private var scanFromGmmp = true
     private val musicAccess = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) AudioScanWorker.schedule(this, scanAllAudio)
+        if (allowed) AudioScanWorker.schedule(this, scanAllAudio, gmmp = scanFromGmmp)
         else Toast.makeText(this, "Music access is required to scan audio.", Toast.LENGTH_LONG).show()
     }
 
@@ -632,6 +633,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(6), dp(20), dp(12))
         }
+        var useGmmp = prefs.getBoolean("preferGmmp", true)
         val progress = textView("", 14f, COLOR_ACCENT, true)
         val example = textView("", 13f, COLOR_TEXT_SECONDARY)
         fun refresh() {
@@ -642,15 +644,34 @@ class MainActivity : AppCompatActivity() {
         val updates = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
         box.addView(progress)
         box.addView(verticalGap(10))
-        box.addView(textView("Test up to 200 songs or scan all music in Android media storage while charging. Playback and heat pause the scan. Run again to resume or update changed files.", 14f, COLOR_TEXT_SECONDARY))
+        val source = textView("", 13f, COLOR_TEXT_SECONDARY)
+        lateinit var gmmpTab: MaterialButton
+        lateinit var androidTab: MaterialButton
+        fun choose(gmmp: Boolean) {
+            useGmmp = gmmp
+            prefs.edit().putBoolean("preferGmmp", gmmp).apply()
+            CompanionActionButtons.styleTab(gmmpTab, gmmp)
+            CompanionActionButtons.styleTab(androidTab, !gmmp)
+            source.text = if (gmmp) "Open GMMP before starting. Scan only songs in its library. Android music access is still required."
+                else "Scan music listed by Android. This may differ from your GMMP library."
+        }
+        gmmpTab = CompanionActionButtons.tab(this, "GMMP") { choose(true) }
+        androidTab = CompanionActionButtons.tab(this, "Android") { choose(false) }
+        choose(useGmmp)
+        box.addView(CompanionActionButtons.row(this, gmmpTab, androidTab))
+        box.addView(verticalGap(8))
+        box.addView(source)
+        box.addView(verticalGap(10))
+        box.addView(textView("Test up to 200 songs even during playback. Full scans need charging and pause during playback. Both pause if the phone gets too hot. Run again to update changed files.", 14f, COLOR_TEXT_SECONDARY))
         box.addView(verticalGap(10))
         box.addView(textView("First scan downloads Discogs-EffNet from MTG, Universitat Pompeu Fabra (18 MB, CC BY-NC-SA 4.0, non-commercial use). Audio and results stay on this device. Enable Local Audio to use matches.", 13f, COLOR_TEXT_SECONDARY))
         fun scan(all: Boolean) {
             scanAllAudio = all
+            scanFromGmmp = useGmmp
             val permission = if (android.os.Build.VERSION.SDK_INT >= 33)
                 android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
             if (checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED)
-                AudioScanWorker.schedule(this, all)
+                AudioScanWorker.schedule(this, all, gmmp = useGmmp)
             else musicAccess.launch(permission)
         }
         box.addView(verticalGap(14))
@@ -703,13 +724,14 @@ class MainActivity : AppCompatActivity() {
             })
             container.addView(verticalGap(10))
         }
+        val custom = RecommendationProviderPolicy.from(recommendationOptions).takeUnless { smart }
         container.addView(settingGroup(buildList {
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED, "P", "Local Playlists", "Use your regular playlists.", COLOR_GREEN))
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, "A", "Local Library", "Use related albums and folders.", COLOR_GREEN))
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED, "M", "Local Metadata", "Use artists, remixes and composers.", COLOR_GREEN))
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED, "L", "Local Listening", "Learn from individual queue additions on this device. Playlist order is ignored.", COLOR_GREEN))
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED, "♫", "Local Audio", "Use sound similarity from scanned music. Run a scan below first.", COLOR_GREEN))
-        }))
+        }, custom))
         container.addView(verticalGap(10))
         container.addView(outlineButton("Audio similarity • scan and results") { showAudioScan() })
         container.addView(verticalGap(16))
@@ -718,72 +740,8 @@ class MainActivity : AppCompatActivity() {
             SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED, "L", "ListenBrainz", "Share artist, title and music IDs with ListenBrainz.", COLOR_ACCENT),
             SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, "F", "Last.fm", "Share artist, title, tags and music IDs with Last.fm.", COLOR_ACCENT),
             SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED, "R", "ReccoBeats", "Share artist and title with ReccoBeats. Metadata from Spotify.", COLOR_ACCENT)
-        )))
+        ), custom))
         if (!smart) {
-            container.addView(verticalGap(10))
-            container.addView(providerWeightCard(
-                title = "Local Playlist weight",
-                subtitle = "Influence of your regular playlists on recommendations.",
-                key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT,
-                value = recommendationOptions.localPlaylistProviderWeight,
-                enabled = recommendationOptions.localPlaylistProviderEnabled
-            ))
-            container.addView(verticalGap(10))
-            container.addView(providerWeightCard(
-                title = "Local Library weight",
-                subtitle = "Influence of related albums and music folders.",
-                key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT,
-                value = recommendationOptions.localLibraryProviderWeight,
-                enabled = recommendationOptions.localLibraryProviderEnabled
-            ))
-            container.addView(verticalGap(10))
-            container.addView(providerWeightCard(
-                title = "Local Metadata weight",
-                subtitle = "Influence of shared artists, remixers and composers.",
-                key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_WEIGHT,
-                value = recommendationOptions.localMetadataProviderWeight,
-                enabled = recommendationOptions.localMetadataProviderEnabled
-            ))
-            container.addView(verticalGap(10))
-            container.addView(providerWeightCard(
-                title = "Local Listening weight",
-                subtitle = "Influence of individual queue additions and listening history.",
-                key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_WEIGHT,
-                value = recommendationOptions.localListeningProviderWeight,
-                enabled = recommendationOptions.localListeningProviderEnabled
-            ))
-            container.addView(verticalGap(10))
-            container.addView(providerWeightCard(
-                title = "Local Audio weight",
-                subtitle = "Influence of songs with a similar sound.",
-                key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_WEIGHT,
-                value = recommendationOptions.localAudioProviderWeight,
-                enabled = recommendationOptions.localAudioProviderEnabled
-            ))
-            container.addView(verticalGap(10))
-            container.addView(providerWeightCard(
-                title = "ReccoBeats weight",
-                subtitle = "Send artist and title to ReccoBeats for suggestions. Metadata from Spotify.",
-                key = GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_WEIGHT,
-                value = recommendationOptions.reccoBeatsProviderWeight,
-                enabled = recommendationOptions.reccoBeatsProviderEnabled
-            ))
-            container.addView(verticalGap(10))
-            container.addView(providerWeightCard(
-                title = "ListenBrainz weight",
-                subtitle = "Influence of ListenBrainz recommendations.",
-                key = GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT,
-                value = recommendationOptions.listenBrainzProviderWeight,
-                enabled = recommendationOptions.listenBrainzProviderEnabled
-            ))
-            container.addView(verticalGap(10))
-            container.addView(providerWeightCard(
-                title = "Last.fm weight",
-                subtitle = "Influence of Last.fm recommendations.",
-                key = GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT,
-                value = recommendationOptions.lastFmProviderWeight,
-                enabled = recommendationOptions.lastFmProviderEnabled
-            ))
             container.addView(verticalGap(10))
             container.addView(outlineButton("Reset weights to defaults") {
                 settingsRepository.resetRecommendationWeights()
@@ -885,35 +843,19 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun providerWeightCard(
-        title: String,
-        subtitle: String,
-        key: String,
-        value: Double,
-        enabled: Boolean
-    ): View {
-        val card = card().apply {
-            setContentPadding(dp(20), dp(18), dp(20), dp(14))
-            alpha = if (enabled) 1f else 0.45f
-        }
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val titleRow = LinearLayout(this).apply {
+    private fun providerWeightRow(id: RecommendationProvider, policy: RecommendationProviderPolicy): View {
+        val key = RecommendationProviderPolicy.weightKey(id)
+        val enabled = policy.isEnabled(id)
+        val value = policy.weight(id)
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(60), 0, dp(18), dp(6))
+            visibility = if (enabled) View.VISIBLE else View.GONE
         }
-        titleRow.addView(
-            textView(title, 16f, COLOR_TEXT, bold = true),
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        )
-        val valueText = textView(providerWeightLabel(value), 15f, COLOR_ACCENT, bold = true)
-        titleRow.addView(valueText)
-        content.addView(titleRow)
-        val defaultWeight = RecommendationProviderPolicy.defaultWeightPreferences().getValue(key)
-        content.addView(textView("$subtitle\nDefault: ${providerWeightLabel(defaultWeight.toDouble())}", 13f, COLOR_TEXT_SECONDARY).apply {
-            setPadding(0, dp(5), 0, dp(8))
-        })
-
+        val valueText = textView(providerWeightLabel(value), 14f, COLOR_ACCENT, bold = true)
         val slider = Slider(this).apply {
+            contentDescription = ProviderDashboard.name(id) + " weight"
             valueFrom = RecommendationProviderPolicy.MIN_PROVIDER_WEIGHT.toFloat()
             valueTo = RecommendationProviderPolicy.MAX_PROVIDER_WEIGHT.toFloat()
             stepSize = 0.05f
@@ -937,11 +879,11 @@ class MainActivity : AppCompatActivity() {
                 }
             })
         }
-        providerWeightCards[key] = card
+        providerWeightCards[key] = content
         providerWeightSliders[key] = slider
-        content.addView(slider)
-        card.addView(content)
-        return card
+        content.addView(slider, LinearLayout.LayoutParams(0, dp(48), 1f))
+        content.addView(valueText, LinearLayout.LayoutParams(dp(54), ViewGroup.LayoutParams.WRAP_CONTENT))
+        return content
     }
 
     private fun providerWeightLabel(value: Double): String =
@@ -1027,7 +969,7 @@ class MainActivity : AppCompatActivity() {
         row.addView(textView(label, 15f, COLOR_ACCENT, bold = true))
         content.addView(row)
         content.addView(textView(
-            "Off treats every playlist equally. Balanced favors focused playlists while keeping large lists useful. Strong reduces the influence of very large catch-all playlists further.",
+            "Balanced gives full size weight up to 100 songs, then tapers gently. Strong favors smaller playlists. Off ignores size.",
             13f,
             COLOR_TEXT_SECONDARY
         ).apply { setPadding(0, dp(5), 0, 0) })
@@ -1510,11 +1452,14 @@ class MainActivity : AppCompatActivity() {
         return if (normalized <= 0.0) "Off" else String.format(java.util.Locale.US, "%.1f ★", normalized)
     }
 
-    private fun settingGroup(specs: List<SettingSpec>): View {
+    private fun settingGroup(specs: List<SettingSpec>, custom: RecommendationProviderPolicy? = null): View {
         val card = card().apply { setContentPadding(0, dp(4), 0, dp(4)) }
         val group = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         specs.forEachIndexed { index, spec ->
             group.addView(settingRow(spec))
+            if (custom != null) recommendationProviderForSetting(spec.key)?.let { id ->
+                group.addView(providerWeightRow(id, custom))
+            }
             if (index != specs.lastIndex) {
                 group.addView(divider().apply {
                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
@@ -1638,7 +1583,7 @@ class MainActivity : AppCompatActivity() {
         )
         availability.forEach { (key, enabled) ->
             providerWeightSliders[key]?.isEnabled = enabled
-            providerWeightCards[key]?.alpha = if (enabled) 1f else 0.45f
+            providerWeightCards[key]?.visibility = if (enabled) View.VISIBLE else View.GONE
         }
     }
 

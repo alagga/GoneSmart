@@ -39,3 +39,7 @@ See [Local Audio Similarity](LOCAL_AUDIO_CONCEPT.md) for the separate experiment
 With Record match history enabled, a fill with Local Playlists adds a separate PLAYLIST_COLUMNS and PLAYLIST_WEIGHT report for usable playlists. Names are included in this private export. Each row gives the count of mapped tracks, size weight, cohesion multiplier, score for one playlist alone, number of seeds in it and size mode. Combined evidence saturates across multiple shared playlists. The report has its own trace byte limit. A broad ListenBrainz search retains completed recording matches on timeout.
 
 See [Local Audio Similarity](LOCAL_AUDIO_CONCEPT.md) for indexing, consent and lookup details.
+
+### Curated playlist size and manual controls
+
+Balanced keeps a size factor of 1 through 100 matched tracks, then uses (100 / size) raised to 0.15 with a 0.65 floor. Strong retains the original steeper curve. Off ignores size. The separate cohesion adjustment still applies. These are evidence factors before saturation, corroboration and provider weighting. In Custom, enabled sources show a compact slider under the switch. Switching off a source hides its slider and preserves the saved value.

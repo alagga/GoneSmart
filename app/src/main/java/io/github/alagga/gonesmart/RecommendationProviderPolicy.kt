@@ -109,18 +109,19 @@ data class RecommendationProviderPolicy(
         )
 
         internal fun defaultWeightPreferences(): Map<String, Float> =
-            defaultWeights().mapKeys { (provider, _) ->
-                when (provider) {
-                    RecommendationProvider.LISTENBRAINZ -> GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT
-                    RecommendationProvider.LASTFM -> GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT
-                    RecommendationProvider.LOCAL_PLAYLIST -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT
-                    RecommendationProvider.LOCAL_LIBRARY -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT
-                    RecommendationProvider.LOCAL_METADATA -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_WEIGHT
-                    RecommendationProvider.LOCAL_LISTENING -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_WEIGHT
-                    RecommendationProvider.LOCAL_AUDIO -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_WEIGHT
-                    RecommendationProvider.RECCOBEATS -> GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_WEIGHT
-                }
-            }.mapValues { (_, value) -> value.toFloat() }
+            defaultWeights().mapKeys { weightKey(it.key) }.mapValues { it.value.toFloat() }
+
+        internal fun weightKey(provider: RecommendationProvider): String =
+            when (provider) {
+                RecommendationProvider.LISTENBRAINZ -> GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT
+                RecommendationProvider.LASTFM -> GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT
+                RecommendationProvider.LOCAL_PLAYLIST -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_WEIGHT
+                RecommendationProvider.LOCAL_LIBRARY -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT
+                RecommendationProvider.LOCAL_METADATA -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_WEIGHT
+                RecommendationProvider.LOCAL_LISTENING -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_WEIGHT
+                RecommendationProvider.LOCAL_AUDIO -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_WEIGHT
+                RecommendationProvider.RECCOBEATS -> GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_WEIGHT
+            }
 
         fun from(options: GoneSmartOptions): RecommendationProviderPolicy {
             if (options.recommendationMode == RecommendationMode.SMART) {

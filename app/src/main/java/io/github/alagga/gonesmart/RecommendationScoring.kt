@@ -3,7 +3,6 @@ package io.github.alagga.gonesmart
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.pow
-import kotlin.math.sqrt
 
 internal object RecommendationScoring {
     /**
@@ -19,7 +18,7 @@ internal object RecommendationScoring {
 
 internal object PlaylistAffinityScoring {
     private const val REFERENCE_PLAYLIST_SIZE = 25.0
-    private const val BALANCED_MIN_PLAYLIST_WEIGHT = 0.08
+    private const val BALANCED_MIN_PLAYLIST_WEIGHT = 0.65
     private const val STRONG_MIN_PLAYLIST_WEIGHT = 0.03
     private const val MAX_SCORE = 0.95
 
@@ -35,7 +34,7 @@ internal object PlaylistAffinityScoring {
         return when (weighting) {
             PlaylistSizeWeighting.OFF -> 1.0
             PlaylistSizeWeighting.BALANCED ->
-                sqrt(ratio).coerceAtLeast(BALANCED_MIN_PLAYLIST_WEIGHT)
+                (100.0 / max(100.0, denominator)).pow(0.15).coerceAtLeast(BALANCED_MIN_PLAYLIST_WEIGHT)
             PlaylistSizeWeighting.STRONG ->
                 ratio.pow(0.75).coerceAtLeast(STRONG_MIN_PLAYLIST_WEIGHT)
         }

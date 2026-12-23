@@ -5,6 +5,15 @@ import org.junit.Test
 import kotlin.math.*
 
 class AudioFeaturesTest {
+    @Test fun testCanRunWithPlaybackButHeatStillPausesBothModes() {
+        for (thermal in 0..2) {
+            assertNull(AudioScanPolicy.pauseReason(false, true, thermal))
+            assertNull(AudioScanPolicy.pauseReason(true, false, thermal))
+            assertNotNull(AudioScanPolicy.pauseReason(true, true, thermal))
+        }
+        for (full in listOf(false, true)) assertNotNull(AudioScanPolicy.pauseReason(full, false, 3))
+    }
+
     @Test fun silenceHasNoEnergy() {
         val feature = AudioFeatures().patch(FloatArray(AudioFeatures.SAMPLES))
         assertEquals(128 * 96, feature.size)

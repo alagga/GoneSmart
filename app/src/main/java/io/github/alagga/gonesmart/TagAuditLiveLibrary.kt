@@ -52,7 +52,7 @@ internal object TagAuditLiveLibrary {
     private var active: Session? = null
     private val hostBusy = AtomicBoolean(false)
 
-    fun request(context: Context, chronology: Boolean = false, testOnly:Boolean = false,
+    fun request(context: Context, chronology: Boolean = false, testOnly:Boolean = false, audioPaths: Boolean = false,
                 progress: (String, Int, Int) -> Unit = { _, _, _ -> }): List<TagAuditTrack> {
         val app = context.applicationContext
         val session = Session(UUID.randomUUID().toString(), progress, compactAllowed=!chronology && !testOnly)
@@ -66,6 +66,7 @@ internal object TagAuditLiveLibrary {
             app.sendBroadcast(Intent(REQUEST).setPackage(GMMP)
                 .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                 .putExtra("compactTracks",session.compactAllowed)
+                .putExtra("audioPaths", audioPaths)
                 .putExtra("nonce", session.nonce).putExtra("chronology", chronology)
                 .putExtra("countProgress", true).putExtra("testOnly",testOnly))
             check(session.acknowledged.await(12, TimeUnit.SECONDS)) {
@@ -414,7 +415,14 @@ internal object TagAuditLiveLibrary {
                     if(batchCount++>0) batch.append(',')
                     batch.append(row)
                 }
-                val sql=GmmpLibraryReader.TAG_AUDIT_LIBRARY_QUERY.trimIndent() +
+                // Reuse the read-only, nonce-bound compact transport without artist joins or ID3 reads.
+                val pathsOnly = compact && intent.getBooleanExtra("audioPaths", false)
+                val sql = if (pathsOnly) """
+                    SELECT song_id, track_uri, '' AS track_name, '' AS artist, '' AS album,
+                           '' AS genre, '' AS albumartist, '' AS composer, 0 AS track_year
+                    FROM tracks WHERE track_placeholder = 0 AND track_uri IS NOT NULL
+                    ORDER BY song_id
+                """.trimIndent() else GmmpLibraryReader.TAG_AUDIT_LIBRARY_QUERY.trimIndent() +
                     if(testOnly) " AND t.track_uri LIKE '%/Tests/%.mp3'" else ""
                 GmmpReadOnlySql.query(owner, sql) { cursor ->
                     // Same cursor, no additional SQL round trip. Send its exact

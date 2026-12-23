@@ -20,9 +20,10 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
         const val MODEL = "discogs-effnet-bsdynamic-1.onnx"
         private const val SHA = "a280825b334797cf677939db8cd5762c0392aedd0ca6415dbc1cd083f045e43c"
         fun prefs(app: Context) = app.getSharedPreferences(JOB, Context.MODE_PRIVATE)
-        fun schedule(app: Context, full: Boolean, continuation: Boolean = false, clear: Boolean = false, after: Long = -1L) {
+        fun schedule(app: Context, full: Boolean, continuation: Boolean = false, clear: Boolean = false, after: Long = -1L,
+                     gmmp: Boolean = true, scanId: String = java.util.UUID.randomUUID().toString()) {
             val request = OneTimeWorkRequest.Builder(AudioScanWorker::class.java)
-                .setInputData(workDataOf("full" to full, "clear" to clear, "after" to after))
+                .setInputData(workDataOf("full" to full, "clear" to clear, "after" to after, "gmmp" to gmmp, "scanId" to scanId))
                 .setConstraints(Constraints.Builder().setRequiresCharging(full).setRequiresStorageNotLow(!clear).build())
                 .build()
             if (!continuation) prefs(app).edit().putString("status", when {
@@ -41,6 +42,10 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
     private val model = File(app.noBackupFilesDir, MODEL)
     private val temp = File(app.noBackupFilesDir, "$MODEL.part")
     private val full = inputData.getBoolean("full", false)
+    private val gmmp = inputData.getBoolean("gmmp", false)
+    private val scanId = inputData.getString("scanId") ?: id.toString()
+    private val snapshot = File(app.noBackupFilesDir, "audio-scan-paths")
+    private val source = if (gmmp) "GMMP" else "Android"
     private var stage = "Starting"
     private fun status(text: String) {
         if (!isStopped) state.edit().putString("status", text).apply()
@@ -55,13 +60,17 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
                     it.writableDatabase.execSQL("VACUUM") }
                 check(!model.exists() || model.delete())
                 temp.delete()
+                snapshot.delete()
                 state.edit().clear().apply()
                 return@synchronized Result.success()
             }
+            Log.i("GoneSmart", "LOCAL AUDIO SCAN | source=$source | full=$full | attempt=$runAttemptCount")
             scan()
         } catch (e: Exception) {
             Log.w("GoneSmart", "LOCAL AUDIO | $stage | ${e.javaClass.simpleName}")
-            status("$stage failed • ${e.javaClass.simpleName}. Check access and retry.")
+            status(if (stage == "Reading GMMP")
+                "GMMP unavailable. Open GMMP, finish any tag scan and retry, or select Android."
+                else "$stage failed • ${e.javaClass.simpleName}. Check access and retry.")
             Result.failure()
         } catch (_: LinkageError) {
             status("Audio runtime unavailable on this device")
@@ -109,7 +118,46 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
         } finally { conn.disconnect(); temp.delete() }
     }
 
-    private data class Song(val id: Long, val path: String, val stamp: String)
+    private data class Song(val id: Long, val path: String, val mediaStamp: String? = null) {
+        fun stamp(): String? {
+            val file = File(path)
+            val bytes = file.length()
+            val modified = file.lastModified()
+            return if (bytes > 0 && modified > 0) "$bytes/$modified" else mediaStamp
+        }
+    }
+
+    // One authenticated, read-only catalogue per scan. Later chunks can continue after GMMP closes.
+    private fun gmmpSongs(): List<Song> {
+        stage = "Reading GMMP"
+        val cached = runCatching {
+            java.io.DataInputStream(snapshot.inputStream().buffered()).use { input ->
+                check(input.readUTF() == scanId)
+                val count = input.readInt()
+                require(count in 1..100000)
+                List(count) { Song(input.readLong(), input.readUTF()) }
+            }
+        }.getOrNull()
+        if (cached != null) return cached
+        status("Connecting to GMMP…")
+        val rows = TagAuditLiveLibrary.request(app, audioPaths = true) { message, _, _ -> status(message) }
+        val songs = rows.mapNotNull { track ->
+            val path = AudioLookup.normalize(track.folder + "/" + track.filename)
+            val songId = track.key.toLongOrNull() ?: return@mapNotNull null
+            if (track.folder.isBlank() || !path.startsWith('/') || track.filename.isBlank()) return@mapNotNull null
+            Song(songId, path)
+        }.distinctBy { it.path }.sortedBy { it.id }
+        Log.i("GoneSmart", "LOCAL AUDIO SCAN | GMMP rows=${rows.size} | local paths=${songs.size}")
+        if (songs.isNotEmpty()) {
+            java.io.DataOutputStream(snapshot.outputStream().buffered()).use { output ->
+                output.writeUTF(scanId)
+                output.writeInt(songs.size)
+                songs.forEach { output.writeLong(it.id); output.writeUTF(it.path) }
+            }
+        }
+        return songs
+    }
+
     @Suppress("DEPRECATION")
     private fun songs(): List<Song> = buildList {
         val fields = arrayOf("_id", "_data", "_size", "date_modified")
@@ -125,71 +173,104 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
 
     private fun scan(): Result {
         val start = SystemClock.elapsedRealtime()
-        stage = "Reading music"
-        val all = songs()
-        if (all.isEmpty()) { status("No music found in Android media storage"); return Result.failure() }
-        val selection = if (full || all.size <= 200) all else List(200) { all[it * all.size / 200] }
         val audio = app.getSystemService(AudioManager::class.java)
         val power = app.getSystemService(PowerManager::class.java)
-        fun busy() = audio?.isMusicActive == true ||
-            (Build.VERSION.SDK_INT >= 29 && (power?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_MODERATE)
-        if (busy()) { status("Waiting for playback to stop or phone to cool"); return Result.retry() }
+        fun pauseReason(): String? {
+            val thermal = if (Build.VERSION.SDK_INT >= 29) power?.currentThermalStatus ?: 0 else 0
+            return AudioScanPolicy.pauseReason(full, audio?.isMusicActive == true, thermal)
+        }
+        fun pause(reason: String, progress: String = ""): Result {
+            Log.i("GoneSmart", "LOCAL AUDIO SCAN | paused=$reason | full=$full")
+            status("$source • $reason. Retrying automatically. $progress")
+            return Result.retry()
+        }
+        Log.i("GoneSmart", "LOCAL AUDIO SCAN | playback=${audio?.isMusicActive} | thermal=" +
+            if (Build.VERSION.SDK_INT >= 29) power?.currentThermalStatus.toString() else "unknown")
+        pauseReason()?.let { return pause(it) }
+        stage = "Reading music"
+        val all = if (gmmp) gmmpSongs() else songs()
+        stage = "Reading audio files"
+        if (isStopped) return Result.failure()
+        if (all.isEmpty()) { status("No local music found in $source"); return Result.failure() }
+        val selection = if (full || all.size <= 200) all else List(200) { all[it * all.size / 200] }
+        status("$source • Checking ${selection.size} songs")
         obtainModel()
         stage = "Opening audio index"
         AudioIndex(app).use { db ->
             val known = db.stamps()
-            if (full) {
-                val paths = all.mapTo(hashSetOf()) { it.path }
-                known.keys.filterNot { it in paths }.forEach { db.remove(it) }
-            }
             val after = inputData.getLong("after", -1L)
-            var skipped = selection.count { it.id <= after && known[it.path] != it.stamp }
+            val pending = ArrayList<Song>()
+            var skipped = 0
+            for (song in selection) {
+                if (isStopped) return Result.failure()
+                val saved = known[song.path]
+                if (saved != null && saved == song.stamp()) continue
+                if (song.id <= after) skipped++ else pending.add(song)
+            }
             var encoded = 0
             var elapsed = 0L
-            val pending = selection.filter { it.id > after && known[it.path] != it.stamp }
             val ready = selection.size - pending.size - skipped
             fun progress(): String {
                 val time = if (encoded > 0) " • ${elapsed / encoded} ms/song" else ""
-                return "${ready + encoded} of ${selection.size} indexed • $skipped skipped$time"
+                return "$source • ${ready + encoded} of ${selection.size} indexed • $skipped skipped$time"
             }
             stage = "Loading Discogs-EffNet"
             if (pending.isNotEmpty()) AudioEncoder(model.absolutePath).use { encoder ->
                 stage = "Audio analysis"
                 for ((i, song) in pending.withIndex()) {
                     if (isStopped) return Result.failure()
-                    if (busy()) {
-                        status("Paused • ${progress()}\nWaiting for playback to stop and normal temperature")
-                        return Result.retry()
-                    }
+                    pauseReason()?.let { return pause(it, progress()) }
                     if (i > 0 && SystemClock.elapsedRealtime() - start > 360_000L) {
                         status("Continuing • ${progress()}")
-                        schedule(app, full, continuation = true, after = pending[i - 1].id)
+                        schedule(app, full, continuation = true, after = pending[i - 1].id, gmmp = gmmp, scanId = scanId)
                         return Result.success()
                     }
                     if (i % 5 == 0) status("Scanning • ${progress()}")
-                    if (song.path in known) db.remove(song.path)
+                    val stamp = song.stamp()
+                    if (stamp == null) {
+                        if (skipped < 3) Log.w("GoneSmart", "LOCAL AUDIO SCAN | inaccessible file")
+                        skipped++
+                        continue
+                    }
                     val before = SystemClock.elapsedRealtime()
                     val clips = try {
-                        AudioExcerpt.read(app, ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id))
-                    } catch (_: Exception) { emptyList() }
-                    if (clips.isEmpty()) {
+                        val uri = if (gmmp) android.net.Uri.fromFile(File(song.path))
+                            else ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id)
+                        AudioExcerpt.read(app, uri)
+                    } catch (e: Exception) {
+                        if (skipped < 3) Log.w("GoneSmart", "LOCAL AUDIO SCAN | decode=${e.javaClass.simpleName}")
+                        emptyList()
+                    }
+                    if (clips.isEmpty() || stamp != song.stamp()) {
+                        if (clips.isNotEmpty()) Log.i("GoneSmart", "LOCAL AUDIO SCAN | skipped changing file")
                         skipped++
                         continue
                     }
                     val vector = encoder.encode(clips)
-                    db.save(song.path, song.stamp, vector)
+                    if (stamp != song.stamp()) {
+                        skipped++
+                        continue
+                    }
+                    if (isStopped) return Result.failure()
+                    db.save(song.path, stamp, vector)
                     encoded++
                     elapsed += SystemClock.elapsedRealtime() - before
                     if (encoded % 50 == 0) Log.i("GoneSmart", "LOCAL AUDIO SCAN | ${progress()}")
                 }
             }
             stage = "Checking neighbors"
+            // Avoid pruning good vectors when syncing, storage is unavailable or the catalogue differs.
+            if (full && gmmp && skipped == 0) {
+                val current = all.mapTo(hashSetOf()) { it.path }
+                known.keys.filterNot { it in current || File(it).exists() }.forEach { db.remove(it) }
+            }
+            if (gmmp) snapshot.delete()
             val available = db.stamps()
-            if (available.isEmpty()) {
+            if (ready + encoded == 0) {
                 status("No songs decoded. Check media access and formats.")
                 return Result.failure()
             }
-            val sample = selection.firstOrNull { it.path in available }
+            val sample = selection.firstOrNull { it.path in available && available[it.path] == it.stamp() }
             val searchStart = System.nanoTime()
             val top = if (sample == null) emptyList() else db.neighbors(listOf(sample.path), 5)[sample.path].orEmpty()
             val ms = (System.nanoTime() - searchStart) / 1_000_000
