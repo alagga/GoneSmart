@@ -327,7 +327,7 @@ internal object TagAuditLiveLibrary {
         val raw=intent.getStringExtra("writePayload").orEmpty()
         if(raw.length>TagApplyPolicy.MAX_PAYLOAD || (command==null && raw.isNotEmpty())) { hostBusy.set(false); return }
         val app = context.applicationContext ?: context
-        Log.i("GoneSmart", "TagAudit | request received | revision=" + BuildConfig.GIT_REVISION + " | owner=" + (owner != null))
+        if(command==null) Log.i("GoneSmart", "TagAudit | request received | revision=" + BuildConfig.GIT_REVISION + " | owner=" + (owner != null))
         fun send(data: Intent) = send(app, nonce, data)
         fun fail(message: String) { runCatching { send(Intent().putExtra("error", message)) } }
         executor.execute {
@@ -337,7 +337,7 @@ internal object TagAuditLiveLibrary {
                     putExtra("command",command)
                     putExtra("payloadHash",TagTestTransaction.hash(raw.toByteArray(Charsets.UTF_8)))
                 } })
-                Log.i("GoneSmart", "TagAudit | companion acknowledged scan")
+                if(command==null) Log.i("GoneSmart", "TagAudit | companion acknowledged scan")
                 if (owner == null) {
                     fail("GMMP library is not ready. Open GMMP and retry.")
                     return@execute

@@ -11,6 +11,28 @@ class TagApplyPolicyTest {
     private fun rejected(block:()->Unit) {
         try { block(); fail("Expected validation failure") } catch (_:IllegalArgumentException) { }
     }
+    @Test fun preserveLegacyNamesAndRestoreMissingYears() {
+        val existing="Example\u0081"
+        val source=baseline.toMutableList().also { it[1]=existing }
+        val request=edit(values=mapOf("Artist" to "$existing; New")).copy(filename="A\u009c.mp3",indexed=source)
+        TagApplyPolicy.checked(listOf(request))
+        rejected { TagApplyPolicy.checked(listOf(request.copy(filename="A\n.mp3"))) }
+        rejected { TagApplyPolicy.checked(listOf(request.copy(replacements=mapOf("Artist" to "New\u0081")))) }
+        for(year in listOf("0","13","1899")) {
+            val item=edit(values=mapOf("Year" to year))
+            rejected { TagApplyPolicy.checked(listOf(item)) }
+            TagApplyPolicy.checked(listOf(item),restore=true)
+        }
+        rejected { TagApplyPolicy.checked(listOf(edit(values=mapOf("Year" to "-1"))),restore=true) }
+        TagApplyPolicy.checked(listOf(edit(values=mapOf("Album" to "","Genre" to ""))))
+    }
+    @Test fun groupsKeepRollbackAndPartialDistinct() {
+        fun category(state:String)=TagBatchReport.Issue("a.mp3",state,"Album","1").category
+        assertEquals("Album",category("skipped"))
+        assertEquals("Partially applied",category("partial"))
+        assertEquals("Rolled back",category("rolled-back"))
+    }
+
     @Test fun directApplyCanOnlyNarrowTheConfirmedFields() {
         val fields=setOf("Artist","Year","Album","Album artist")
         assertEquals(fields,TagApplyPolicy.allowedFields(fields,emptySet()))

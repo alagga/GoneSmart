@@ -69,7 +69,7 @@ internal object TagLedger {
         record.namesOf("remaining")
         require(record.getLong("time")>0 && record.getInt("step") in 0..TagApplyPolicy.fields.size)
         val path=record.getString("path")
-        require(path.startsWith("/storage/") && File(path).name==record.getString("filename") && path.none(Char::isISOControl))
+        require(path.startsWith("/storage/") && File(path).name==record.getString("filename") && path.none(TagApplyPolicy::unsafePathChar))
         for(key in listOf("beforeHash","afterHash","peers")) require(record.getString(key).matches(Regex("[a-f0-9]{64}")))
         for(key in listOf("rawBefore","rawAfter")) require(record.getJSONObject(key).keys().asSequence().toSet()==fields)
         for(key in listOf("before","after")) require(record.getJSONArray(key).length()==TagApplyPolicy.indexedFields.size)

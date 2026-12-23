@@ -248,14 +248,32 @@ internal class TagLibraryActions(
         executor.execute operation@ {
             clearResults()
             val changed=mutableSetOf<String>()
-            val failures=mutableListOf<String>()
+            val failures=mutableListOf<TagBatchReport.Issue>()
+            fun issue(w:Work,state:String,reason:String) {
+                failures.add(TagBatchReport.Issue(w.label.substringBefore('\n').substringAfterLast('/'),state,
+                    reason.take(512),w.payload.optString("song",w.plan?.track?.key.orEmpty())))
+            }
             var stopped=false
             val start=android.os.SystemClock.elapsedRealtime()
             var currentCount=0
             var partialCount=0
             var completed=0
+            var attempted=0
+            var saved=false
+            val startedAt=System.currentTimeMillis()
+            fun checkpoint(state:String) {
+                if(command!="library-apply") return
+                val elapsed=android.os.SystemClock.elapsedRealtime()-start
+                val info=JSONObject().put("startedAt",startedAt).put("state",state).put("total",work.size)
+                    .put("attempted",attempted).put("completed",completed).put("partial",partialCount)
+                    .put("current",currentCount).put("elapsedMs",elapsed)
+                saved=TagBatchReport.save(activity,info,failures)
+                android.util.Log.i("GoneSmart","TagLibrary | batch "+info)
+            }
             for((i,w) in work.withIndex()) {
                 if(activity.isDestroyed || stopRequested || !op.gate.proceed()) break
+                if(i%100==0) checkpoint("in progress")
+                attempted=i+1
                 if(i==0) post { progress(label,0,work.size) }
                 try {
                     w.receipt?.let { w.payload.put("receipt",TagTestTransaction.hash(TagLedger.encode(it))) }
@@ -263,7 +281,8 @@ internal class TagLibraryActions(
                     if(direct) try {
                         prepareDirect(w)
                     } catch(e:Exception) {
-                        failures.add(w.label+" · Invalid selection. Scan again.")
+                        issue(w,"invalid",e.message?.takeIf { it.startsWith("Invalid ") || it.startsWith("An unchanged") }
+                            ?: "Selection or scan proof is invalid · "+e.javaClass.simpleName)
                         timedProgress(label,start,i+1,work.size)
                         continue
                     }
@@ -295,7 +314,7 @@ internal class TagLibraryActions(
                     if(command=="library-apply" && (state.startsWith("skipped:") || state.startsWith("rolled-back:"))) {
                         if(state.startsWith("rolled-back:"))
                             revertedIds.add(w.payload.getLong("song").toString())
-                        failures.add(w.label.substringBefore('\n')+" · "+state.substringAfter(':'))
+                        issue(w,state.substringBefore(':'),state.substringAfter(':'))
                         timedProgress(label,start,i+1,work.size)
                         continue
                     }
@@ -322,7 +341,7 @@ internal class TagLibraryActions(
                             val allowed=TagApplyPolicy.allowedFields(edit.replacements.keys,blocked)
                             check(allowed.isNotEmpty())
                             partialCount++
-                            failures.add(w.label+" · "+blocked.joinToString(" · ") { it+" · "+excluded.getString(it) })
+                            issue(w,"partial",blocked.joinToString(" · ") { it+" · "+excluded.getString(it) })
                             edit.replacements.filterKeys { it in allowed }
                         }
                         if(current) android.util.Log.i("GoneSmart","TagLibrary | already current fields="+accepted.keys.sorted().joinToString(","))
@@ -343,11 +362,12 @@ internal class TagLibraryActions(
                     timedProgress(label,start,i+1,work.size)
                 } catch(e:Exception) {
                     stopped=true
-                    failures.add(w.label.substringBefore('\n')+" · "+(e.message ?: "Check Undo history"))
+                    issue(w,"stopped",e.message ?: "Check Undo history")
                     break
                 }
             }
             val elapsed=android.os.SystemClock.elapsedRealtime()-start
+            checkpoint(when { stopped -> "stopped"; attempted<work.size -> "cancelled"; else -> "finished" })
             val summary=if(command=="library-recover" && revertedIds.isNotEmpty())
                 "Recovery completed · Original restored and verified"
             else "$label · $completed of ${work.size} completed in ${elapsed/1000}.${elapsed/100%10} s" +
@@ -356,8 +376,20 @@ internal class TagLibraryActions(
             post {
                 panel.end(summary+if(failures.isEmpty()) "" else " · ${failures.size} issues")
                 finish(summary,changed)
-                if(failures.isNotEmpty()) dialog(if(stopped) "Stopped · check Undo history" else if(partialCount>0) "Some tags skipped · $partialCount partial" else "${failures.size} skipped · $completed completed")
-                    .setItems(failures.toTypedArray(),null).setPositiveButton("Close",null).show()
+                if(failures.isNotEmpty()) {
+                    val groups=failures.groupBy { it.category }.entries.sortedByDescending { it.value.size }
+                    fun showGroups() {
+                        val builder=dialog(if(stopped) "Stopped · check Undo history" else "${failures.size} issues · $completed completed")
+                            .setAdapter(historyUi.historyRows(groups) { it.key+" · "+it.value.size+"  ›" }) { _,n ->
+                                val group=groups[n]
+                                dialog(group.key).setAdapter(historyUi.historyRows(group.value) { it.name+"\n"+it.reason },null)
+                                    .setNegativeButton("Back") { _,_ -> showGroups() }.setPositiveButton("Close",null).show()
+                            }.setPositiveButton("Close",null)
+                        if(saved) builder.setNeutralButton("Export issues") { _,_ -> TagBatchReport.share(activity) }
+                        builder.show()
+                    }
+                    showGroups()
+                }
                 else android.widget.Toast.makeText(activity,summary,android.widget.Toast.LENGTH_SHORT).show()
             }
         }
