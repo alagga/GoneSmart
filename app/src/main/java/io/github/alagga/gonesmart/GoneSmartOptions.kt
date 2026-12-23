@@ -21,6 +21,7 @@ data class GoneSmartOptions(
     val localLibraryProviderEnabled: Boolean = true,
     val localMetadataProviderEnabled: Boolean = true,
     val localListeningProviderEnabled: Boolean = true,
+    val localAudioProviderEnabled: Boolean = false,
     val reccoBeatsProviderEnabled: Boolean = false,
     val listenBrainzProviderWeight: Double = RecommendationProviderPolicy.SMART_LISTENBRAINZ_WEIGHT,
     val lastFmProviderWeight: Double = RecommendationProviderPolicy.SMART_LASTFM_WEIGHT,
@@ -28,6 +29,7 @@ data class GoneSmartOptions(
     val localLibraryProviderWeight: Double = RecommendationProviderPolicy.SMART_LOCAL_LIBRARY_WEIGHT,
     val localMetadataProviderWeight: Double = RecommendationProviderPolicy.SMART_LOCAL_METADATA_WEIGHT,
     val localListeningProviderWeight: Double = RecommendationProviderPolicy.SMART_LOCAL_LISTENING_WEIGHT,
+    val localAudioProviderWeight: Double = RecommendationProviderPolicy.SMART_LOCAL_AUDIO_WEIGHT,
     val reccoBeatsProviderWeight: Double = RecommendationProviderPolicy.SMART_RECCOBEATS_WEIGHT,
     val playlistSizeWeighting: PlaylistSizeWeighting = PlaylistSizeWeighting.BALANCED,
     val recommendationVariety: RecommendationVariety = RecommendationVariety.BALANCED,
@@ -136,6 +138,10 @@ data class GoneSmartOptions(
                     GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED,
                     true
                 ),
+                localAudioProviderEnabled = preferences.getBoolean(
+                    GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED,
+                    false
+                ),
                 reccoBeatsProviderEnabled = preferences.getBoolean(
                     GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED,
                     false
@@ -163,6 +169,10 @@ data class GoneSmartOptions(
                 localListeningProviderWeight = providerWeight(
                     GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_WEIGHT,
                     RecommendationProviderPolicy.SMART_LOCAL_LISTENING_WEIGHT
+                ),
+                localAudioProviderWeight = providerWeight(
+                    GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_WEIGHT,
+                    RecommendationProviderPolicy.SMART_LOCAL_AUDIO_WEIGHT
                 ),
                 reccoBeatsProviderWeight = providerWeight(
                     GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_WEIGHT,

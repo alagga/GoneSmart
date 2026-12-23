@@ -232,7 +232,7 @@ class ListenBrainzClient(private val permitted: () -> Boolean = { true }) : Reco
 
     private val cache = linkedMapOf<String, Pair<Long, ListenBrainzHttpResponse>>()
     private fun postJson(url: String, body: JSONArray): ListenBrainzHttpResponse {
-        if (!permitted()) throw java.util.concurrent.CancellationException()
+        if (Thread.currentThread().isInterrupted || !permitted()) throw java.util.concurrent.CancellationException()
         val key = url + body.toString()
         val now = System.currentTimeMillis()
         synchronized(cache) {

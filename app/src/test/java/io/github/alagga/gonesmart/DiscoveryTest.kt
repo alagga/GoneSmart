@@ -43,6 +43,15 @@ class DiscoveryTest {
         assertEquals(h.factor(), current.factor(), 0.0)
     }
 
+    @Test fun audioRequiresOptInAndRespectsCustomWeight() {
+        val audio = RecommendationProvider.LOCAL_AUDIO
+        assertFalse(RecommendationProviderPolicy.from(GoneSmartOptions()).isEnabled(audio))
+        val enabled = GoneSmartOptions(localAudioProviderEnabled = true)
+        assertTrue(RecommendationProviderPolicy.from(enabled).isEnabled(audio))
+        assertEquals(1.2, RecommendationProviderPolicy.from(enabled.copy(
+            recommendationMode = RecommendationMode.CUSTOM, localAudioProviderWeight = 1.2)).weight(audio), 0.001)
+    }
+
     @Test fun smartHonorsLocalSelectionAndVariety() {
         val options = GoneSmartOptions(localMetadataProviderEnabled = false,
             localPlaylistProviderEnabled = false, localListeningProviderEnabled = false,

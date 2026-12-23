@@ -7,6 +7,7 @@ enum class RecommendationProvider {
     LOCAL_LIBRARY,
     LOCAL_METADATA,
     LOCAL_LISTENING,
+    LOCAL_AUDIO,
     RECCOBEATS
 }
 

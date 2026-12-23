@@ -81,6 +81,7 @@ class RecommendationSourceSelectionPolicyTest {
         localLibraryProviderEnabled = provider == RecommendationProvider.LOCAL_LIBRARY,
         localMetadataProviderEnabled = provider == RecommendationProvider.LOCAL_METADATA,
         localListeningProviderEnabled = provider == RecommendationProvider.LOCAL_LISTENING,
+        localAudioProviderEnabled = provider == RecommendationProvider.LOCAL_AUDIO,
         reccoBeatsProviderEnabled = provider == RecommendationProvider.RECCOBEATS,
         listenBrainzProviderEnabled = provider == RecommendationProvider.LISTENBRAINZ,
         lastFmProviderEnabled = provider == RecommendationProvider.LASTFM

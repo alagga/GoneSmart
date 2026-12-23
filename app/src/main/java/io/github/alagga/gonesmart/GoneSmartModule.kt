@@ -7934,13 +7934,18 @@ class GoneSmartModule : XposedModule() {
 
             val playlistAffinityBatch =
                 if (providerPolicy.isEnabled(RecommendationProvider.LOCAL_PLAYLIST)) {
+                    val report = if (trace != null) MatchHistoryTrace("playlists-${session.sessionId}-${System.nanoTime()}") else null
                     runCatching { localPlaylistAffinityProvider.collect(
                         autoDjInstance = autoDjInstance,
                         seeds = seeds,
                         library = library,
                         playlistSizeWeighting = providerPolicy.playlistSizeWeighting,
-                        maxResultsPerSeed = (targetPoolSize * 3).coerceAtLeast(24)
-                    ) }.getOrElse {
+                        maxResultsPerSeed = (targetPoolSize * 3).coerceAtLeast(24),
+                        report = report
+                    ).also {
+                        if (report != null) DetailedMatchHistory.publish(gmmpAppContext, report.finish(),
+                            remoteSettingsPreferences?.getString(DetailedMatchHistory.TOKEN_KEY, null))
+                    } }.getOrElse {
                         ProviderMonitor.fail(RecommendationProvider.LOCAL_PLAYLIST, "Playlists unavailable")
                         PlaylistAffinityBatch(emptyList(), PlaylistAffinityMetrics())
                     }
@@ -8029,6 +8034,23 @@ class GoneSmartModule : XposedModule() {
                     RawRecommendationContribution(id, signal.seed, artist, title, null, signal.score,
                         seedWeight(signal.seed), 1.0, providerPolicy.weight(id), track.id)
                 }
+            }
+
+            val audioId = RecommendationProvider.LOCAL_AUDIO
+            if (providerPolicy.isEnabled(audioId)) {
+                val audioRows = try {
+                    AudioLookup.request(gmmpAppContext,
+                        remoteSettingsPreferences?.getString(DetailedMatchHistory.TOKEN_KEY, null),
+                        seeds, library, providerPolicy.weight(audioId), ::seedWeight)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return emptyList()
+                } catch (_: Exception) {
+                    ProviderMonitor.fail(audioId, "Audio lookup unavailable")
+                    emptyList()
+                }
+                if (audioRows.isEmpty()) providerPolicy.attempted.remove(audioId)
+                rawContributions += audioRows
             }
 
             seeds.forEachIndexed { seedIndex, seed ->
@@ -8861,11 +8883,13 @@ class GoneSmartModule : XposedModule() {
         if (providerPolicy.remainingNs() == 0L) return emptyList()
         val tasks = mutableListOf<Pair<RecommendationProvider, Future<List<RawRecommendationContribution>>>>()
 
+        val completedRecordings = java.util.concurrent.atomic.AtomicReference<List<RawRecommendationContribution>>(emptyList())
         if (providerPolicy.isEnabled(RecommendationProvider.LISTENBRAINZ) &&
             ProviderMonitor.available(RecommendationProvider.LISTENBRAINZ)) {
             tasks += RecommendationProvider.LISTENBRAINZ to
                 providerExecutor.submit<List<RawRecommendationContribution>> {
                     collectListenBrainzContributions(
+                        completed = { completedRecordings.set(it) },
                         seedNumber = seedNumber,
                         seed = seed,
                         metadata = metadata,
@@ -8916,9 +8940,11 @@ class GoneSmartModule : XposedModule() {
                 future.get(providerPolicy.remainingNs(), java.util.concurrent.TimeUnit.NANOSECONDS)
             } catch (_: java.util.concurrent.TimeoutException) {
                 future.cancel(true)
-                ProviderMonitor.fail(provider, "Online time budget exceeded")
-                Log.w(TAG, "$provider | seed=$seedNumber | online deadline reached")
-                emptyList()
+                val partial = if (provider == RecommendationProvider.LISTENBRAINZ)
+                    completedRecordings.get() else emptyList()
+                if (partial.isEmpty()) ProviderMonitor.fail(provider, "Online time budget exceeded")
+                Log.w(TAG, "$provider | seed=$seedNumber | online deadline reached | retained=${partial.size}")
+                partial
             } catch (interrupted: InterruptedException) {
                 tasks.forEach { it.second.cancel(true) }
                 Thread.currentThread().interrupt()
@@ -9219,6 +9245,7 @@ class GoneSmartModule : XposedModule() {
     }
 
     private fun collectListenBrainzContributions(
+        completed: (List<RawRecommendationContribution>) -> Unit,
         seedNumber: Int,
         seed: RecommendationSeed,
         metadata: NormalizedTrackMetadata,
@@ -9275,6 +9302,7 @@ class GoneSmartModule : XposedModule() {
 
                 if (!broadSearch) return mapped
                 broadContributions += mapped
+                completed(broadContributions.distinctBy { Triple(it.artist, it.title, it.mbid) })
                 identitiesUsed++
                     if (identitiesUsed >= BROAD_LISTENBRAINZ_IDENTITIES_TO_USE) break
                 }

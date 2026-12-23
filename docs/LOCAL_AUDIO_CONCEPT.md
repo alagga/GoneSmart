@@ -1,4 +1,21 @@
-# Local Audio Similarity • design proposal
+# Local Audio Similarity • integration beta
+
+## Running a device test
+
+Open Smart DJ → Audio similarity • scan and results. Stop music, select Test 200 songs and allow music access. Wait for the example search. Check indexed count, skipped files, milliseconds per song, example neighbors and search time. The sample covers up to 200 evenly spaced music entries in Android MediaStore ID order. Choose Scan full library while charging to include all available music. The Local Audio switch is independent of indexing and defaults to off. Enable it and start a Track Mix from an indexed song. Inspect LOCAL AUDIO diagnostics and Provider statistics. Stop scan keeps the existing index. Rerunning the scan reuses unchanged entries. Delete model and index clears both.
+
+## Implementation and limits
+
+* The companion downloads the [unmodified MTG model](https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bsdynamic-1.onnx) on explicit scan, pins its SHA-256, and uses ONNX Runtime Android. The model is separate from the MIT app. See [credits](../CREDITS.md). No model, song or embedding upload. Device audio permission is used by the companion for local analysis.
+* MediaExtractor and MediaCodec decode up to three 2.064 s mono clips around 25%, 50%, 75%. Short songs use one center clip. Windowed sinc resampling to 16 kHz, Hann windows of 512 samples at hop 256, 96 Slaney mel bands and log compression give 128 × 96 patches. Normalize each 1280-dimensional embedding and quantize the sum with a per-track scale. Cosine comparison cancels that scale. The SQLite database stores one 1280-byte vector, norm, path and change stamp per song.
+* WorkManager runs bounded chunks and closes each inference session. A full scan requires charging and pauses during music playback and elevated thermal status where available. Android may defer scheduled work. Pause checks occur between songs. Scan status reflects the active chunk. Current invalidation uses size and modification time. Tag edits can therefore cause reprocessing. Removed paths are pruned on full scan. MediaStore coverage may differ from GMMP.
+* The companion performs exact top-40 cosine searches for up to three seeds in one pass. No model loads during queries. Only the authenticated explicit transport exchanges paths and scores with GMMP. The recommendation worker waits at most 1200 ms for a reply. Unavailable seeds are skipped. The GMMP library and existing exclusions remain authoritative. Matching currently requires compatible local paths. The source starts at 0.70 with adaptive Smart weighting or a Custom slider.
+* Host validation with a synthetic signal compared Kotlin mel processing against Essentia TensorflowInputMusiCNN and the actual ONNX model. Maximum absolute mel difference was below 0.00005 and cosine similarity after quantization exceeded 0.9998. Device latency, energy use and musical quality still require testing.
+
+## Original design and future experiments
+
+The following describes the initial proposal. The implementation and limits above take precedence.
+
 
 ## User experience
 

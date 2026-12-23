@@ -26,10 +26,16 @@ This checks local candidate coverage for 500 reproducible seeds before queue exc
 
 Both modes expose all source switches and Variety. Only Custom exposes manual weights. Balanced and High prefer at most three and two appearances per primary artist in a rolling ten within the ranked batch, respectively. Prefer gaps between repeated albums and artists where scores are close. Sparse pools keep all otherwise eligible tracks. Off preserves score order. Regular playlist evidence receives a small bounded adjustment from artist and genre concentration when coverage is sufficient.
 
-All online rounds share one 3.5 second wait budget per fill. Completed parallel results remain usable. This does not bound library reads, local matching or time spent suspended by Android. Timeout requests are cancelled best effort. A worker may still be completing a socket operation.
+All online rounds share one 5 second wait budget per fill. Completed parallel results remain usable. This does not bound library reads, local matching or time spent suspended by Android. Timeout requests are cancelled best effort. A worker may still be completing a socket operation.
 
 Smart reduces the gap between a local hit and an accepted result, retains exclusive credit and gives verified additions a small decaying bonus (at most 0.04). Queued means a verified queue insertion with recent source attribution, never a play or a like. Counts overlap across sources. The dashboard defaults to this Git revision, with totals since last counter reset available separately. Status, saved listening links and next weight are current state in either period. Reset adaptive weights clears rolling ranking evidence. Reset statistics clears both counter periods and low-yield history. Neither action releases cooldowns, edits Custom weights or deletes listening links. Both apply at the next pool calculation.
 
 For a listening check use an existing playing user queue, add one song as next, allow a queue observation while the previous song is still current, then advance. Look for individual=1 and LOCAL LISTENING result=learned in a subsequent observation. A fresh Track Mix or bulk playlist is not a single insertion. Stopping history recording preserves previous segments. Share, clear and re-enable for a fresh recording.
 
 See [Local Audio Similarity](LOCAL_AUDIO_CONCEPT.md) for the separate experiment proposal.
+
+### Playlist diagnostics and audio
+
+With Record match history enabled, a fill with Local Playlists adds a separate PLAYLIST_COLUMNS and PLAYLIST_WEIGHT report for usable playlists. Names are included in this private export. Each row gives the count of mapped tracks, size weight, cohesion multiplier, score for one playlist alone, number of seeds in it and size mode. Combined evidence saturates across multiple shared playlists. The report has its own trace byte limit. A broad ListenBrainz search retains completed recording matches on timeout.
+
+See [Local Audio Similarity](LOCAL_AUDIO_CONCEPT.md) for indexing, consent and lookup details.

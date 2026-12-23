@@ -115,6 +115,12 @@ class MainActivity : AppCompatActivity() {
     private var qolWrappedDot: View? = null
     private var shownQoLNoticeKey: String? = null
 
+    private var scanAllAudio = false
+    private val musicAccess = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (allowed) AudioScanWorker.schedule(this, scanAllAudio)
+        else Toast.makeText(this, "Music access is required to scan audio.", Toast.LENGTH_LONG).show()
+    }
+
     private val diagnosticNotificationRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) {
@@ -620,6 +626,57 @@ class MainActivity : AppCompatActivity() {
         return scrollPage(container)
     }
 
+    private fun showAudioScan() {
+        val prefs = AudioScanWorker.prefs(this)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(6), dp(20), dp(12))
+        }
+        val progress = textView("", 14f, COLOR_ACCENT, true)
+        val example = textView("", 13f, COLOR_TEXT_SECONDARY)
+        fun refresh() {
+            progress.text = prefs.getString("status", "No audio indexed yet")
+            example.text = prefs.getString("example", "")
+        }
+        refresh()
+        val updates = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
+        box.addView(progress)
+        box.addView(verticalGap(10))
+        box.addView(textView("Test up to 200 songs or scan all music in Android media storage while charging. Playback and heat pause the scan. Run again to resume or update changed files.", 14f, COLOR_TEXT_SECONDARY))
+        box.addView(verticalGap(10))
+        box.addView(textView("First scan downloads Discogs-EffNet from MTG, Universitat Pompeu Fabra (18 MB, CC BY-NC-SA 4.0, non-commercial use). Audio and results stay on this device. Enable Local Audio to use matches.", 13f, COLOR_TEXT_SECONDARY))
+        fun scan(all: Boolean) {
+            scanAllAudio = all
+            val permission = if (android.os.Build.VERSION.SDK_INT >= 33)
+                android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
+            if (checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+                AudioScanWorker.schedule(this, all)
+            else musicAccess.launch(permission)
+        }
+        box.addView(verticalGap(14))
+        box.addView(actionButton("Test 200 songs") { scan(false) })
+        box.addView(verticalGap(8))
+        box.addView(outlineButton("Scan full library") { scan(true) })
+        box.addView(verticalGap(8))
+        box.addView(outlineButton("Stop scan") {
+            androidx.work.WorkManager.getInstance(this).cancelUniqueWork(AudioScanWorker.JOB)
+            prefs.edit().putString("status", "Stopped • saved songs kept").apply()
+        })
+        box.addView(verticalGap(8))
+        box.addView(CompanionActionButtons.destructive(this, "Delete model and index") {
+            CompanionDialogBuilder(this).setTitle("Delete audio analysis?")
+                .setMessage("Stop scanning and remove the downloaded model and saved results. Your music is untouched.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete") { _, _ -> AudioScanWorker.schedule(this, false, clear = true) }.show()
+        })
+        box.addView(verticalGap(12))
+        box.addView(example)
+        val dialog = CompanionDialogBuilder(this).setTitle("Audio similarity • beta")
+            .setView(ScrollView(this).apply { addView(box) }).setPositiveButton("Close", null).show()
+        prefs.registerOnSharedPreferenceChangeListener(updates)
+        dialog.setOnDismissListener { prefs.unregisterOnSharedPreferenceChangeListener(updates) }
+    }
+
     private fun buildSmartPage(): View {
         val container = pageContainer()
         container.addView(pageTitle("Smart DJ"))
@@ -641,7 +698,9 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(10))
         val smart = recommendationOptions.recommendationMode == RecommendationMode.SMART
         if (smart) {
-            container.addView(infoCard("Smart weighting", "Choose sources below. Smart adjusts their weights using local matches, exclusive results and verified queue additions."))
+            container.addView(infoCard("Smart weighting", "Choose sources below. Smart adjusts their weights using local matches, exclusive results and verified queue additions.") {
+                outlineButton("Reset adaptive weights") { confirmProviderReset(true) }
+            })
             container.addView(verticalGap(10))
         }
         container.addView(settingGroup(buildList {
@@ -649,7 +708,10 @@ class MainActivity : AppCompatActivity() {
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, "A", "Local Library", "Use related albums and folders.", COLOR_GREEN))
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED, "M", "Local Metadata", "Use artists, remixes and composers.", COLOR_GREEN))
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED, "L", "Local Listening", "Learn from individual queue additions on this device. Playlist order is ignored.", COLOR_GREEN))
+            add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED, "♫", "Local Audio", "Use sound similarity from scanned music. Run a scan below first.", COLOR_GREEN))
         }))
+        container.addView(verticalGap(10))
+        container.addView(outlineButton("Audio similarity • scan and results") { showAudioScan() })
         container.addView(verticalGap(16))
         container.addView(sectionTitle("ONLINE SOURCES"))
         container.addView(settingGroup(listOf(
@@ -692,6 +754,14 @@ class MainActivity : AppCompatActivity() {
             ))
             container.addView(verticalGap(10))
             container.addView(providerWeightCard(
+                title = "Local Audio weight",
+                subtitle = "Influence of songs with a similar sound.",
+                key = GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_WEIGHT,
+                value = recommendationOptions.localAudioProviderWeight,
+                enabled = recommendationOptions.localAudioProviderEnabled
+            ))
+            container.addView(verticalGap(10))
+            container.addView(providerWeightCard(
                 title = "ReccoBeats weight",
                 subtitle = "Send artist and title to ReccoBeats for suggestions. Metadata from Spotify.",
                 key = GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_WEIGHT,
@@ -723,9 +793,6 @@ class MainActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             container.addView(verticalGap(10))
             container.addView(playlistSizeWeightingCard(recommendationOptions))
-        } else {
-            container.addView(verticalGap(10))
-            container.addView(outlineButton("Reset adaptive weights") { confirmProviderReset(true) })
         }
         container.addView(verticalGap(10))
         container.addView(recommendationVarietyCard(recommendationOptions))
@@ -1130,7 +1197,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(settingGroup(listOf(
             SettingSpec(GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY, "≡",
                 "Record match history",
-                "Save recommendation decisions automatically while using Smart DJ, even across multiple days.", COLOR_ACCENT)
+                "Save recommendation decisions and playlist weights, including playlist names, while using Smart DJ.", COLOR_ACCENT)
         )))
         container.addView(verticalGap(8))
         container.addView(outlineButton("Share match history") {
@@ -1258,7 +1325,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("RECOMMENDATION SOURCES"))
         container.addView(infoCard(
             title = "Local Playlists + Local Library + ListenBrainz + Last.fm",
-            body = "Choose sources in either mode. Smart adapts weights automatically. Custom uses your sliders. Online sources are optional. Local sources work offline. GoneSmart only plays music already in your library."
+            body = "Choose sources in either mode. Local Audio needs a scan first. It compares songs on this device. Smart adapts weights automatically. Custom uses your sliders. Online sources are optional. Local sources work offline. GoneSmart only plays music already in your library."
         ))
         container.addView(verticalGap(12))
         container.addView(outlineButton("Open ListenBrainz") {
@@ -1530,6 +1597,7 @@ class MainActivity : AppCompatActivity() {
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, options.localLibraryProviderEnabled)
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED, options.localMetadataProviderEnabled)
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED, options.localListeningProviderEnabled)
+        setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED, options.localAudioProviderEnabled)
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED, options.reccoBeatsProviderEnabled)
         refreshProviderWeightAvailability(options)
         refreshPlaylistSizeWeightingAvailability(options)
@@ -1563,6 +1631,7 @@ class MainActivity : AppCompatActivity() {
             GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT to options.localLibraryProviderEnabled,
             GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_WEIGHT to options.localMetadataProviderEnabled,
             GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_WEIGHT to options.localListeningProviderEnabled,
+            GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_WEIGHT to options.localAudioProviderEnabled,
             GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_WEIGHT to options.reccoBeatsProviderEnabled,
             GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_WEIGHT to options.listenBrainzProviderEnabled,
             GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_WEIGHT to options.lastFmProviderEnabled
@@ -1622,6 +1691,8 @@ class MainActivity : AppCompatActivity() {
             RecommendationProvider.LOCAL_METADATA
         GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED ->
             RecommendationProvider.LOCAL_LISTENING
+        GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED ->
+            RecommendationProvider.LOCAL_AUDIO
         GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED ->
             RecommendationProvider.RECCOBEATS
         GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED ->
@@ -1666,6 +1737,7 @@ class MainActivity : AppCompatActivity() {
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED ||
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED ||
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED ||
+            key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED ||
             key == GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED ||
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED ||
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED
@@ -1741,11 +1813,15 @@ class MainActivity : AppCompatActivity() {
         val resetWeights = settingsRepository.pendingReset(ProviderDashboard.WEIGHTS, data.optString("weightReset"))
         val resetStats = settingsRepository.pendingReset(ProviderDashboard.STATS, data.optString("statsReset"))
         lateinit var dialog: android.app.Dialog
-        content.addView(textView(if (thisBuild) "Since this build" else "All builds since last reset", 16f, COLOR_TEXT, true))
-        content.addView(outlineButton(if (thisBuild) "Show all builds" else "Show this build") {
-            dialog.dismiss()
-            showProviderStatistics(!thisBuild)
-        })
+        content.addView(verticalGap(12))
+        fun period(title: String, current: Boolean) = CompanionActionButtons.tab(this, title) {
+            if (current != thisBuild) {
+                dialog.dismiss()
+                showProviderStatistics(current)
+            }
+        }.also { CompanionActionButtons.styleTab(it, current == thisBuild) }
+        content.addView(CompanionActionButtons.row(this, period("This build", true), period("All builds", false)))
+        content.addView(verticalGap(10))
         if (resetWeights || resetStats) content.addView(textView("Reset pending until next pool fill", 13f, COLOR_AMBER))
         content.addView(textView("Accepted counts pool candidates. Queued counts verified additions attributed to a source. Tap a source for details.", 13f, COLOR_TEXT_SECONDARY))
         val now = System.currentTimeMillis()
@@ -1816,6 +1892,7 @@ class MainActivity : AppCompatActivity() {
             settingsRepository.setString(ProviderDashboard.RETRY, System.currentTimeMillis().toString())
             Toast.makeText(this, "Retry requested. Rate limits still apply.", Toast.LENGTH_SHORT).show()
         })
+        content.addView(verticalGap(10))
         content.addView(outlineButton("Reset statistics") {
             confirmProviderReset(false) {
                 dialog.dismiss()
@@ -2684,11 +2761,15 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun infoCard(title: String, body: String): View {
+    private fun infoCard(title: String, body: String, action: (() -> View)? = null): View {
         val card = card().apply { setContentPadding(dp(20), dp(18), dp(20), dp(18)) }
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(textView(title, 17f, COLOR_TEXT, bold = true))
         content.addView(textView(body, 14f, COLOR_TEXT_SECONDARY).apply { setPadding(0, dp(7), 0, 0) })
+        if (action != null) {
+            content.addView(verticalGap(12))
+            content.addView(action())
+        }
         card.addView(content)
         return card
     }

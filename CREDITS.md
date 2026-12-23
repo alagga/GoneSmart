@@ -29,3 +29,8 @@ OpenAI ChatGPT has been used as a development assistant for implementation suppo
 Future code, documentation, testing and genre-specific matching contributions are welcome.
 
 See the repository [contributors graph](https://github.com/alagga/GoneSmart/graphs/contributors) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Optional Local Audio analysis
+
+* [Discogs-EffNet](https://essentia.upf.edu/models/feature-extractors/discogs-effnet/), Pablo Alonso and the Music Technology Group, Universitat Pompeu Fabra. The unmodified model is downloaded separately for non-commercial use under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). [MTG licensing](https://essentia.upf.edu/licensing_information.html). Its weights are outside the app's MIT license.
+* [ONNX Runtime](https://github.com/microsoft/onnxruntime), Microsoft, [MIT license](https://github.com/microsoft/onnxruntime/blob/v1.22.0/LICENSE). Used for on-device CPU inference.

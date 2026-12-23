@@ -76,6 +76,13 @@ object RecommendationProviderRegistry {
             networkRequired = false,
             requestBudgetPerSeed = 0
         ),
+        RecommendationProvider.LOCAL_AUDIO to RecommendationProviderDescriptor(
+            id = RecommendationProvider.LOCAL_AUDIO,
+            capabilities = setOf(RecommendationCapability.LOCAL_AFFINITY),
+            authentication = RecommendationAuthentication.NONE,
+            networkRequired = false,
+            requestBudgetPerSeed = 0
+        ),
         RecommendationProvider.RECCOBEATS to RecommendationProviderDescriptor(
             id = RecommendationProvider.RECCOBEATS,
             capabilities = setOf(RecommendationCapability.TRACK_SIMILARITY),

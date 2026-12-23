@@ -3,6 +3,11 @@
     <cloud-backup>
         <!-- Never cloud-backup user-triggered traces or root capture consent. -->
         <exclude domain="file" path="diagnostic-capture/" />
+        <exclude domain="database" path="audio-effnet-v1.db" />
+        <exclude domain="database" path="audio-effnet-v1.db-journal" />
+        <exclude domain="database" path="audio-effnet-v1.db-wal" />
+        <exclude domain="database" path="audio-effnet-v1.db-shm" />
+        <exclude domain="sharedpref" path="audio-effnet-v1.xml" />
         <exclude domain="database" path="genre_audit.db" />
         <exclude domain="database" path="genre_audit.db-wal" />
         <exclude domain="database" path="genre_audit.db-shm" />
@@ -14,6 +19,11 @@
     <device-transfer>
         <!-- Restore of consent would be unsafe on a different device. -->
         <exclude domain="file" path="diagnostic-capture/" />
+        <exclude domain="database" path="audio-effnet-v1.db" />
+        <exclude domain="database" path="audio-effnet-v1.db-journal" />
+        <exclude domain="database" path="audio-effnet-v1.db-wal" />
+        <exclude domain="database" path="audio-effnet-v1.db-shm" />
+        <exclude domain="sharedpref" path="audio-effnet-v1.xml" />
         <exclude domain="database" path="genre_audit.db" />
         <exclude domain="database" path="genre_audit.db-wal" />
         <exclude domain="database" path="genre_audit.db-shm" />

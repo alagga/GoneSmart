@@ -58,6 +58,7 @@ object RecommendationSourceSelectionPolicy {
         RecommendationProvider.LOCAL_LIBRARY -> options.localLibraryProviderEnabled
         RecommendationProvider.LOCAL_METADATA -> options.localMetadataProviderEnabled
         RecommendationProvider.LOCAL_LISTENING -> options.localListeningProviderEnabled
+        RecommendationProvider.LOCAL_AUDIO -> options.localAudioProviderEnabled
         RecommendationProvider.RECCOBEATS -> options.reccoBeatsProviderEnabled
     }
 }
@@ -72,7 +73,7 @@ data class RecommendationProviderPolicy(
     internal val attempted = mutableSetOf<RecommendationProvider>()
 
     // A single deadline covers all seeds, fallback rounds and tag rescue.
-    private val deadline by lazy { System.nanoTime() + 3_500_000_000L }
+    private val deadline by lazy { System.nanoTime() + 5_000_000_000L }
     internal fun remainingNs() = (deadline - System.nanoTime()).coerceAtLeast(0L)
 
     fun isEnabled(provider: RecommendationProvider): Boolean =
@@ -93,6 +94,7 @@ data class RecommendationProviderPolicy(
         const val SMART_LOCAL_LIBRARY_WEIGHT = 0.55
         const val SMART_LOCAL_METADATA_WEIGHT = 0.65
         const val SMART_LOCAL_LISTENING_WEIGHT = 0.85
+        const val SMART_LOCAL_AUDIO_WEIGHT = 0.70
         const val SMART_RECCOBEATS_WEIGHT = 0.75
 
         fun defaultWeights(): Map<RecommendationProvider, Double> = mapOf(
@@ -102,6 +104,7 @@ data class RecommendationProviderPolicy(
             RecommendationProvider.LOCAL_LIBRARY to SMART_LOCAL_LIBRARY_WEIGHT,
             RecommendationProvider.LOCAL_METADATA to SMART_LOCAL_METADATA_WEIGHT,
             RecommendationProvider.LOCAL_LISTENING to SMART_LOCAL_LISTENING_WEIGHT,
+            RecommendationProvider.LOCAL_AUDIO to SMART_LOCAL_AUDIO_WEIGHT,
             RecommendationProvider.RECCOBEATS to SMART_RECCOBEATS_WEIGHT
         )
 
@@ -114,6 +117,7 @@ data class RecommendationProviderPolicy(
                     RecommendationProvider.LOCAL_LIBRARY -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_WEIGHT
                     RecommendationProvider.LOCAL_METADATA -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_WEIGHT
                     RecommendationProvider.LOCAL_LISTENING -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_WEIGHT
+                    RecommendationProvider.LOCAL_AUDIO -> GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_WEIGHT
                     RecommendationProvider.RECCOBEATS -> GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_WEIGHT
                 }
             }.mapValues { (_, value) -> value.toFloat() }
@@ -138,6 +142,7 @@ data class RecommendationProviderPolicy(
                 if (options.localLibraryProviderEnabled) add(RecommendationProvider.LOCAL_LIBRARY)
                 if (options.localMetadataProviderEnabled) add(RecommendationProvider.LOCAL_METADATA)
                 if (options.localListeningProviderEnabled) add(RecommendationProvider.LOCAL_LISTENING)
+                if (options.localAudioProviderEnabled) add(RecommendationProvider.LOCAL_AUDIO)
                 if (options.reccoBeatsProviderEnabled) add(RecommendationProvider.RECCOBEATS)
             }
 
@@ -151,6 +156,7 @@ data class RecommendationProviderPolicy(
                     RecommendationProvider.LOCAL_LIBRARY to options.localLibraryProviderWeight,
                     RecommendationProvider.LOCAL_METADATA to options.localMetadataProviderWeight,
                     RecommendationProvider.LOCAL_LISTENING to options.localListeningProviderWeight,
+                    RecommendationProvider.LOCAL_AUDIO to options.localAudioProviderWeight,
                     RecommendationProvider.RECCOBEATS to options.reccoBeatsProviderWeight
                 ),
                 playlistSizeWeighting = options.playlistSizeWeighting,

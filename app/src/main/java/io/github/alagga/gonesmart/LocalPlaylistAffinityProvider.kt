@@ -81,7 +81,8 @@ internal class LocalPlaylistAffinityProvider(
         seeds: List<RecommendationSeed>,
         library: List<GmmpLibraryTrack>,
         playlistSizeWeighting: PlaylistSizeWeighting = PlaylistSizeWeighting.BALANCED,
-        maxResultsPerSeed: Int = DEFAULT_MAX_RESULTS_PER_SEED
+        maxResultsPerSeed: Int = DEFAULT_MAX_RESULTS_PER_SEED,
+        report: MatchHistoryTrace? = null
     ): PlaylistAffinityBatch {
         val startedNs = System.nanoTime()
 
@@ -162,6 +163,17 @@ internal class LocalPlaylistAffinityProvider(
 
         // Measure each relevant regular playlist once, independent of seed count.
         val cohesion = java.util.IdentityHashMap<Set<Long>, Double>()
+        if (report != null) {
+            report.row("PLAYLIST_COLUMNS", "name", "matchedTracks", "sizeWeight", "cohesion",
+                "singlePlaylistScore", "seedHits", "mode")
+            memberships.forEach { (path, ids) ->
+                val factor = cohesion.getOrPut(ids) { playlistCohesion(ids.mapNotNull { byId[it] }) }
+                report.row("PLAYLIST_WEIGHT", File(path).name, ids.size,
+                    PlaylistAffinityScoring.playlistWeight(ids.size, playlistSizeWeighting), factor,
+                    PlaylistAffinityScoring.score(listOf(ids.size), playlistSizeWeighting) * factor,
+                    seeds.count { it.track.id in ids }, playlistSizeWeighting)
+            }
+        }
         val signals = mutableListOf<PlaylistAffinitySignal>()
         var seedsMatched = 0
 
