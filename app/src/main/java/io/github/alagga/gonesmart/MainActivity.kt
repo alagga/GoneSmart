@@ -115,10 +115,20 @@ class MainActivity : AppCompatActivity() {
     private var qolWrappedDot: View? = null
     private var shownQoLNoticeKey: String? = null
 
+    private var refreshAudioFolders: (() -> Unit)? = null
+    private val audioFolderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            val granted = AudioFileAccess.grant(this, uri)
+            refreshAudioFolders?.invoke()
+            Toast.makeText(this, if (granted) "Read access saved. Add other folders or start the scan."
+                else "Select a local music folder on your SD card or phone.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private var scanAllAudio = false
     private val musicAccess = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         if (allowed) AudioScanWorker.schedule(this, scanAllAudio)
-        else Toast.makeText(this, "Music access is required to scan audio.", Toast.LENGTH_LONG).show()
+        else Toast.makeText(this, "Allow the music folder, then retry.", Toast.LENGTH_LONG).show()
     }
 
     private val diagnosticNotificationRequest =
@@ -642,7 +652,34 @@ class MainActivity : AppCompatActivity() {
         val updates = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
         box.addView(progress)
         box.addView(verticalGap(10))
-        box.addView(textView("Open GMMP before starting. Only songs in its library are scanned. Allow music access so GoneSmart can read the files.", 14f, COLOR_TEXT_SECONDARY))
+        box.addView(textView("Open GMMP first. For SD card music, allow each music folder once. Only songs listed in GMMP are read.", 14f, COLOR_TEXT_SECONDARY))
+        box.addView(verticalGap(8))
+        val folders = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun refreshFolders() {
+            folders.removeAllViews()
+            for ((uri, id) in AudioFileAccess.folders(this)) {
+                val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                row.addView(textView(id.replaceFirst(":", " / "), 13f, COLOR_TEXT_SECONDARY),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(outlineButton("Remove") {
+                    runCatching { AudioFileAccess.revoke(this, uri) }
+                        .onFailure { Toast.makeText(this, "Could not remove access.", Toast.LENGTH_SHORT).show() }
+                    refreshFolders()
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                folders.addView(row)
+                folders.addView(verticalGap(6))
+            }
+        }
+        refreshFolders()
+        refreshAudioFolders = ::refreshFolders
+        box.addView(folders)
+        box.addView(outlineButton("Allow music folder") {
+            try {
+                audioFolderPicker.launch(null)
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(this, "Android folder picker unavailable.", Toast.LENGTH_LONG).show()
+            }
+        })
         box.addView(verticalGap(10))
         box.addView(textView("Test up to 200 songs even during playback. Full scans need charging and pause during playback. Both slow down when hot and pause at critical heat.", 14f, COLOR_TEXT_SECONDARY))
         box.addView(verticalGap(10))
@@ -651,7 +688,8 @@ class MainActivity : AppCompatActivity() {
             scanAllAudio = all
             val permission = if (android.os.Build.VERSION.SDK_INT >= 33)
                 android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
-            if (checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            if (AudioFileAccess.folders(this).isNotEmpty() ||
+                checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED)
                 AudioScanWorker.schedule(this, all)
             else musicAccess.launch(permission)
         }
@@ -676,7 +714,10 @@ class MainActivity : AppCompatActivity() {
         val dialog = CompanionDialogBuilder(this).setTitle("Audio similarity • beta")
             .setView(ScrollView(this).apply { addView(box) }).setPositiveButton("Close", null).show()
         prefs.registerOnSharedPreferenceChangeListener(updates)
-        dialog.setOnDismissListener { prefs.unregisterOnSharedPreferenceChangeListener(updates) }
+        dialog.setOnDismissListener {
+            refreshAudioFolders = null
+            prefs.unregisterOnSharedPreferenceChangeListener(updates)
+        }
     }
 
     private fun buildSmartPage(): View {

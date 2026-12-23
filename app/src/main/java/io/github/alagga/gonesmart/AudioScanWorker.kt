@@ -115,14 +115,8 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
         } finally { conn.disconnect(); temp.delete() }
     }
 
-    private data class Song(val id: Long, val path: String) {
-        fun stamp(): String? {
-            val file = File(path)
-            val bytes = file.length()
-            val modified = file.lastModified()
-            return if (bytes > 0 && modified > 0) "$bytes/$modified" else null
-        }
-    }
+    private data class Song(val id: Long, val path: String)
+    private val files by lazy { AudioFileAccess(app) }
 
     // One authenticated, read-only catalogue per scan. Later chunks can continue after GMMP closes.
     private fun gmmpSongs(): List<Song> {
@@ -178,6 +172,7 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
         val selection = if (full || all.size <= 200) all else List(200) { all[it * all.size / 200] }
         status("$source • Checking ${selection.size} songs")
         pauseReason()?.let { return pause(it) }
+        state.edit().remove("example").apply()
         obtainModel()
         stage = "Opening audio index"
         AudioIndex(app).use { db ->
@@ -190,15 +185,18 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
             for (song in selection) {
                 if (isStopped) return Result.failure()
                 val saved = known[song.path]
-                if (saved != null && saved == song.stamp()) continue
+                if (saved != null && saved == files.stamp(song.path)) continue
                 if (song.id <= after) skipped++ else pending.add(song)
             }
+            var unreadable = 0
+            var decodeFailures = 0
             var encoded = 0
             var elapsed = 0L
             val ready = selection.size - pending.size - skipped
             fun progress(): String {
                 val time = if (encoded > 0) " • ${elapsed / encoded} ms/song" else ""
-                return "$source • ${ready + encoded} of ${selection.size} indexed • $skipped skipped$time"
+                val access = if (unreadable > 0) "\n$unreadable unreadable • allow the music folder" else ""
+                return "$source • ${ready + encoded} of ${selection.size} indexed • $skipped skipped$time$access"
             }
             stage = "Loading Discogs-EffNet"
             val initialLevel = thermalLevel()
@@ -226,20 +224,24 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
                         status("$label • ${progress()}")
                     }
                     previousLevel = level
-                    val stamp = song.stamp()
-                    if (stamp == null) {
-                        if (skipped < 3) Log.w("GoneSmart", "LOCAL AUDIO SCAN | inaccessible file")
+                    val stamp = files.stamp(song.path)
+                    val descriptor = if (stamp != null) files.open(song.path) else null
+                    if (descriptor == null || stamp == null) {
+                        descriptor?.close()
+                        unreadable++
+                        if (unreadable == 1) Log.w("GoneSmart", "LOCAL AUDIO SCAN | file access unavailable")
                         skipped++
                         continue
                     }
                     val before = SystemClock.elapsedRealtime()
                     val clips = try {
-                        AudioExcerpt.read(app, android.net.Uri.fromFile(File(song.path)))
+                        descriptor.use { AudioExcerpt.read(it.fileDescriptor) }
                     } catch (e: Exception) {
-                        if (skipped < 3) Log.w("GoneSmart", "LOCAL AUDIO SCAN | decode=${e.javaClass.simpleName}")
+                        if (decodeFailures < 3) Log.w("GoneSmart", "LOCAL AUDIO SCAN | decode=${e.javaClass.simpleName}")
                         emptyList()
                     }
-                    if (clips.isEmpty() || stamp != song.stamp()) {
+                    if (clips.isEmpty()) decodeFailures++
+                    if (clips.isEmpty() || stamp != files.stamp(song.path)) {
                         if (clips.isNotEmpty()) Log.i("GoneSmart", "LOCAL AUDIO SCAN | skipped changing file")
                         skipped++
                         continue
@@ -247,7 +249,7 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
                     if (isStopped) return Result.failure()
                     pauseReason()?.let { return pause(it, progress()) }
                     val vector = encoder.encode(clips)
-                    if (stamp != song.stamp()) {
+                    if (stamp != files.stamp(song.path)) {
                         skipped++
                         continue
                     }
@@ -271,11 +273,15 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
             }
             snapshot.delete()
             val available = db.stamps().filterKeys { it in current }
+            Log.i("GoneSmart", "LOCAL AUDIO SCAN | direct=${files.directReads} | folder=${files.folderReads} | " +
+                "unreadable=$unreadable | decodeFailures=$decodeFailures | skipped=$skipped | indexed=${ready + encoded}")
             if (ready + encoded == 0) {
-                status("No songs decoded. Check media access and formats.")
+                status(if (unreadable > 0)
+                    "Cannot read $unreadable files. Choose Allow music folder for each location, then retry."
+                    else "No audio decoded. Check file formats and export a diagnostic log.")
                 return Result.failure()
             }
-            val sample = selection.firstOrNull { it.path in available && available[it.path] == it.stamp() }
+            val sample = selection.firstOrNull { it.path in available && available[it.path] == files.stamp(it.path) }
             val searchStart = System.nanoTime()
             val top = if (sample == null) emptyList() else db.neighbors(listOf(sample.path), 5, current)[sample.path].orEmpty()
             val ms = (System.nanoTime() - searchStart) / 1_000_000

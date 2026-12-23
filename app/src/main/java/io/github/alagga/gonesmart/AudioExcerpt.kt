@@ -1,17 +1,16 @@
 package io.github.alagga.gonesmart
 
-import android.content.Context
 import android.media.*
-import android.net.Uri
+import java.io.FileDescriptor
 import java.nio.ByteOrder
 import kotlin.math.*
 
 /** Decode only short excerpts. Never opens an audio sink or changes GMMP. */
 internal object AudioExcerpt {
-    fun read(context: Context, uri: Uri): List<FloatArray> {
+    fun read(descriptor: FileDescriptor): List<FloatArray> {
         val extractor = MediaExtractor()
         try {
-            extractor.setDataSource(context, uri, null)
+            extractor.setDataSource(descriptor)
             val index = (0 until extractor.trackCount).first { extractor.getTrackFormat(it)
                 .getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
             val format = extractor.getTrackFormat(index)
