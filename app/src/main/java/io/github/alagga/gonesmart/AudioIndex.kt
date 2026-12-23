@@ -27,7 +27,7 @@ internal class AudioIndex(context: Context) : SQLiteOpenHelper(context, "audio-e
 
     data class Hit(val path: String, val score: Double)
 
-    fun neighbors(paths: List<String>, limit: Int = 40): Map<String, List<Hit>> {
+    fun neighbors(paths: List<String>, limit: Int = 40, allowed: Set<String>? = null): Map<String, List<Hit>> {
         val vectors = paths.distinct().mapNotNull { path ->
             readableDatabase.rawQuery("SELECT v FROM vectors WHERE path=?", arrayOf(path)).use {
                 if (it.moveToFirst()) path to it.getBlob(0) else null
@@ -46,7 +46,7 @@ internal class AudioIndex(context: Context) : SQLiteOpenHelper(context, "audio-e
                     val heap = best[i]
                     if (score <= 0 || (heap.size == limit && score <= heap.peek()!!.score)) continue
                     val path = rows.getString(0)
-                    if (path == vectors[i].first) continue
+                    if (path == vectors[i].first || (allowed != null && path !in allowed)) continue
                     heap.add(Hit(path, score.coerceAtMost(1.0)))
                     if (heap.size > limit) heap.poll()
                 }

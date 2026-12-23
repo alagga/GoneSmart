@@ -116,9 +116,8 @@ class MainActivity : AppCompatActivity() {
     private var shownQoLNoticeKey: String? = null
 
     private var scanAllAudio = false
-    private var scanFromGmmp = true
     private val musicAccess = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) AudioScanWorker.schedule(this, scanAllAudio, gmmp = scanFromGmmp)
+        if (allowed) AudioScanWorker.schedule(this, scanAllAudio)
         else Toast.makeText(this, "Music access is required to scan audio.", Toast.LENGTH_LONG).show()
     }
 
@@ -633,7 +632,6 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(6), dp(20), dp(12))
         }
-        var useGmmp = prefs.getBoolean("preferGmmp", true)
         val progress = textView("", 14f, COLOR_ACCENT, true)
         val example = textView("", 13f, COLOR_TEXT_SECONDARY)
         fun refresh() {
@@ -644,34 +642,17 @@ class MainActivity : AppCompatActivity() {
         val updates = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
         box.addView(progress)
         box.addView(verticalGap(10))
-        val source = textView("", 13f, COLOR_TEXT_SECONDARY)
-        lateinit var gmmpTab: MaterialButton
-        lateinit var androidTab: MaterialButton
-        fun choose(gmmp: Boolean) {
-            useGmmp = gmmp
-            prefs.edit().putBoolean("preferGmmp", gmmp).apply()
-            CompanionActionButtons.styleTab(gmmpTab, gmmp)
-            CompanionActionButtons.styleTab(androidTab, !gmmp)
-            source.text = if (gmmp) "Open GMMP before starting. Scan only songs in its library. Android music access is still required."
-                else "Scan music listed by Android. This may differ from your GMMP library."
-        }
-        gmmpTab = CompanionActionButtons.tab(this, "GMMP") { choose(true) }
-        androidTab = CompanionActionButtons.tab(this, "Android") { choose(false) }
-        choose(useGmmp)
-        box.addView(CompanionActionButtons.row(this, gmmpTab, androidTab))
-        box.addView(verticalGap(8))
-        box.addView(source)
+        box.addView(textView("Open GMMP before starting. Only songs in its library are scanned. Allow music access so GoneSmart can read the files.", 14f, COLOR_TEXT_SECONDARY))
         box.addView(verticalGap(10))
-        box.addView(textView("Test up to 200 songs even during playback. Full scans need charging and pause during playback. Both pause if the phone gets too hot. Run again to update changed files.", 14f, COLOR_TEXT_SECONDARY))
+        box.addView(textView("Test up to 200 songs even during playback. Full scans need charging and pause during playback. Both slow down when hot and pause at critical heat.", 14f, COLOR_TEXT_SECONDARY))
         box.addView(verticalGap(10))
         box.addView(textView("First scan downloads Discogs-EffNet from MTG, Universitat Pompeu Fabra (18 MB, CC BY-NC-SA 4.0, non-commercial use). Audio and results stay on this device. Enable Local Audio to use matches.", 13f, COLOR_TEXT_SECONDARY))
         fun scan(all: Boolean) {
             scanAllAudio = all
-            scanFromGmmp = useGmmp
             val permission = if (android.os.Build.VERSION.SDK_INT >= 33)
                 android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
             if (checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED)
-                AudioScanWorker.schedule(this, all, gmmp = useGmmp)
+                AudioScanWorker.schedule(this, all)
             else musicAccess.launch(permission)
         }
         box.addView(verticalGap(14))

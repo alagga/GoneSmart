@@ -6,10 +6,10 @@ import ai.onnxruntime.OrtSession
 import java.nio.FloatBuffer
 import kotlin.math.sqrt
 
-internal class AudioEncoder(path: String) : java.io.Closeable {
+internal class AudioEncoder(path: String, threads: Int = 2) : java.io.Closeable {
     private val env = OrtEnvironment.getEnvironment()
     private val session = OrtSession.SessionOptions().use {
-        it.setIntraOpNumThreads(2)
+        it.setIntraOpNumThreads(threads)
         it.setInterOpNumThreads(1)
         env.createSession(path, it)
     }

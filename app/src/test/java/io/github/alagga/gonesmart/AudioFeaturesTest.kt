@@ -5,13 +5,24 @@ import org.junit.Test
 import kotlin.math.*
 
 class AudioFeaturesTest {
-    @Test fun testCanRunWithPlaybackButHeatStillPausesBothModes() {
-        for (thermal in 0..2) {
+    @Test fun benchmarkAllowsPlaybackAndSevereThrottling() {
+        for (thermal in 0..3) {
             assertNull(AudioScanPolicy.pauseReason(false, true, thermal))
             assertNull(AudioScanPolicy.pauseReason(true, false, thermal))
             assertNotNull(AudioScanPolicy.pauseReason(true, true, thermal))
         }
-        for (full in listOf(false, true)) assertNotNull(AudioScanPolicy.pauseReason(full, false, 3))
+        for (thermal in 4..6) for (full in listOf(false, true)) {
+            assertNotNull(AudioScanPolicy.pauseReason(full, false, thermal))
+        }
+    }
+
+    @Test fun reducedSpeedIsBoundedAndRecoversAfterCooling() {
+        assertEquals(2, AudioScanPolicy.threadCount(2))
+        assertEquals(1, AudioScanPolicy.threadCount(3))
+        assertEquals(100L, AudioScanPolicy.restMs(3, 10))
+        assertEquals(430L, AudioScanPolicy.restMs(3, 430))
+        assertEquals(2000L, AudioScanPolicy.restMs(3, 8000))
+        assertEquals(0L, AudioScanPolicy.restMs(2, 430))
     }
 
     @Test fun silenceHasNoEnergy() {
