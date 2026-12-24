@@ -20,23 +20,25 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
         fun prefs(app: Context) = app.getSharedPreferences(JOB, Context.MODE_PRIVATE)
         fun checkForNew(app: Context, size: Int) {
             val p = prefs(app)
-            if (size <= 0 || !p.getBoolean("auto", false) || !File(app.noBackupFilesDir, MODEL).exists()) return
+            if (size <= 0 || p.getInt("available", 1) == 0 && !p.getBoolean("auto", false)) return
             val now = System.currentTimeMillis()
             val interval = if (size == p.getInt("seen", 0)) 86_400_000L else 900_000L
             if (now - p.getLong("checked", 0) in 0 until interval) return
             p.edit().putLong("checked", now).putInt("seen", size).apply()
-            schedule(app, true, missing = true, automatic = true)
+            val update = p.getBoolean("auto", false) && File(app.noBackupFilesDir, MODEL).exists()
+            schedule(app, true, missing = true, automatic = true, catalogOnly = !update)
         }
 
         fun schedule(app: Context, full: Boolean, continuation: Boolean = false, clear: Boolean = false, missing: Boolean = false,
-                     automatic: Boolean = false, catalogOnly: Boolean = false,
+                     automatic: Boolean = false, catalogOnly: Boolean = false, modelOnly: Boolean = false,
                      scanId: String = java.util.UUID.randomUUID().toString()) {
             val request = OneTimeWorkRequest.Builder(AudioScanWorker::class.java)
                 .setInputData(workDataOf("full" to full, "clear" to clear, "missing" to missing, "automatic" to automatic,
-                    "catalog" to catalogOnly, "scanId" to scanId))
+                    "catalog" to catalogOnly, "modelOnly" to modelOnly, "scanId" to scanId))
                 .setConstraints(Constraints.Builder().setRequiresStorageNotLow(!clear).build())
                 .build()
             if (!continuation && !automatic) prefs(app).edit().remove("progress").putString("status", when {
+                modelOnly -> "Preparing model…"
                 clear -> "Removing index and model…"
                 catalogOnly -> "Reading GMMP folders…"
                 missing -> "Checking missing songs…"
@@ -44,7 +46,7 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
                 else -> "Test scheduled"
             }).apply()
             WorkManager.getInstance(app).enqueueUniqueWork(JOB, if (continuation)
-                ExistingWorkPolicy.APPEND_OR_REPLACE else if (automatic) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE, request)
+                ExistingWorkPolicy.APPEND_OR_REPLACE else if (automatic || catalogOnly) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE, request)
         }
         private val lock = Any()
     }
@@ -75,7 +77,13 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
                 temp.delete()
                 AudioCatalog.clear(app)
                 File(app.noBackupFilesDir, "audio-scan-paths").delete()
+                AudioMaintenance.configure(app, false)
                 state.edit().clear().apply()
+                return@synchronized Result.success()
+            }
+            if (inputData.getBoolean("modelOnly", false)) {
+                obtainModel()
+                status("Discogs-EffNet ready")
                 return@synchronized Result.success()
             }
             Log.i("GoneSmart", "LOCAL AUDIO SCAN | source=$source | full=$full | attempt=$runAttemptCount")
@@ -148,6 +156,8 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
         }.distinctBy { it.path }.sortedBy { it.id }
         Log.i("GoneSmart", "LOCAL AUDIO SCAN | GMMP rows=${rows.size} | local paths=${songs.size}")
         if (songs.isNotEmpty() && !isStopped) {
+            if (songs.size == rows.size) AudioMaintenance.reconcile(app, songs)
+            else Log.i("GoneSmart", "LOCAL AUDIO | incomplete catalog, cleanup deferred")
             AudioCatalog.save(app, scanId, songs)
             state.edit().putString("catalog", scanId).apply()
         }
@@ -155,7 +165,7 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
     }
 
     private fun scan(): Result {
-        if (automatic && !state.getBoolean("auto", false)) return Result.success()
+        if (automatic && !inputData.getBoolean("catalog", false) && !state.getBoolean("auto", false)) return Result.success()
         val start = SystemClock.elapsedRealtime()
         val audio = app.getSystemService(AudioManager::class.java)
         val power = app.getSystemService(PowerManager::class.java)
@@ -184,6 +194,9 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
         AudioIndex(app).use { db ->
             val known = db.stamps()
             val errors = db.failures()
+            val currentPaths = all.mapTo(hashSetOf()) { it.path }
+            val initialCount = known.keys.count { it in currentPaths }
+            var newlySaved = 0
             val resume = state.getString("cursorId", "") == scanId
             fun count(key: String) = if (resume) state.getInt(key, 0) else 0
             var done = count("done").coerceIn(0, selection.size)
@@ -200,7 +213,9 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
                 val progress = "$done / ${selection.size}  •  ${done * 100 / selection.size}%\n" +
                     "$encoded analyzed  •  $reused reused  •  $skipped skipped" +
                     if (encoded > 0) "\n$avg ms/song$eta" else ""
-                state.edit().putString("cursorId", scanId).putInt("done", done).putInt("encoded", encoded)
+                val update = state.edit()
+                update.putInt("available", initialCount + newlySaved)
+                update.putString("cursorId", scanId).putInt("done", done).putInt("encoded", encoded)
                     .putInt("skipped", skipped).putLong("duration", elapsed).putInt("total", selection.size)
                     .putString("progress", progress).putString("status", label).apply()
             }
@@ -273,6 +288,7 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
                                 else if (stamp != files.stamp(path)) fail(song, "File changed during analysis")
                                 else {
                                     db.save(path, stamp, vector, digest)
+                                    if (saved == null) newlySaved++
                                     encoded++
                                     val rest = AudioScanPolicy.restMs(thermalLevel(), SystemClock.elapsedRealtime() - before)
                                     if (rest > 0) Thread.sleep(rest)
@@ -290,14 +306,9 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
             } finally { encoder?.close() }
             if (isStopped) return Result.failure()
             val current = all.mapTo(hashSetOf()) { it.path }
-            if (full && !missing && skipped == 0) {
-                known.keys.filterNot { it in current || File(it).exists() }.forEach { db.remove(it) }
-                errors.keys.filterNot { it in current }.forEach {
-                    db.writableDatabase.delete("failures", "path=?", arrayOf(it))
-                }
-            }
             val saved = db.stamps().keys.count { it in current }
             Log.i("GoneSmart", "LOCAL AUDIO SCAN | indexed=$saved | skipped=$skipped | analyzed=$encoded | total=${all.size}")
+            state.edit().putInt("available", saved).apply()
             report("Finished • $saved of ${all.size} indexed")
         }
         return Result.success()

@@ -5,6 +5,19 @@ internal object AudioScanPolicy {
     private const val SEVERE = 3
     private const val CRITICAL = 4
 
+    fun stale(known: Set<String>, current: Set<String>, mounted: Set<String>): List<String> {
+        if (current.isEmpty()) return emptyList()
+        return known.filter { path ->
+            if (path in current) return@filter false
+            val volume = when {
+                path.startsWith("/sdcard/") || path.startsWith("/storage/emulated/0/") -> "primary"
+                path.startsWith("/storage/") -> path.removePrefix("/storage/").substringBefore('/')
+                else -> return@filter false
+            }
+            mounted.any { it.equals(volume, true) }
+        }
+    }
+
     fun fingerprint(clips: List<FloatArray>): ByteArray {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
         for (clip in clips) {

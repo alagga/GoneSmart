@@ -126,6 +126,14 @@ internal class ProviderHealth(data: JSONObject = JSONObject()) {
 }
 
 internal object ProviderMonitor {
+    private val preview = ThreadLocal<Boolean>()
+    fun testing() = preview.get() == true
+    fun <T> isolated(block: () -> T): T {
+        val previous = preview.get()
+        preview.set(true)
+        return try { block() } finally { if (previous == null) preview.remove() else preview.set(previous) }
+    }
+
     private val states = RecommendationProvider.entries.associateWith { ProviderHealth() }.toMutableMap()
     private var loaded = false
     private var retry = ""
@@ -187,6 +195,7 @@ internal object ProviderMonitor {
         states.getValue(id).until <= System.currentTimeMillis()
 
     fun <T> timed(id: RecommendationProvider, request: () -> T): T {
+        if (testing()) return request()
         val start = System.nanoTime()
         return try {
             request()
@@ -200,11 +209,11 @@ internal object ProviderMonitor {
     }
 
     @Synchronized fun fail(id: RecommendationProvider, reason: String, seconds: Long = 0) {
-        if (available(id)) states.getValue(id).fail(reason, System.currentTimeMillis(), seconds)
+        if (!testing() && available(id)) states.getValue(id).fail(reason, System.currentTimeMillis(), seconds)
     }
 
     @Synchronized fun success(id: RecommendationProvider) {
-        if (available(id)) states.getValue(id).success()
+        if (!testing() && available(id)) states.getValue(id).success()
     }
 
     @Synchronized fun adapt(base: RecommendationProviderPolicy): RecommendationProviderPolicy =

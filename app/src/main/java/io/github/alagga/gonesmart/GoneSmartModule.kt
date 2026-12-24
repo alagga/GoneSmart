@@ -430,6 +430,10 @@ class GoneSmartModule : XposedModule() {
      */
     private val wrappedRequestReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == SimilarityPreview.ACTION) {
+                previewRequest(context, intent)
+                return
+            }
             if (intent.action == TagAuditLiveLibrary.REQUEST) {
                 TagAuditLiveLibrary.dispatch(context, intent, trackMixAutoDj?.get(), tagAuditExecutor) {
                     trackMixAutoDj?.get()?.let(::readQueueContext)
@@ -455,6 +459,7 @@ class GoneSmartModule : XposedModule() {
         runCatching {
             val filter = IntentFilter(wrappedRequestAction).apply {
                 addAction(TagAuditLiveLibrary.REQUEST)
+                addAction(SimilarityPreview.ACTION)
             }
             if (android.os.Build.VERSION.SDK_INT >= 33) {
                 context.registerReceiver(
@@ -8865,6 +8870,101 @@ class GoneSmartModule : XposedModule() {
         }
     }
 
+    private val previewExecutor = Executors.newSingleThreadExecutor()
+    private val previewActive = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun previewRequest(context: Context, intent: Intent) {
+        val token = remoteSettingsPreferences?.getString(DetailedMatchHistory.TOKEN_KEY, null)
+        if (token.isNullOrBlank() || token != intent.getStringExtra(DetailedMatchHistory.TOKEN_KEY)) return
+        val nonce = intent.getStringExtra("nonce")?.takeIf { it.length == 36 } ?: return
+        fun reply(rows: List<String>) = SimilarityPreview.respond(context, nonce, rows)
+        if (!previewActive.compareAndSet(false, true)) {
+            reply(listOf("Another test is running. Please retry shortly."))
+            return
+        }
+        previewExecutor.execute {
+            try {
+                val owner = trackMixAutoDj?.get()
+                if (owner == null) reply(listOf("Open the GMMP player first."))
+                else reply(ProviderMonitor.isolated { previewRanking(owner, intent) })
+            } catch (e: Exception) {
+                Log.w(TAG, "Similarity test failed: ${e.javaClass.simpleName}")
+                reply(listOf("Could not read recommendations. Refresh GMMP and retry."))
+            } finally { previewActive.set(false) }
+        }
+    }
+
+    private fun previewRanking(owner: Any, intent: Intent): List<String> {
+        val selection = intent.getStringExtra("source")
+        val single = RecommendationProvider.entries.firstOrNull { it.name == selection }
+        if (single == null && selection != "ALL") return listOf("Unknown provider.")
+        val allowed = intent.getStringArrayExtra("enabled").orEmpty().toSet()
+        val base = RecommendationProviderPolicy.from(options)
+        val requested = if (single == null) base.enabledProviders.filter { it.name in allowed }.toSet() else setOf(single)
+        val sources = requested.filterTo(mutableSetOf()) {
+            !RecommendationProviderRegistry.require(it).networkRequired ||
+                (it.name in allowed && base.isEnabled(it) && ProviderMonitor.available(it))
+        }
+        if (sources.isEmpty()) return listOf(single?.let { ProviderMonitor.reason(it).takeIf { s -> s.isNotBlank() } }
+            ?: "Source paused or disabled. Check Smart DJ settings in GMMP.")
+        val policy = if (single == null) ProviderMonitor.adapt(base).copy(enabledProviders = sources)
+            else base.copy(enabledProviders = sources, providerWeights = mapOf(single to 1.0))
+        artistCatalog.ensureLoaded(owner)
+        val library = gmmpLibraryReader.read(owner)
+        val id = intent.getLongExtra("seed", -1)
+        val track = library.firstOrNull { it.track.id == id &&
+            AudioLookup.normalize(it.track.path.orEmpty()) == intent.getStringExtra("path") }?.track
+            ?: return listOf("Song unavailable. Refresh the GMMP catalog.")
+        val seed = RecommendationSeed(track, SeedType.CURRENT, 0)
+        val seeds = listOf(seed)
+        val raw = mutableListOf<RawRecommendationContribution>()
+        fun add(source: RecommendationProvider, row: GmmpLibraryTrack, score: Double) {
+            val t = row.track
+            raw.add(RawRecommendationContribution(source, seed, t.artist ?: return, t.title ?: return,
+                null, score, 1.0, 1.0, policy.weight(source), t.id))
+        }
+        val playlist = RecommendationProvider.LOCAL_PLAYLIST
+        val albums = RecommendationProvider.LOCAL_LIBRARY
+        val audio = RecommendationProvider.LOCAL_AUDIO
+        if (playlist in sources) LocalPlaylistAffinityProvider().collect(owner, seeds, library,
+            policy.playlistSizeWeighting, 60).signals.forEach { add(playlist, it.libraryTrack, it.score) }
+        if (albums in sources) LocalLibraryAffinityProvider().collect(owner, seeds, library, 60)
+            .forEach { add(albums, it.libraryTrack, it.score) }
+        LocalDiscovery().collect(gmmpAppContext, library, seeds, null, policy) {
+            runCatching { readDiscoveryTags(owner) }.getOrDefault(emptyMap())
+        }.forEach { (source, signals) -> signals.forEach { add(source, it.libraryTrack, it.score) } }
+        if (audio in sources) raw += AudioLookup.request(gmmpAppContext,
+            remoteSettingsPreferences?.getString(DetailedMatchHistory.TOKEN_KEY, null),
+            seeds, library, policy.weight(audio), ::seedWeight)
+        if (sources.any { RecommendationProviderRegistry.require(it).networkRequired }) {
+            val metadata = metadataNormalizer.normalize(trackInputResolver.resolve(track).track)
+            raw += collectSeedContributions(1, seed, metadata, library, policy)
+        }
+        val candidates = RecommendationAggregator(metadataNormalizer).aggregate(raw)
+        val matches = LocalLibraryMatcher(metadataNormalizer, trackInputResolver)
+            .match(candidates, library, setOf(id)).sortedByDescending { it.finalScore }
+            .distinctBy { it.libraryTrack.track.id }.take(20)
+        val rows = matches.mapIndexed { i, match ->
+            val t = match.libraryTrack.track
+            val names = match.recommendation.contributions.map { it.provider }.distinct()
+                .joinToString(" + ") { ProviderDashboard.name(it) }
+            "${i+1}. ${t.artist} • ${t.title}\n$names"
+        }
+        if (rows.isEmpty() && single == RecommendationProvider.LOCAL_LISTENING)
+            return listOf("No learned links for this song yet.")
+        val info = "${candidates.size} candidates • ${rows.size} local results shown"
+        return listOf(info) + rows.ifEmpty {
+            candidates.take(20).map { "${it.artist} • ${it.title}\nNot matched in GMMP" }
+        }
+    }
+
+    private fun submitProvider(work: () -> List<RawRecommendationContribution>): Future<List<RawRecommendationContribution>> {
+        val test = ProviderMonitor.testing()
+        return providerExecutor.submit<List<RawRecommendationContribution>> {
+            if (test) ProviderMonitor.isolated(work) else work()
+        }
+    }
+
     private fun collectSeedContributions(
         seedNumber: Int,
         seed: RecommendationSeed,
@@ -8887,7 +8987,7 @@ class GoneSmartModule : XposedModule() {
         if (providerPolicy.isEnabled(RecommendationProvider.LISTENBRAINZ) &&
             ProviderMonitor.available(RecommendationProvider.LISTENBRAINZ)) {
             tasks += RecommendationProvider.LISTENBRAINZ to
-                providerExecutor.submit<List<RawRecommendationContribution>> {
+                submitProvider {
                     collectListenBrainzContributions(
                         completed = { completedRecordings.set(it) },
                         seedNumber = seedNumber,
@@ -8904,7 +9004,7 @@ class GoneSmartModule : XposedModule() {
         if (providerPolicy.isEnabled(RecommendationProvider.LASTFM) &&
             ProviderMonitor.available(RecommendationProvider.LASTFM)) {
             tasks += RecommendationProvider.LASTFM to
-                providerExecutor.submit<List<RawRecommendationContribution>> {
+                submitProvider {
                     collectLastFmContributions(
                         seedNumber = seedNumber,
                         seed = seed,
@@ -8919,7 +9019,7 @@ class GoneSmartModule : XposedModule() {
         if (!broadSearch && !artistFallbackOnly && seedNumber <= 2 &&
             providerPolicy.isEnabled(RecommendationProvider.RECCOBEATS) &&
             ProviderMonitor.available(RecommendationProvider.RECCOBEATS)) {
-            tasks += RecommendationProvider.RECCOBEATS to providerExecutor.submit<List<RawRecommendationContribution>> {
+            tasks += RecommendationProvider.RECCOBEATS to submitProvider {
                 monitored(RecommendationProvider.RECCOBEATS) {
                     discoveryClient.recommendations(metadata).also { rows ->
                         Log.i(TAG, "RECCOBEATS | seed=$seedNumber | results=${rows.size}")

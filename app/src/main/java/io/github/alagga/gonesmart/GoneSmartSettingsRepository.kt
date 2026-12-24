@@ -155,6 +155,11 @@ class GoneSmartSettingsRepository(
         }
     }
 
+    internal fun previewToken(): String? {
+        ensureMatchHistoryToken()
+        return localPreferences.getString(DetailedMatchHistory.TOKEN_KEY, null)?.takeIf { it.isNotBlank() }
+    }
+
     internal fun acceptsDashboard(token: String?): Boolean = MatchHistoryTransportPolicy.accepts(
         true, localPreferences.getString(DetailedMatchHistory.TOKEN_KEY, null), token
     )

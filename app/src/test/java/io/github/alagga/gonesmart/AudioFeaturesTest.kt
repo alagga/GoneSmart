@@ -5,6 +5,16 @@ import org.junit.Test
 import kotlin.math.*
 
 class AudioFeaturesTest {
+    @Test fun cleanupRequiresCompleteNonemptyCatalogAndMountedVolume() {
+        val missing = "/storage/AB12-3456/Music/gone.mp3"
+        val keep = "/storage/AB12-3456/Music/keep.mp3"
+        val known = setOf(missing, keep, "/unknown/file", "/sdcard/Music/a.mp3")
+        val mounted = setOf("ab12-3456")
+        assertTrue(AudioScanPolicy.stale(known, emptySet(), mounted).isEmpty())
+        assertTrue(AudioScanPolicy.stale(known, setOf(keep), emptySet()).isEmpty())
+        assertEquals(listOf(missing), AudioScanPolicy.stale(known, setOf(keep), mounted))
+    }
+
     @Test fun onlyCriticalHeatPausesScanning() {
         for (level in 0..3) assertNull(AudioScanPolicy.pauseReason(level))
         for (level in 4..6) assertNotNull(AudioScanPolicy.pauseReason(level))

@@ -48,6 +48,11 @@ internal class AudioFileAccess(context: Context) {
         return null
     }
 
+    fun hasTreeAccess(path: String): Boolean {
+        val uri = document(path) ?: return false
+        return runCatching { resolver.openFileDescriptor(uri, "r")?.use { true } == true }.getOrDefault(false)
+    }
+
     fun stamp(path: String): String? {
         val file = File(path)
         val size = file.length()

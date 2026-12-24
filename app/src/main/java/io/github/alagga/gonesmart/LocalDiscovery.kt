@@ -126,7 +126,7 @@ internal class LocalDiscovery {
     }
 
     @Synchronized fun collect(context: Context?, library: List<GmmpLibraryTrack>, seeds: List<RecommendationSeed>,
-        session: QueueSessionSnapshot, policy: RecommendationProviderPolicy,
+        session: QueueSessionSnapshot?, policy: RecommendationProviderPolicy,
         loadTags: () -> Map<Long, DiscoveryTags> = { emptyMap() }
     ): Map<RecommendationProvider, List<LibraryAffinitySignal>> {
         val metadata = RecommendationProvider.LOCAL_METADATA
@@ -142,7 +142,10 @@ internal class LocalDiscovery {
             artists.clear()
             return emptyMap()
         }
-        if (learn) observe(context, session)
+        if (learn && session != null) observe(context, session)
+        if (learn && session == null && graph == null) {
+            graph = ListeningGraph(context?.getSharedPreferences("gs_listening_v2", Context.MODE_PRIVATE)?.getString("graph", null))
+        }
         val model = graph ?: ListeningGraph()
         if (snapshot !== library || (tags && artists.isEmpty()) || (!tags && artists.isNotEmpty())) {
             remixers.clear()

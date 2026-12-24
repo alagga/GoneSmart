@@ -197,6 +197,7 @@ class MainActivity : AppCompatActivity() {
     private val statusTicker = object : Runnable {
         override fun run() {
             refreshStatus()
+            updateAudioBadge()
             if (activeTab == Tab.LOGS) {
                 refreshLogs()
             }
@@ -228,6 +229,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         foreground = true
         settingsRepository.synchronizeWithFramework()
+        if (AudioScanWorker.prefs(this).getBoolean("auto", false)) AudioMaintenance.configure(this, true)
         refreshSettingsSwitches()
         refreshStatus()
         val wrappedNotice = WrappedNoticeStore.pending(this)
@@ -389,6 +391,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showTab(tab: Tab) {
+        closeAudioPage?.invoke()
+        closeAudioPage = null
+        audioBadge = null
         activeTab = tab
         providerBadges.clear()
         switches.clear()
@@ -637,9 +642,28 @@ class MainActivity : AppCompatActivity() {
         return scrollPage(container)
     }
 
-    private fun showAudioScan() = AudioPanel().show()
+    private var closeAudioPage: (() -> Unit)? = null
+    private var audioBadge: TextView? = null
+    private fun updateAudioBadge() {
+        val badge = audioBadge ?: return
+        val on = switches[GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED]?.isChecked == true
+        val count = AudioScanWorker.prefs(this).getInt("available", -1)
+        badge.text = when {
+            !on -> "Off"
+            count < 0 -> "On • checking index…"
+            count == 0 -> "On • scan needed"
+            else -> "On • $count indexed"
+        }
+        badge.setTextColor(if (!on) COLOR_TEXT_SECONDARY else if (count > 0) COLOR_GREEN else COLOR_AMBER)
+    }
 
-    private inner class AudioPanel {
+    override fun onDestroy() {
+        closeAudioPage?.invoke()
+        closeAudioPage = null
+        super.onDestroy()
+    }
+
+    private inner class AudioPanel(private val testPage: Boolean) {
         private val app = this@MainActivity
         private val prefs = AudioScanWorker.prefs(app)
         private val worker = androidx.work.WorkManager.getInstance(app)
@@ -647,18 +671,20 @@ class MainActivity : AppCompatActivity() {
         private val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
         private var closed = false
         private var busy = true
-        private var page = 0
-        private var revision = 0
+        private var page = if (testPage) 1 else 0
+        @Volatile private var revision = 0
         private var songs = emptyMap<String, AudioSong>()
         private var indexed = emptySet<String>()
         private var failures = emptyMap<String, String>()
         private var groups = emptyMap<String, Int>()
         private var sizes = ""
+        private var installed = false
+        private var accessChecks = emptyMap<String, Boolean>()
         private fun column() = LinearLayout(app).apply { orientation = LinearLayout.VERTICAL }
         private val body = column()
         private val scroll = ScrollView(app).apply { addView(body) }
-        private val tabs = listOf("Scan", "Similar", "Folders").mapIndexed { i, label ->
-            CompanionActionButtons.tab(app, label) { page = i; render() }.apply {
+        private val tabs = listOf("Scan", "Folders").mapIndexed { i, label ->
+            CompanionActionButtons.tab(app, label) { page = i * 2; render() }.apply {
                 textSize = 13f
                 setPadding(dp(2), 0, dp(2), 0)
             }
@@ -695,6 +721,12 @@ class MainActivity : AppCompatActivity() {
                     }.groupingBy { it }.eachCount()
                     val model = File(noBackupFilesDir, AudioScanWorker.MODEL)
                     val db = getDatabasePath("audio-effnet-v1.db")
+                    val access = AudioFileAccess(app)
+                    val checks = grants.associateWith { id ->
+                        val example = catalog.keys.firstOrNull { AudioTreePath.documentId(id, it) != null }
+                        example != null && access.hasTreeAccess(example)
+                    }
+                    val ready = model.length() == 18027718L
                     val summary = "Model %.1f MB   •   Index %.1f MB".format(model.length()/1e6, db.length()/1e6)
                     runOnUiThread {
                         if (closed) return@runOnUiThread
@@ -702,6 +734,8 @@ class MainActivity : AppCompatActivity() {
                         indexed = known
                         failures = errors
                         groups = folders
+                        installed = ready
+                        accessChecks = checks
                         sizes = summary
                         render()
                     }
@@ -713,7 +747,7 @@ class MainActivity : AppCompatActivity() {
 
         private fun render() {
             revision++
-            tabs.forEachIndexed { i, b -> CompanionActionButtons.styleTab(b, i == page) }
+            tabs.forEachIndexed { i, b -> CompanionActionButtons.styleTab(b, i * 2 == page) }
             body.removeAllViews()
             scroll.scrollTo(0, 0)
             when (page) {
@@ -756,8 +790,18 @@ class MainActivity : AppCompatActivity() {
 
         private fun overview() {
             progress()
-            storageLabel.text = sizes
+            heading("AI MODEL")
+            add(textView("Discogs-EffNet", 19f, COLOR_TEXT, true), 6)
+            if (installed) hint("Downloaded • 18 MB • On device")
+            else add(actionButton("Download model • 18 MB") {
+                AudioScanWorker.schedule(app, false, modelOnly = true)
+            }.apply { isEnabled = !busy })
+            heading("GMMP LIBRARY")
+            val count = if (songs.isEmpty()) indexed.size else indexed.count { it in songs }
+            storageLabel.text = "$count indexed • $sizes"
             add(progressCard)
+            val removed = prefs.getInt("removed", 0)
+            if (removed > 0) hint("$removed removed from the audio index after GMMP sync.")
             if (busy) {
                 add(outlineButton("Stop scan") {
                     worker.cancelUniqueWork(AudioScanWorker.JOB)
@@ -788,11 +832,14 @@ class MainActivity : AppCompatActivity() {
                 text = "Auto-scan new songs"
                 setTextColor(COLOR_TEXT)
                 isChecked = prefs.getBoolean("auto", false)
-                setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("auto", on).apply() }
+                setOnCheckedChangeListener { _, on ->
+                    prefs.edit().putBoolean("auto", on).apply()
+                    AudioMaintenance.configure(app, on)
+                }
             })
-            hint("After the first scan, Local Audio checks for new GMMP songs when making recommendations. Full scan also checks for changed files.")
+            hint("After model download, check daily and when Local Audio detects library changes. GMMP must be running. Full scan also checks changed files.")
             hint("Open GMMP first. You can listen and scan on battery. Scans slow down when hot and pause at critical heat.")
-            hint("First scan downloads Discogs-EffNet by MTG, Universitat Pompeu Fabra (18 MB, CC BY-NC-SA 4.0, non-commercial use). Audio and results stay on this device.")
+            hint("Model download or first scan uses Discogs-EffNet by MTG, Universitat Pompeu Fabra (18 MB, CC BY-NC-SA 4.0, non-commercial use). Audio and results stay on this device.")
             if (!busy && (indexed.isNotEmpty() || File(noBackupFilesDir, AudioScanWorker.MODEL).exists())) {
                 add(CompanionActionButtons.destructive(app, "Delete model and index") {
                     CompanionDialogBuilder(app).setTitle("Delete audio analysis?")
@@ -812,13 +859,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         private fun folders() {
-            hint("Open GMMP and refresh to find music folders. Tap a suggested path, then confirm “Use this folder”. Directly readable files need no extra grant.")
+            hint("For external SD cards, grant read access to each music folder below. Tap Allow, check the exact path in Android and confirm “Use this folder”. Phone storage may already be readable. Only GMMP songs are analyzed.")
             refreshButton()
             val grants = AudioFileAccess.folders(app).associate { it.second to it.first }
             val suggestions = groups.filterKeys { it !in grants }
-            if (suggestions.isNotEmpty()) heading("Suggested folders")
-            suggestions.entries.sortedByDescending { it.value }.take(50).forEach { (id, count) ->
-                add(CompanionActionButtons.selector(app, id.replaceFirst(":", " / ") + "  •  $count") { pick(id) })
+            if (songs.isEmpty()) hint("Open GMMP and refresh to list folders.")
+            if (suggestions.isNotEmpty()) heading("Folders without a saved grant")
+            suggestions.entries.sortedByDescending { it.value }.forEach { (id, count) ->
+                val row = LinearLayout(app).apply { gravity = Gravity.CENTER_VERTICAL }
+                row.addView(textView(id.replaceFirst(":", " / ") + "\n$count songs", 14f, COLOR_TEXT),
+                    LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(outlineButton("Allow") { pick(id) }, LinearLayout.LayoutParams(-2, -2))
+                add(row)
             }
             if (grants.isNotEmpty()) heading("Allowed folders")
             for ((id, uri) in grants) {
@@ -832,68 +884,123 @@ class MainActivity : AppCompatActivity() {
                     load()
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 add(row)
+                val ok = accessChecks[id] == true
+                add(textView(if (ok) "✓ Granted • sample readable" else "Grant saved • access not verified",
+                    13f, if (ok) COLOR_GREEN else COLOR_AMBER), 2)
             }
             add(outlineButton("Choose another folder") { pick(null) })
         }
 
+        private var selectedProvider: RecommendationProvider? = null
+        private var reference: AudioSong? = null
+        private var queryText = ""
+        private var testing = false
+        private fun sourceName() = selectedProvider?.let { ProviderDashboard.name(it) } ?: "Current setup"
+
         private fun similar() {
-            if (songs.isEmpty() || indexed.isEmpty()) {
-                hint(if (indexed.isEmpty()) "Scan some songs first." else "Open GMMP and refresh to load titles for your saved index.")
+            val sources = listOf<RecommendationProvider?>(null) +
+                RecommendationProvider.entries.sortedBy { RecommendationProviderRegistry.require(it).networkRequired }
+            add(CompanionActionButtons.selector(app, sourceName() + "   ▾") {
+                val labels = sources.map { id ->
+                    if (id == null) "Current setup"
+                    else ProviderDashboard.name(id) + if (RecommendationProviderRegistry.require(id).networkRequired) "  ·  Online" else ""
+                }
+                CompanionDialogBuilder(app).setTitle("Recommendation source")
+                    .setItems(labels.toTypedArray()) { _, index ->
+                        selectedProvider = sources[index]
+                        render()
+                    }.show()
+            }.apply { isEnabled = !testing })
+            val source = selectedProvider
+            val online = source?.let { RecommendationProviderRegistry.require(it).networkRequired } == true
+            val policy = RecommendationProviderPolicy.from(settingsRepository.read())
+            if (source == null) hint("One song with your enabled sources and weights. Online sources receive track details. Queue and listening history stay unchanged.")
+            if (source != null && online && !policy.isEnabled(source)) {
+                hint("Enable ${sourceName()} in Smart DJ to allow sharing track details.")
+                return
+            }
+            if (songs.isEmpty()) {
+                hint("Open GMMP, then load the song list. No audio scan required for other providers.")
                 refreshButton()
                 return
             }
+            if (busy) hint("Scan in progress • using the latest available GMMP catalog.")
+            val picked = reference
+            if (picked != null) {
+                heading("REFERENCE SONG")
+                add(textView(picked.label, 16f, COLOR_TEXT, true))
+                add(outlineButton("Change song") { reference = null; render() }.apply { isEnabled = !testing })
+                val results = column()
+                val run = actionButton("Test similarity") {
+                    testing = true
+                    render()
+                }
+                if (!testing) add(run)
+                add(results)
+                if (!testing) return
+                val token = revision
+                val catalog = songs
+                results.addView(textView("Finding similar songs…", 14f, COLOR_ACCENT))
+                executor.execute {
+                    val start = System.nanoTime()
+                    val rows = runCatching {
+                        if (source == RecommendationProvider.LOCAL_AUDIO) {
+                            AudioIndex(app).use { db ->
+                                if (picked.path !in db.stamps()) listOf("Scan this song in Local Audio first.")
+                                else {
+                                    val hits = db.neighbors(listOf(picked.path), 60, catalog.keys)[picked.path].orEmpty()
+                                        .filterNot { catalog[it.path]?.label.equals(picked.label, true) }
+                                        .distinctBy { catalog[it.path]?.label?.lowercase() }.take(20)
+                                    listOf("${hits.size} audio matches") +
+                                        hits.map { "${(it.score * 100).toInt()}%   ${catalog[it.path]?.label}" }
+                                }
+                            }
+                        } else SimilarityPreview.request(applicationContext, picked, source)
+                    }.getOrElse { listOf("Test unavailable. Open GMMP and retry.") }
+                    val ms = (System.nanoTime() - start) / 1000000
+                    runOnUiThread {
+                        if (closed || token != revision) return@runOnUiThread
+                        testing = false
+                        render()
+                        heading("RESULTS  •  $ms ms")
+                        rows.forEachIndexed { index, label ->
+                            add(textView(label, 14f, if (index == 0) COLOR_TEXT_SECONDARY else COLOR_TEXT))
+                            if (index > 0 && source == RecommendationProvider.LOCAL_AUDIO)
+                                add(bar().apply { progress = label.substringBefore('%').toIntOrNull() ?: 0 }, 3)
+                            else if (index > 0) add(divider(), 8)
+                        }
+                    }
+                }
+                return
+            }
             val search = android.widget.EditText(app).apply {
-                hint = "Artist or song title"
+                hint = "Search GMMP by artist or title"
                 setTextColor(COLOR_TEXT)
                 setHintTextColor(COLOR_TEXT_SECONDARY)
                 setSingleLine()
+                setText(queryText)
             }
             add(search)
             val results = column()
             add(results)
-            fun find(song: AudioSong) {
-                val token = ++revision
-                search.clearFocus()
-                getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(search.windowToken, 0)
-                results.removeAllViews()
-                results.addView(textView(song.label, 16f, COLOR_ACCENT, true))
-                val catalog = songs
-                val info = textView("Searching…", 13f, COLOR_TEXT_SECONDARY)
-                results.addView(info)
-                executor.execute {
-                    val start = System.nanoTime()
-                    val hits = runCatching {
-                        AudioIndex(app).use { it.neighbors(listOf(song.path), 60, catalog.keys) }[song.path].orEmpty()
-                            .filterNot { catalog[it.path]?.label.equals(song.label, true) }
-                            .distinctBy { catalog[it.path]?.label?.lowercase() }.take(20)
-                    }.getOrNull()
-                    val ms = (System.nanoTime() - start) / 1000000
-                    runOnUiThread {
-                        if (closed || token != revision) return@runOnUiThread
-                        info.text = if (hits == null) "Search failed. Try again." else "${hits.size} matches • $ms ms"
-                        hits?.forEach { hit ->
-                            val percent = (hit.score * 100).toInt()
-                            results.addView(verticalGap(12))
-                            results.addView(textView("$percent%   ${catalog[hit.path]?.label}", 14f, COLOR_TEXT))
-                            results.addView(bar().apply { progress = percent })
-                        }
-                    }
-                }
-            }
             fun filter(query: String) {
+                queryText = query
                 val token = ++revision
                 val catalog = songs
-                val known = indexed
                 executor.execute {
                     if (token != revision) return@execute
-                    val choices = catalog.values.asSequence().filter { it.path in known && it.label.contains(query, true) }.take(30).toList()
+                    val choices = catalog.values.asSequence().filter { it.label.contains(query, true) }.take(40).toList()
                     runOnUiThread {
                         if (closed || token != revision) return@runOnUiThread
                         results.removeAllViews()
-                        results.addView(textView(if (choices.isEmpty()) "No indexed songs found" else "Tap a song to compare", 13f, COLOR_TEXT_SECONDARY))
+                        results.addView(textView(if (choices.isEmpty()) "No songs found" else "Choose a reference song", 13f, COLOR_TEXT_SECONDARY))
                         choices.forEach { song ->
                             results.addView(verticalGap(6))
-                            results.addView(CompanionActionButtons.selector(app, song.label) { find(song) })
+                            results.addView(CompanionActionButtons.selector(app, song.label) {
+                                getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(search.windowToken, 0)
+                                reference = song
+                                render()
+                            })
                         }
                     }
                 }
@@ -903,17 +1010,22 @@ class MainActivity : AppCompatActivity() {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             })
-            filter("")
+            filter(queryText)
+            refreshButton()
         }
 
         fun show() {
             val root = column().apply {
                 setPadding(dp(16), dp(6), dp(16), dp(10))
-                addView(CompanionActionButtons.row(app, *tabs.toTypedArray()))
-                addView(scroll, LinearLayout.LayoutParams(-1, -2, 1f))
+                addView(CompanionActionButtons.selector(app, if (testPage) "‹   Test similarity" else "‹   Local Audio") {
+                    showTab(Tab.SMART)
+                })
+                addView(verticalGap(10))
+                if (!testPage) addView(CompanionActionButtons.row(app, *tabs.toTypedArray()))
+                addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
             }
-            val dialog = CompanionDialogBuilder(app).setTitle("Audio similarity • beta")
-                .setView(root).setPositiveButton("Close", null).show()
+            contentHost.removeAllViews()
+            contentHost.addView(root)
             refreshAudioFolders = { load() }
             val updates = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> progress() }
             prefs.registerOnSharedPreferenceChangeListener(updates)
@@ -921,14 +1033,25 @@ class MainActivity : AppCompatActivity() {
             val observer = androidx.lifecycle.Observer<List<androidx.work.WorkInfo>> { entries ->
                 val active = entries.any { !it.state.isFinished }
                 if (initial || busy != active) {
+                    val first = initial
                     initial = false
                     busy = active
-                    load()
+                    if (!testing && (!testPage || reference == null)) {
+                        if (first && !active && (testPage || !prefs.contains("catalog"))) {
+                            hint("Reading GMMP songs…")
+                            AudioScanWorker.schedule(app, false, catalogOnly = true)
+                        } else load()
+                    }
                 }
             }
             jobs.observe(app, observer)
-            dialog.setOnDismissListener {
+            val back = object : androidx.activity.OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() { showTab(Tab.SMART) }
+            }
+            onBackPressedDispatcher.addCallback(app, back)
+            closeAudioPage = {
                 closed = true
+                back.remove()
                 jobs.removeObserver(observer)
                 executor.shutdownNow()
                 refreshAudioFolders = null
@@ -969,10 +1092,10 @@ class MainActivity : AppCompatActivity() {
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, "A", "Local Library", "Use related albums and folders.", COLOR_GREEN))
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED, "M", "Local Metadata", "Use artists, remixes and composers.", COLOR_GREEN))
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED, "L", "Local Listening", "Learn from individual queue additions on this device. Playlist order is ignored.", COLOR_GREEN))
-            add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED, "♫", "Local Audio", "Use sound similarity from scanned music. Run a scan below first.", COLOR_GREEN))
+            add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED, "♫", "Local Audio", "Model, scan and SD card access  ›", COLOR_GREEN))
         }, custom))
         container.addView(verticalGap(10))
-        container.addView(outlineButton("Audio similarity • scan and results") { showAudioScan() })
+        container.addView(outlineButton("Test similarity") { AudioPanel(true).show() })
         container.addView(verticalGap(16))
         container.addView(sectionTitle("ONLINE SOURCES"))
         container.addView(settingGroup(listOf(
@@ -1740,6 +1863,18 @@ class MainActivity : AppCompatActivity() {
                 labels.addView(badge)
             }
         }
+        if (spec.key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED) {
+            audioBadge = textView("", 13f, COLOR_GREEN, true).also { labels.addView(it) }
+            row.setOnClickListener { AudioPanel(false).show() }
+            val prefs = AudioScanWorker.prefs(this)
+            if (!prefs.contains("available")) Thread {
+                val n = runCatching { AudioIndex(applicationContext).use { db ->
+                    android.database.DatabaseUtils.queryNumEntries(db.readableDatabase, "vectors").toInt()
+                } }.getOrNull() ?: return@Thread
+                if (!prefs.contains("available")) prefs.edit().putInt("available", n).apply()
+                runOnUiThread { updateAudioBadge() }
+            }.start()
+        }
         row.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val switch = SwitchMaterial(this).apply {
             buttonTintList = null
@@ -1782,6 +1917,7 @@ class MainActivity : AppCompatActivity() {
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED, options.localMetadataProviderEnabled)
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED, options.localListeningProviderEnabled)
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED, options.localAudioProviderEnabled)
+        updateAudioBadge()
         setSwitch(GoneSmartSettingsKeys.KEY_PROVIDER_RECCOBEATS_ENABLED, options.reccoBeatsProviderEnabled)
         refreshProviderWeightAvailability(options)
         refreshPlaylistSizeWeightingAvailability(options)
@@ -1926,6 +2062,7 @@ class MainActivity : AppCompatActivity() {
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED ||
             key == GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED
         ) {
+            updateAudioBadge()
             refreshProviderWeightAvailability()
             if (key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_PLAYLIST_ENABLED) {
                 refreshPlaylistSizeWeightingAvailability()
