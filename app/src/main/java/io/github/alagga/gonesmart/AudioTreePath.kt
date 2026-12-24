@@ -7,6 +7,22 @@ internal object AudioTreePath {
         it.isNotEmpty() && it != "." && it != ".." && '\u0000' !in it
     }
 
+    fun suggest(path: String): String? {
+        val (volume, relative) = when {
+            path.startsWith("/storage/emulated/0/") -> "primary" to path.removePrefix("/storage/emulated/0/")
+            path.startsWith("/sdcard/") -> "primary" to path.removePrefix("/sdcard/")
+            path.startsWith("/storage/") -> path.removePrefix("/storage/").let {
+                it.substringBefore('/') to it.substringAfter('/', "")
+            }
+            else -> return null
+        }
+        if (!validPath(relative) || !validPath(volume) || ':' in volume || volume == "emulated") return null
+        val parts = relative.split('/')
+        val depth = if (parts.first().equals("Download", true)) 2 else 1
+        if (parts.size <= depth || parts.first().equals("Android", true)) return null
+        return volume + ":" + parts.take(depth).joinToString("/")
+    }
+
     fun documentId(treeId: String, path: String): String? {
         val volume = treeId.substringBefore(':')
         val root = treeId.substringAfter(':', "")

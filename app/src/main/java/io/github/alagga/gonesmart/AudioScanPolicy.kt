@@ -5,14 +5,24 @@ internal object AudioScanPolicy {
     private const val SEVERE = 3
     private const val CRITICAL = 4
 
+    fun fingerprint(clips: List<FloatArray>): ByteArray {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        for (clip in clips) {
+            val buffer = java.nio.ByteBuffer.allocate(4 + clip.size * 4)
+            buffer.putInt(clip.size)
+            buffer.asFloatBuffer().put(clip)
+            digest.update(buffer.array())
+        }
+        return digest.digest()
+    }
+
     fun threadCount(thermal: Int) = if (thermal >= SEVERE) 1 else 2
 
     fun restMs(thermal: Int, activeMs: Long): Long =
         if (thermal == SEVERE) activeMs.coerceIn(100L, 2000L) else 0L
 
-    fun pauseReason(full: Boolean, playback: Boolean, thermal: Int): String? = when {
+    fun pauseReason(thermal: Int): String? = when {
         thermal >= CRITICAL -> "Cooling down (level $thermal)"
-        full && playback -> "Waiting for playback to stop"
         else -> null
     }
 }

@@ -39,6 +39,7 @@ internal object AudioLookup {
             } catch (_: Exception) {
                 Log.w("GoneSmart", "Audio index unavailable")
             } finally { pending.finish() }
+            runCatching { AudioScanWorker.checkForNew(context, intent.getIntExtra("catalogSize", 0)) }
         }
     }
 
@@ -49,6 +50,7 @@ internal object AudioLookup {
         if (inputs.isEmpty()) return emptyList()
         val intent = Intent(ACTION).setClassName(BuildConfig.APPLICATION_ID, GoneSmartEventReceiver::class.java.name)
             .putExtra(DetailedMatchHistory.TOKEN_KEY, token)
+            .putExtra("catalogSize", library.size)
             .putExtra("seeds", inputs.map { it.second }.toTypedArray())
         val latch = CountDownLatch(1)
         var response: Bundle? = null
@@ -58,8 +60,8 @@ internal object AudioLookup {
                 latch.countDown()
             }
         }, Handler(Looper.getMainLooper()), 0, null, null)
-        if (!latch.await(1200, TimeUnit.MILLISECONDS)) {
-            Log.w("GoneSmart", "LOCAL AUDIO | lookup deadline")
+        if (!latch.await(3000, TimeUnit.MILLISECONDS)) {
+            Log.w("GoneSmart", "LOCAL AUDIO | lookup deadline 3000 ms")
             return emptyList()
         }
         val reply = response ?: return emptyList()

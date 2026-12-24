@@ -415,12 +415,15 @@ internal object TagAuditLiveLibrary {
                     if(batchCount++>0) batch.append(',')
                     batch.append(row)
                 }
-                // Reuse the read-only, nonce-bound compact transport without artist joins or ID3 reads.
+                // Reuse the read-only, nonce-bound compact transport with display labels but no ID3 reads.
                 val pathsOnly = compact && intent.getBooleanExtra("audioPaths", false)
                 val sql = if (pathsOnly) """
-                    SELECT song_id, track_uri, '' AS track_name, '' AS artist, '' AS album,
+                    SELECT t.song_id, t.track_uri, t.track_name,
+                           (SELECT GROUP_CONCAT(a.artist, '; ') FROM artist_tracks l
+                            JOIN artists a ON a.artist_id=l.artist_id WHERE l.song_id=t.song_id) AS artist,
+                           '' AS album,
                            '' AS genre, '' AS albumartist, '' AS composer, 0 AS track_year
-                    FROM tracks WHERE track_placeholder = 0 AND track_uri IS NOT NULL
+                    FROM tracks t WHERE track_placeholder = 0 AND track_uri IS NOT NULL
                     ORDER BY song_id
                 """.trimIndent() else GmmpLibraryReader.TAG_AUDIT_LIBRARY_QUERY.trimIndent() +
                     if(testOnly) " AND t.track_uri LIKE '%/Tests/%.mp3'" else ""

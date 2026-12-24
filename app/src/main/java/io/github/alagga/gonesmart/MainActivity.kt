@@ -125,9 +125,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var scanMissingAudio = false
     private var scanAllAudio = false
     private val musicAccess = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) AudioScanWorker.schedule(this, scanAllAudio)
+        if (allowed) AudioScanWorker.schedule(this, scanAllAudio, missing = scanMissingAudio)
         else Toast.makeText(this, "Allow the music folder, then retry.", Toast.LENGTH_LONG).show()
     }
 
@@ -636,87 +637,292 @@ class MainActivity : AppCompatActivity() {
         return scrollPage(container)
     }
 
-    private fun showAudioScan() {
-        val prefs = AudioScanWorker.prefs(this)
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(6), dp(20), dp(12))
-        }
-        val progress = textView("", 14f, COLOR_ACCENT, true)
-        val example = textView("", 13f, COLOR_TEXT_SECONDARY)
-        fun refresh() {
-            progress.text = prefs.getString("status", "No audio indexed yet")
-            example.text = prefs.getString("example", "")
-        }
-        refresh()
-        val updates = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refresh() }
-        box.addView(progress)
-        box.addView(verticalGap(10))
-        box.addView(textView("Open GMMP first. For SD card music, allow each music folder once. Only songs listed in GMMP are read.", 14f, COLOR_TEXT_SECONDARY))
-        box.addView(verticalGap(8))
-        val folders = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun refreshFolders() {
-            folders.removeAllViews()
-            for ((uri, id) in AudioFileAccess.folders(this)) {
-                val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-                row.addView(textView(id.replaceFirst(":", " / "), 13f, COLOR_TEXT_SECONDARY),
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                row.addView(outlineButton("Remove") {
-                    runCatching { AudioFileAccess.revoke(this, uri) }
-                        .onFailure { Toast.makeText(this, "Could not remove access.", Toast.LENGTH_SHORT).show() }
-                    refreshFolders()
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                folders.addView(row)
-                folders.addView(verticalGap(6))
+    private fun showAudioScan() = AudioPanel().show()
+
+    private inner class AudioPanel {
+        private val app = this@MainActivity
+        private val prefs = AudioScanWorker.prefs(app)
+        private val worker = androidx.work.WorkManager.getInstance(app)
+        private val jobs = worker.getWorkInfosForUniqueWorkLiveData(AudioScanWorker.JOB)
+        private val executor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        private var closed = false
+        private var busy = true
+        private var page = 0
+        private var revision = 0
+        private var songs = emptyMap<String, AudioSong>()
+        private var indexed = emptySet<String>()
+        private var failures = emptyMap<String, String>()
+        private var groups = emptyMap<String, Int>()
+        private var sizes = ""
+        private fun column() = LinearLayout(app).apply { orientation = LinearLayout.VERTICAL }
+        private val body = column()
+        private val scroll = ScrollView(app).apply { addView(body) }
+        private val tabs = listOf("Scan", "Similar", "Folders").mapIndexed { i, label ->
+            CompanionActionButtons.tab(app, label) { page = i; render() }.apply {
+                textSize = 13f
+                setPadding(dp(2), 0, dp(2), 0)
             }
         }
-        refreshFolders()
-        refreshAudioFolders = ::refreshFolders
-        box.addView(folders)
-        box.addView(outlineButton("Allow music folder") {
-            try {
-                audioFolderPicker.launch(null)
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(this, "Android folder picker unavailable.", Toast.LENGTH_LONG).show()
+        private val status = textView("", 15f, COLOR_ACCENT, true)
+        private val details = textView("", 13f, COLOR_TEXT_SECONDARY)
+        private fun bar() = android.widget.ProgressBar(app, null, android.R.attr.progressBarStyleHorizontal).apply {
+            progressTintList = ColorStateList.valueOf(COLOR_ACCENT)
+            max = 100
+        }
+        private val meter = bar()
+        private fun add(view: View, space: Int = 10) {
+            body.addView(verticalGap(space))
+            body.addView(view)
+        }
+        private fun hint(label: String) = add(textView(label, 13f, COLOR_TEXT_SECONDARY))
+        private fun heading(label: String) = add(textView(label, 14f, COLOR_ACCENT, true), 16)
+
+        private fun progress() {
+            status.text = prefs.getString("status", "Open GMMP to get started")
+            details.text = prefs.getString("progress", "")
+            meter.visibility = if (details.text.isEmpty()) View.GONE else View.VISIBLE
+            meter.progress = prefs.getInt("done", 0) * 100 / prefs.getInt("total", 1).coerceAtLeast(1)
+        }
+
+        private fun load() {
+            val grants = AudioFileAccess.folders(app).map { it.second }
+            executor.execute {
+                try {
+                    val catalog = AudioCatalog.read(app).associateBy { it.path }
+                    val (known, errors) = AudioIndex(app).use { it.stamps().keys to it.failures() }
+                    val folders = catalog.keys.mapNotNull { path ->
+                        grants.firstOrNull { AudioTreePath.documentId(it, path) != null } ?: AudioTreePath.suggest(path)
+                    }.groupingBy { it }.eachCount()
+                    val model = File(noBackupFilesDir, AudioScanWorker.MODEL)
+                    val db = getDatabasePath("audio-effnet-v1.db")
+                    val summary = "Model %.1f MB   •   Index %.1f MB".format(model.length()/1e6, db.length()/1e6)
+                    runOnUiThread {
+                        if (closed) return@runOnUiThread
+                        songs = catalog
+                        indexed = known
+                        failures = errors
+                        groups = folders
+                        sizes = summary
+                        render()
+                    }
+                } catch (_: Exception) {
+                    runOnUiThread { if (!closed) hint("Could not read the audio index. Reopen this panel to retry.") }
+                }
             }
-        })
-        box.addView(verticalGap(10))
-        box.addView(textView("Test up to 200 songs even during playback. Full scans need charging and pause during playback. Both slow down when hot and pause at critical heat.", 14f, COLOR_TEXT_SECONDARY))
-        box.addView(verticalGap(10))
-        box.addView(textView("First scan downloads Discogs-EffNet from MTG, Universitat Pompeu Fabra (18 MB, CC BY-NC-SA 4.0, non-commercial use). Audio and results stay on this device. Enable Local Audio to use matches.", 13f, COLOR_TEXT_SECONDARY))
-        fun scan(all: Boolean) {
+        }
+
+        private fun render() {
+            revision++
+            tabs.forEachIndexed { i, b -> CompanionActionButtons.styleTab(b, i == page) }
+            body.removeAllViews()
+            scroll.scrollTo(0, 0)
+            when (page) {
+                0 -> overview()
+                1 -> similar()
+                else -> folders()
+            }
+        }
+
+        private fun scan(all: Boolean, missing: Boolean = false) {
             scanAllAudio = all
+            scanMissingAudio = missing
             val permission = if (android.os.Build.VERSION.SDK_INT >= 33)
                 android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
-            if (AudioFileAccess.folders(this).isNotEmpty() ||
+            if (AudioFileAccess.folders(app).isNotEmpty() ||
                 checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED)
-                AudioScanWorker.schedule(this, all)
+                AudioScanWorker.schedule(app, all, missing = missing)
             else musicAccess.launch(permission)
         }
-        box.addView(verticalGap(14))
-        box.addView(actionButton("Test 200 songs") { scan(false) })
-        box.addView(verticalGap(8))
-        box.addView(outlineButton("Scan full library") { scan(true) })
-        box.addView(verticalGap(8))
-        box.addView(outlineButton("Stop scan") {
-            androidx.work.WorkManager.getInstance(this).cancelUniqueWork(AudioScanWorker.JOB)
-            prefs.edit().putString("status", "Stopped • saved songs kept").apply()
-        })
-        box.addView(verticalGap(8))
-        box.addView(CompanionActionButtons.destructive(this, "Delete model and index") {
-            CompanionDialogBuilder(this).setTitle("Delete audio analysis?")
-                .setMessage("Stop scanning and remove the downloaded model and saved results. Your music is untouched.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete") { _, _ -> AudioScanWorker.schedule(this, false, clear = true) }.show()
-        })
-        box.addView(verticalGap(12))
-        box.addView(example)
-        val dialog = CompanionDialogBuilder(this).setTitle("Audio similarity • beta")
-            .setView(ScrollView(this).apply { addView(box) }).setPositiveButton("Close", null).show()
-        prefs.registerOnSharedPreferenceChangeListener(updates)
-        dialog.setOnDismissListener {
-            refreshAudioFolders = null
-            prefs.unregisterOnSharedPreferenceChangeListener(updates)
+
+        private fun refreshButton() {
+            add(outlineButton("Refresh from GMMP") {
+                AudioScanWorker.schedule(app, false, catalogOnly = true)
+            }.apply { isEnabled = !busy })
+        }
+
+        private fun overview() {
+            progress()
+            val summary = column().apply {
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                addView(status)
+                addView(meter)
+                addView(details)
+                addView(verticalGap(8))
+                addView(textView(sizes, 13f, COLOR_TEXT_SECONDARY))
+            }
+            add(card().apply { addView(summary) })
+            if (busy) {
+                add(outlineButton("Stop scan") {
+                    worker.cancelUniqueWork(AudioScanWorker.JOB)
+                    prefs.edit().putString("status", "Stopped • saved songs kept").apply()
+                })
+            } else {
+                if (indexed.isNotEmpty()) add(actionButton("Scan missing & retry") { scan(true, true) })
+                add(CompanionActionButtons.row(app,
+                    outlineButton("Test 200") { scan(false) },
+                    outlineButton("Full scan") { scan(true) }))
+            }
+            if (failures.isNotEmpty()) {
+                heading("Skipped songs • ${failures.size}")
+                val list = column()
+                add(outlineButton("Show details") {
+                    if (list.childCount > 0) list.removeAllViews() else {
+                        failures.entries.take(50).forEach { (path, reason) ->
+                            list.addView(textView(songs[path]?.label ?: File(path).name, 14f, COLOR_TEXT, true))
+                            list.addView(textView("$reason\n$path", 12f, COLOR_TEXT_SECONDARY))
+                            list.addView(verticalGap(8))
+                        }
+                        if (failures.size > 50) list.addView(textView("Showing first 50", 12f, COLOR_TEXT_SECONDARY))
+                    }
+                })
+                add(list, 0)
+            }
+            add(SwitchMaterial(app).apply {
+                text = "Auto-scan new songs"
+                setTextColor(COLOR_TEXT)
+                isChecked = prefs.getBoolean("auto", false)
+                setOnCheckedChangeListener { _, on -> prefs.edit().putBoolean("auto", on).apply() }
+            })
+            hint("After the first scan, Local Audio checks for new GMMP songs when making recommendations. Full scan also checks for changed files.")
+            hint("Open GMMP first. You can listen and scan on battery. Scans slow down when hot and pause at critical heat.")
+            hint("First scan downloads Discogs-EffNet by MTG, Universitat Pompeu Fabra (18 MB, CC BY-NC-SA 4.0, non-commercial use). Audio and results stay on this device.")
+            if (!busy && (indexed.isNotEmpty() || File(noBackupFilesDir, AudioScanWorker.MODEL).exists())) {
+                add(CompanionActionButtons.destructive(app, "Delete model and index") {
+                    CompanionDialogBuilder(app).setTitle("Delete audio analysis?")
+                        .setMessage("Remove the model, catalog and saved results. Your music is untouched.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete") { _, _ -> AudioScanWorker.schedule(app, false, clear = true) }.show()
+                }, 18)
+            }
+        }
+
+        private fun pick(id: String?) {
+            val target = id?.let { android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", it) }
+            try { audioFolderPicker.launch(target) }
+            catch (_: ActivityNotFoundException) {
+                Toast.makeText(app, "Android folder picker unavailable.", Toast.LENGTH_LONG).show()
+            }
+        }
+
+        private fun folders() {
+            hint("Open GMMP and refresh to find music folders. Tap a suggested path, then confirm “Use this folder”. Directly readable files need no extra grant.")
+            refreshButton()
+            val grants = AudioFileAccess.folders(app).associate { it.second to it.first }
+            val suggestions = groups.filterKeys { it !in grants }
+            if (suggestions.isNotEmpty()) heading("Suggested folders")
+            suggestions.entries.sortedByDescending { it.value }.take(50).forEach { (id, count) ->
+                add(CompanionActionButtons.selector(app, id.replaceFirst(":", " / ") + "  •  $count") { pick(id) })
+            }
+            if (grants.isNotEmpty()) heading("Allowed folders")
+            for ((id, uri) in grants) {
+                val row = LinearLayout(app).apply { gravity = Gravity.CENTER_VERTICAL }
+                val count = groups[id]?.let { "  •  $it songs" }.orEmpty()
+                row.addView(textView(id.replaceFirst(":", " / ") + count, 13f, COLOR_TEXT),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(outlineButton("Remove") {
+                    runCatching { AudioFileAccess.revoke(app, uri) }
+                        .onFailure { Toast.makeText(app, "Could not remove access.", Toast.LENGTH_SHORT).show() }
+                    load()
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                add(row)
+            }
+            add(outlineButton("Choose another folder") { pick(null) })
+        }
+
+        private fun similar() {
+            if (songs.isEmpty() || indexed.isEmpty()) {
+                hint(if (indexed.isEmpty()) "Scan some songs first." else "Open GMMP and refresh to load titles for your saved index.")
+                refreshButton()
+                return
+            }
+            val search = android.widget.EditText(app).apply {
+                hint = "Artist or song title"
+                setTextColor(COLOR_TEXT)
+                setHintTextColor(COLOR_TEXT_SECONDARY)
+                setSingleLine()
+            }
+            add(search)
+            val results = column()
+            add(results)
+            fun find(song: AudioSong) {
+                val token = ++revision
+                search.clearFocus()
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(search.windowToken, 0)
+                results.removeAllViews()
+                results.addView(textView(song.label, 16f, COLOR_ACCENT, true))
+                val catalog = songs
+                val info = textView("Searching…", 13f, COLOR_TEXT_SECONDARY)
+                results.addView(info)
+                executor.execute {
+                    val start = System.nanoTime()
+                    val hits = runCatching {
+                        AudioIndex(app).use { it.neighbors(listOf(song.path), 60, catalog.keys) }[song.path].orEmpty()
+                            .filterNot { catalog[it.path]?.label.equals(song.label, true) }
+                            .distinctBy { catalog[it.path]?.label?.lowercase() }.take(20)
+                    }.getOrNull()
+                    val ms = (System.nanoTime() - start) / 1000000
+                    runOnUiThread {
+                        if (closed || token != revision) return@runOnUiThread
+                        info.text = if (hits == null) "Search failed. Try again." else "${hits.size} matches • $ms ms"
+                        hits?.forEach { hit ->
+                            val percent = (hit.score * 100).toInt()
+                            results.addView(verticalGap(12))
+                            results.addView(textView("$percent%   ${catalog[hit.path]?.label}", 14f, COLOR_TEXT))
+                            results.addView(bar().apply { progress = percent })
+                        }
+                    }
+                }
+            }
+            fun filter(query: String) {
+                val token = ++revision
+                val catalog = songs
+                val known = indexed
+                executor.execute {
+                    if (token != revision) return@execute
+                    val choices = catalog.values.asSequence().filter { it.path in known && it.label.contains(query, true) }.take(30).toList()
+                    runOnUiThread {
+                        if (closed || token != revision) return@runOnUiThread
+                        results.removeAllViews()
+                        results.addView(textView(if (choices.isEmpty()) "No indexed songs found" else "Tap a song to compare", 13f, COLOR_TEXT_SECONDARY))
+                        choices.forEach { song ->
+                            results.addView(verticalGap(6))
+                            results.addView(CompanionActionButtons.selector(app, song.label) { find(song) })
+                        }
+                    }
+                }
+            }
+            search.addTextChangedListener(object : android.text.TextWatcher {
+                override fun afterTextChanged(s: android.text.Editable?) { filter(s.toString().trim()) }
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            })
+            filter("")
+        }
+
+        fun show() {
+            val root = column().apply {
+                setPadding(dp(16), dp(6), dp(16), dp(10))
+                addView(CompanionActionButtons.row(app, *tabs.toTypedArray()))
+                addView(scroll, LinearLayout.LayoutParams(-1, -2, 1f))
+            }
+            val dialog = CompanionDialogBuilder(app).setTitle("Audio similarity • beta")
+                .setView(root).setPositiveButton("Close", null).show()
+            refreshAudioFolders = { load() }
+            val updates = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> progress() }
+            prefs.registerOnSharedPreferenceChangeListener(updates)
+            val observer = androidx.lifecycle.Observer<List<androidx.work.WorkInfo>> { entries ->
+                val active = entries.any { !it.state.isFinished }
+                if (busy != active) { busy = active; load() }
+            }
+            jobs.observe(app, observer)
+            load()
+            dialog.setOnDismissListener {
+                closed = true
+                jobs.removeObserver(observer)
+                executor.shutdownNow()
+                refreshAudioFolders = null
+                prefs.unregisterOnSharedPreferenceChangeListener(updates)
+            }
         }
     }
 

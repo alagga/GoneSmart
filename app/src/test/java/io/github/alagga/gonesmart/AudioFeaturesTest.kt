@@ -5,15 +5,23 @@ import org.junit.Test
 import kotlin.math.*
 
 class AudioFeaturesTest {
-    @Test fun benchmarkAllowsPlaybackAndSevereThrottling() {
-        for (thermal in 0..3) {
-            assertNull(AudioScanPolicy.pauseReason(false, true, thermal))
-            assertNull(AudioScanPolicy.pauseReason(true, false, thermal))
-            assertNotNull(AudioScanPolicy.pauseReason(true, true, thermal))
-        }
-        for (thermal in 4..6) for (full in listOf(false, true)) {
-            assertNotNull(AudioScanPolicy.pauseReason(full, false, thermal))
-        }
+    @Test fun onlyCriticalHeatPausesScanning() {
+        for (level in 0..3) assertNull(AudioScanPolicy.pauseReason(level))
+        for (level in 4..6) assertNotNull(AudioScanPolicy.pauseReason(level))
+    }
+
+    @Test fun unchangedDecodedAudioReusesFingerprint() {
+        val clips = listOf(floatArrayOf(.2f, .4f), floatArrayOf(.1f))
+        val digest = AudioScanPolicy.fingerprint(clips)
+        assertArrayEquals(digest, AudioScanPolicy.fingerprint(clips.map { it.clone() }))
+        assertFalse(digest.contentEquals(AudioScanPolicy.fingerprint(clips.reversed())))
+    }
+
+    @Test fun folderHintsRespectVolumeAndDownloadRestrictions() {
+        assertEquals("BCCF-3397:Download/Musik", AudioTreePath.suggest("/storage/BCCF-3397/Download/Musik/A/b.mp3"))
+        assertEquals("primary:Music", AudioTreePath.suggest("/storage/emulated/0/Music/A/b.mp3"))
+        assertNull(AudioTreePath.suggest("/sdcard/Download/song.mp3"))
+        assertNull(AudioTreePath.suggest("/storage/BCCF-3397/../x.mp3"))
     }
 
     @Test fun reducedSpeedIsBoundedAndRecoversAfterCooling() {

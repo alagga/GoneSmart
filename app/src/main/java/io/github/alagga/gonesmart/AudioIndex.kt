@@ -6,11 +6,30 @@ import android.database.sqlite.SQLiteOpenHelper
 import java.util.PriorityQueue
 
 /** Private database. Only the companion opens it. The model never runs during lookups. */
-internal class AudioIndex(context: Context) : SQLiteOpenHelper(context, "audio-effnet-v1.db", null, 1) {
+internal class AudioIndex(context: Context) : SQLiteOpenHelper(context, "audio-effnet-v1.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE vectors(path TEXT PRIMARY KEY, stamp TEXT NOT NULL, v BLOB NOT NULL, norm REAL NOT NULL)")
+        onUpgrade(db, 1, 2)
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        db.execSQL("ALTER TABLE vectors ADD COLUMN digest BLOB")
+        db.execSQL("CREATE TABLE failures(path TEXT PRIMARY KEY, reason TEXT NOT NULL)")
+    }
+
+    fun failures(): Map<String, String> = buildMap {
+        readableDatabase.rawQuery("SELECT path,reason FROM failures", null).use {
+            while (it.moveToNext()) put(it.getString(0), it.getString(1))
+        }
+    }
+
+    fun failed(path: String, reason: String) {
+        writableDatabase.execSQL("INSERT OR REPLACE INTO failures VALUES (?,?)", arrayOf(path, reason))
+    }
+
+    fun unchanged(path: String, digest: ByteArray) =
+        readableDatabase.rawQuery("SELECT digest FROM vectors WHERE path=?", arrayOf(path)).use {
+            it.moveToFirst() && !it.isNull(0) && digest.contentEquals(it.getBlob(0))
+        }
 
     fun stamps(): Map<String, String> = buildMap {
         readableDatabase.rawQuery("SELECT path,stamp FROM vectors", null).use {
@@ -18,9 +37,9 @@ internal class AudioIndex(context: Context) : SQLiteOpenHelper(context, "audio-e
         }
     }
 
-    fun save(path: String, stamp: String, vector: ByteArray) {
-        writableDatabase.execSQL("INSERT OR REPLACE INTO vectors VALUES (?,?,?,?)",
-            arrayOf(path, stamp, vector, AudioFeatures.norm(vector)))
+    fun save(path: String, stamp: String, vector: ByteArray, digest: ByteArray) {
+        writableDatabase.execSQL("INSERT OR REPLACE INTO vectors VALUES (?,?,?,?,?)",
+            arrayOf(path, stamp, vector, AudioFeatures.norm(vector), digest))
     }
 
     fun remove(path: String) { writableDatabase.delete("vectors", "path=?", arrayOf(path)) }
@@ -44,7 +63,7 @@ internal class AudioIndex(context: Context) : SQLiteOpenHelper(context, "audio-e
                 for (i in vectors.indices) {
                     val score = AudioFeatures.dot(vectors[i].second, vector) / (norms[i] * norm)
                     val heap = best[i]
-                    if (score <= 0 || (heap.size == limit && score <= heap.peek()!!.score)) continue
+                    if (score >= 0.99999 || score <= 0 || (heap.size == limit && score <= heap.peek()!!.score)) continue
                     val path = rows.getString(0)
                     if (path == vectors[i].first || (allowed != null && path !in allowed)) continue
                     heap.add(Hit(path, score.coerceAtMost(1.0)))
