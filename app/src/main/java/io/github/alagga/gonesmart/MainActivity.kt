@@ -740,17 +740,24 @@ class MainActivity : AppCompatActivity() {
             }.apply { isEnabled = !busy })
         }
 
-        private fun overview() {
-            progress()
-            val summary = column().apply {
+        // A refresh detaches only the direct children of body. Keep the entire
+        // progress card together so its nested views never acquire a second parent.
+        private val storageLabel = textView("", 13f, COLOR_TEXT_SECONDARY)
+        private val progressCard = card().apply {
+            addView(column().apply {
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 addView(status)
                 addView(meter)
                 addView(details)
                 addView(verticalGap(8))
-                addView(textView(sizes, 13f, COLOR_TEXT_SECONDARY))
-            }
-            add(card().apply { addView(summary) })
+                addView(storageLabel)
+            })
+        }
+
+        private fun overview() {
+            progress()
+            storageLabel.text = sizes
+            add(progressCard)
             if (busy) {
                 add(outlineButton("Stop scan") {
                     worker.cancelUniqueWork(AudioScanWorker.JOB)
@@ -910,12 +917,16 @@ class MainActivity : AppCompatActivity() {
             refreshAudioFolders = { load() }
             val updates = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> progress() }
             prefs.registerOnSharedPreferenceChangeListener(updates)
+            var initial = true
             val observer = androidx.lifecycle.Observer<List<androidx.work.WorkInfo>> { entries ->
                 val active = entries.any { !it.state.isFinished }
-                if (busy != active) { busy = active; load() }
+                if (initial || busy != active) {
+                    initial = false
+                    busy = active
+                    load()
+                }
             }
             jobs.observe(app, observer)
-            load()
             dialog.setOnDismissListener {
                 closed = true
                 jobs.removeObserver(observer)
