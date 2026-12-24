@@ -8,6 +8,24 @@ class DiscoveryTest {
     private val source = TrackInfo(1, "Levels", "Avicii", null, "/levels")
     private val target = TrackInfo(2, "Wake Me Up", "Avicii", null, "/wake")
 
+    @Test fun isolatedPreviewDoesNotChangeStatisticsOrCooldownEvenOnError() {
+        val provider = RecommendationProvider.LISTENBRAINZ
+        fun snapshot() = JSONObject(ProviderMonitor.snapshot()).getJSONObject(provider.name)
+        val before = snapshot()
+        assertFalse(ProviderMonitor.testing())
+        val result = runCatching {
+            ProviderMonitor.isolated {
+                assertTrue(ProviderMonitor.testing())
+                ProviderMonitor.timed(provider) { ProviderMonitor.success(provider) }
+                ProviderMonitor.fail(provider, "Preview failed", 600L)
+                error("End test")
+            }
+        }
+        assertEquals("End test", result.exceptionOrNull()?.message)
+        assertFalse(ProviderMonitor.testing())
+        assertEquals(before.toString(), snapshot().toString())
+    }
+
     @Test fun resetsKeepTheirOwnScopeAcrossPersistence() {
         val h = ProviderHealth()
         repeat(10) { h.sample(10, 4, 2, 1) }

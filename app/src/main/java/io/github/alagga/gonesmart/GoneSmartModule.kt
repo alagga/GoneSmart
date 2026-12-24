@@ -8898,6 +8898,8 @@ class GoneSmartModule : XposedModule() {
         val selection = intent.getStringExtra("source")
         val single = RecommendationProvider.entries.firstOrNull { it.name == selection }
         if (single == null && selection != "ALL") return listOf("Unknown provider.")
+        // Preview can be the first request after a GMMP restart.
+        ProviderDashboard.start(gmmpAppContext, remoteSettingsPreferences)
         val allowed = intent.getStringArrayExtra("enabled").orEmpty().toSet()
         val base = RecommendationProviderPolicy.from(options)
         val requested = if (single == null) base.enabledProviders.filter { it.name in allowed }.toSet() else setOf(single)
@@ -8952,10 +8954,15 @@ class GoneSmartModule : XposedModule() {
         }
         if (rows.isEmpty() && single == RecommendationProvider.LOCAL_LISTENING)
             return listOf("No learned links for this song yet.")
-        val info = "${candidates.size} candidates • ${rows.size} local results shown"
-        return listOf(info) + rows.ifEmpty {
-            candidates.take(20).map { "${it.artist} • ${it.title}\nNot matched in GMMP" }
+        if (single != null && RecommendationProviderRegistry.require(single).networkRequired) {
+            if (networkStateReader.getState() != GoneSmartNetworkState.ONLINE)
+                return listOf("Offline • connect to test this provider.")
+            val shown = matches.mapTo(hashSetOf()) { it.recommendation }
+            val extra = candidates.filterNot { it in shown }.take(20 - rows.size)
+            val note = "${candidates.size} candidates • ${rows.size} local results shown"
+            return listOf(note) + rows + extra.map { "${it.artist} • ${it.title}\nNot matched in GMMP" }
         }
+        return listOf("${candidates.size} candidates • ${rows.size} local results shown") + rows
     }
 
     private fun submitProvider(work: () -> List<RawRecommendationContribution>): Future<List<RawRecommendationContribution>> {
