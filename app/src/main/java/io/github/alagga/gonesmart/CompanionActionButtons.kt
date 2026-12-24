@@ -42,6 +42,16 @@ internal object CompanionActionButtons {
             setOnClickListener { onClick() }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
+    /** Decorative indicator for a single, fully clickable settings row. */
+    fun chevron(context: Context) = android.widget.TextView(context).apply {
+        text = "›"
+        textSize = 26f
+        setTextColor(SECONDARY)
+        gravity = Gravity.CENTER
+        minimumWidth = dp(context, 24)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
     fun primary(context: Context, text: String, onClick: () -> Unit) =
         base(context, text, onClick).apply {
             backgroundTintList = ColorStateList.valueOf(ACCENT)

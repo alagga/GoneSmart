@@ -73,6 +73,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var settingsRepository: GoneSmartSettingsRepository
+    private lateinit var screenHost: FrameLayout
+    private lateinit var mainScreen: View
     private lateinit var contentHost: FrameLayout
     private lateinit var statusHeadline: TextView
     private lateinit var statusSubline: TextView
@@ -215,7 +217,9 @@ class MainActivity : AppCompatActivity() {
         settingsRepository = GoneSmartSettingsRepository(this)
         settingsRepository.synchronizeWithFramework()
 
-        setContentView(buildRoot())
+        mainScreen = buildRoot()
+        screenHost = FrameLayout(this).apply { addView(mainScreen) }
+        setContentView(screenHost)
         showTab(Tab.HOME)
         refreshSettingsSwitches()
         refreshStatus()
@@ -599,9 +603,7 @@ class MainActivity : AppCompatActivity() {
         wrappedRow.addView(labels, LinearLayout.LayoutParams(
             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
         ))
-        wrappedRow.addView(textView("›", 26f, COLOR_TEXT_SECONDARY).apply {
-            gravity = Gravity.CENTER
-        })
+        wrappedRow.addView(CompanionActionButtons.chevron(this))
         wrappedCard.addView(wrappedRow)
         container.addView(wrappedCard)
         container.addView(verticalGap(28))
@@ -682,17 +684,16 @@ class MainActivity : AppCompatActivity() {
         private var accessChecks = emptyMap<String, Boolean>()
         private fun column() = LinearLayout(app).apply { orientation = LinearLayout.VERTICAL }
         private val body = column()
-        private val scroll = ScrollView(app).apply { addView(body) }
+        private val scroll = ScrollView(app)
+        private val ui = LibraryToolUi(app)
         private val tabs = listOf("Scan", "Folders").mapIndexed { i, label ->
-            CompanionActionButtons.tab(app, label) { page = i * 2; render() }.apply {
-                textSize = 13f
-                setPadding(dp(2), 0, dp(2), 0)
-            }
+            CompanionActionButtons.tab(app, label) { page = i * 2; render() }
         }
         private val status = textView("", 15f, COLOR_ACCENT, true)
         private val details = textView("", 13f, COLOR_TEXT_SECONDARY)
-        private fun bar() = android.widget.ProgressBar(app, null, android.R.attr.progressBarStyleHorizontal).apply {
-            progressTintList = ColorStateList.valueOf(COLOR_ACCENT)
+        private fun bar() = ui.progress().apply {
+            isIndeterminate = false
+            visibility = View.VISIBLE
             max = 100
         }
         private val meter = bar()
@@ -700,8 +701,8 @@ class MainActivity : AppCompatActivity() {
             body.addView(verticalGap(space))
             body.addView(view)
         }
-        private fun hint(label: String) = add(textView(label, 13f, COLOR_TEXT_SECONDARY))
-        private fun heading(label: String) = add(textView(label, 14f, COLOR_ACCENT, true), 16)
+        private fun hint(label: String) = add(textView(label, 14f, COLOR_TEXT_SECONDARY))
+        private fun heading(label: String) = add(sectionTitle(label.uppercase(java.util.Locale.ROOT)), 12)
 
         private fun progress() {
             status.text = prefs.getString("status", "Open GMMP to get started")
@@ -790,12 +791,12 @@ class MainActivity : AppCompatActivity() {
 
         private fun overview() {
             progress()
-            heading("AI MODEL")
-            add(textView("Discogs-EffNet", 19f, COLOR_TEXT, true), 6)
-            if (installed) hint("Downloaded • 18 MB • On device")
-            else add(actionButton("Download model • 18 MB") {
-                AudioScanWorker.schedule(app, false, modelOnly = true)
-            }.apply { isEnabled = !busy })
+            val modelStatus = if (installed) "Downloaded • 18 MB" else "18 MB • Required for scanning"
+            add(infoCard("Discogs-EffNet", modelStatus, if (installed) null else ({
+                actionButton("Download model") {
+                    AudioScanWorker.schedule(app, false, modelOnly = true)
+                }.apply { isEnabled = !busy }
+            })))
             heading("GMMP LIBRARY")
             val count = if (songs.isEmpty()) indexed.size else indexed.count { it in songs }
             storageLabel.text = "$count indexed • $sizes"
@@ -828,18 +829,15 @@ class MainActivity : AppCompatActivity() {
                 })
                 add(list, 0)
             }
-            add(SwitchMaterial(app).apply {
-                text = "Auto-scan new songs"
-                setTextColor(COLOR_TEXT)
+            add(toggleCard("Auto-scan new songs", "Check daily and when your library changes. Open GMMP for updates.", SwitchMaterial(app).apply {
                 isChecked = prefs.getBoolean("auto", false)
                 setOnCheckedChangeListener { _, on ->
                     prefs.edit().putBoolean("auto", on).apply()
                     AudioMaintenance.configure(app, on)
                 }
-            })
-            hint("After model download, check daily and when Local Audio detects library changes. GMMP must be running. Full scan also checks changed files.")
+            }), 18)
             hint("Open GMMP first. You can listen and scan on battery. Scans slow down when hot and pause at critical heat.")
-            hint("Model download or first scan uses Discogs-EffNet by MTG, Universitat Pompeu Fabra (18 MB, CC BY-NC-SA 4.0, non-commercial use). Audio and results stay on this device.")
+            hint("Audio and results stay on this device. Discogs-EffNet by MTG, Universitat Pompeu Fabra • CC BY-NC-SA 4.0 • Non-commercial use.")
             if (!busy && (indexed.isNotEmpty() || File(noBackupFilesDir, AudioScanWorker.MODEL).exists())) {
                 add(CompanionActionButtons.destructive(app, "Delete model and index") {
                     CompanionDialogBuilder(app).setTitle("Delete audio analysis?")
@@ -858,19 +856,30 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        private fun folderCard(row: View, note: View? = null) = card().apply {
+            addView(column().apply {
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                addView(row)
+                if (note != null) {
+                    addView(verticalGap(6))
+                    addView(note)
+                }
+            })
+        }
+
         private fun folders() {
-            hint("For external SD cards, grant read access to each music folder below. Tap Allow, check the exact path in Android and confirm “Use this folder”. Phone storage may already be readable. Only GMMP songs are analyzed.")
+            add(infoCard("SD card access", "Tap Allow for each music folder on your SD card, then confirm “Use this folder” in Android. Only songs listed in GMMP are scanned."))
             refreshButton()
             val grants = AudioFileAccess.folders(app).associate { it.second to it.first }
             val suggestions = groups.filterKeys { it !in grants }
             if (songs.isEmpty()) hint("Open GMMP and refresh to list folders.")
-            if (suggestions.isNotEmpty()) heading("Folders without a saved grant")
+            if (suggestions.isNotEmpty()) heading("Suggested folders")
             suggestions.entries.sortedByDescending { it.value }.forEach { (id, count) ->
                 val row = LinearLayout(app).apply { gravity = Gravity.CENTER_VERTICAL }
                 row.addView(textView(id.replaceFirst(":", " / ") + "\n$count songs", 14f, COLOR_TEXT),
                     LinearLayout.LayoutParams(0, -2, 1f))
                 row.addView(outlineButton("Allow") { pick(id) }, LinearLayout.LayoutParams(-2, -2))
-                add(row)
+                add(folderCard(row))
             }
             if (grants.isNotEmpty()) heading("Allowed folders")
             for ((id, uri) in grants) {
@@ -883,10 +892,9 @@ class MainActivity : AppCompatActivity() {
                         .onFailure { Toast.makeText(app, "Could not remove access.", Toast.LENGTH_SHORT).show() }
                     load()
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                add(row)
                 val ok = accessChecks[id] == true
-                add(textView(if (ok) "✓ Granted • sample readable" else "Grant saved • access not verified",
-                    13f, if (ok) COLOR_GREEN else COLOR_AMBER), 2)
+                add(folderCard(row, textView(if (ok) "Granted • sample readable" else "Grant saved • access not verified",
+                    13f, if (ok) COLOR_GREEN else COLOR_AMBER)))
             }
             add(outlineButton("Choose another folder") { pick(null) })
         }
@@ -900,6 +908,7 @@ class MainActivity : AppCompatActivity() {
         private fun similar() {
             val sources = listOf<RecommendationProvider?>(null) +
                 RecommendationProvider.entries.sortedBy { RecommendationProviderRegistry.require(it).networkRequired }
+            heading("Recommendation source")
             add(CompanionActionButtons.selector(app, sourceName() + "   ▾") {
                 val labels = sources.map { id ->
                     if (id == null) "Current setup"
@@ -931,7 +940,7 @@ class MainActivity : AppCompatActivity() {
                 add(textView(picked.label, 16f, COLOR_TEXT, true))
                 add(outlineButton("Change song") { reference = null; render() }.apply { isEnabled = !testing })
                 val results = column()
-                val run = actionButton("Test similarity") {
+                val run = actionButton("Get recommendations") {
                     testing = true
                     render()
                 }
@@ -1014,18 +1023,47 @@ class MainActivity : AppCompatActivity() {
             refreshButton()
         }
 
-        fun show() {
-            val root = column().apply {
-                setPadding(dp(16), dp(6), dp(16), dp(10))
-                addView(CompanionActionButtons.selector(app, if (testPage) "‹   Test similarity" else "‹   Local Audio") {
-                    showTab(Tab.SMART)
-                })
-                addView(verticalGap(10))
-                if (!testPage) addView(CompanionActionButtons.row(app, *tabs.toTypedArray()))
-                addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        private fun toggleCard(title: String, subtitle: String, toggle: SwitchMaterial): View {
+            val labels = column().apply {
+                setPadding(0, 0, dp(12), 0)
+                addView(textView(title, 16f, COLOR_TEXT, true))
+                addView(verticalGap(3))
+                addView(textView(subtitle, 13f, COLOR_TEXT_SECONDARY))
             }
-            contentHost.removeAllViews()
-            contentHost.addView(root)
+            toggle.contentDescription = title
+            toggle.minimumHeight = dp(48)
+            val row = LinearLayout(app).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(12), dp(14), dp(12))
+                addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(toggle)
+            }
+            return card().apply { addView(row) }
+        }
+
+        private fun leave() {
+            closeAudioPage?.invoke()
+            closeAudioPage = null
+            updateAudioBadge()
+        }
+
+        fun show() {
+            if (closeAudioPage != null) return
+            val root = ui.root(if (testPage) "Test sources" else "Local Audio") { leave() }
+            val content = ui.body(root)
+            val controls = column()
+            val providerSwitch = if (testPage) null else switches[GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED]
+            if (providerSwitch != null) {
+                content.addView(CompanionActionButtons.row(app, *tabs.toTypedArray()))
+                controls.addView(verticalGap(14))
+                controls.addView(toggleCard("Use Local Audio", "Recommend songs by sound in Smart DJ.", providerSwitch))
+            }
+            controls.addView(body)
+            controls.addView(verticalGap(12))
+            scroll.addView(controls)
+            content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            mainScreen.visibility = View.GONE
+            screenHost.addView(root)
             refreshAudioFolders = { load() }
             val updates = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> progress() }
             prefs.registerOnSharedPreferenceChangeListener(updates)
@@ -1046,11 +1084,18 @@ class MainActivity : AppCompatActivity() {
             }
             jobs.observe(app, observer)
             val back = object : androidx.activity.OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() { showTab(Tab.SMART) }
+                override fun handleOnBackPressed() { leave() }
             }
             onBackPressedDispatcher.addCallback(app, back)
             closeAudioPage = {
                 closed = true
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    ?.hideSoftInputFromWindow(root.windowToken, 0)
+                // The Smart DJ page owns this switch and its settings listener.
+                (providerSwitch?.parent as? ViewGroup)?.removeView(providerSwitch)
+                screenHost.removeView(root)
+                mainScreen.visibility = View.VISIBLE
+                window.navigationBarColor = COLOR_NAV
                 back.remove()
                 jobs.removeObserver(observer)
                 executor.shutdownNow()
@@ -1092,10 +1137,8 @@ class MainActivity : AppCompatActivity() {
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LIBRARY_ENABLED, "A", "Local Library", "Use related albums and folders.", COLOR_GREEN))
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_METADATA_ENABLED, "M", "Local Metadata", "Use artists, remixes and composers.", COLOR_GREEN))
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_LISTENING_ENABLED, "L", "Local Listening", "Learn from individual queue additions on this device. Playlist order is ignored.", COLOR_GREEN))
-            add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED, "♫", "Local Audio", "Model, scan and SD card access  ›", COLOR_GREEN))
+            add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED, "♫", "Local Audio", "Sound similarity, scans and SD card access.", COLOR_GREEN))
         }, custom))
-        container.addView(verticalGap(10))
-        container.addView(outlineButton("Test similarity") { AudioPanel(true).show() })
         container.addView(verticalGap(16))
         container.addView(sectionTitle("ONLINE SOURCES"))
         container.addView(settingGroup(listOf(
@@ -1118,6 +1161,8 @@ class MainActivity : AppCompatActivity() {
         container.addView(recommendationVarietyCard(recommendationOptions))
 
         container.addView(verticalGap(24))
+        container.addView(outlineButton("Test recommendation sources") { AudioPanel(true).show() })
+        container.addView(verticalGap(10))
         container.addView(outlineButton("Provider statistics") {
             showProviderStatistics()
         })
@@ -1865,6 +1910,9 @@ class MainActivity : AppCompatActivity() {
         }
         if (spec.key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED) {
             audioBadge = textView("", 13f, COLOR_GREEN, true).also { labels.addView(it) }
+            row.isFocusable = true
+            row.background = android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(0x33A39AFF), null, android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE))
             row.setOnClickListener { AudioPanel(false).show() }
             val prefs = AudioScanWorker.prefs(this)
             if (!prefs.contains("available")) Thread {
@@ -1890,7 +1938,9 @@ class MainActivity : AppCompatActivity() {
         }
         switches[spec.key] = switch
         settingRows[spec.key] = row
-        row.addView(switch)
+        if (spec.key == GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED) {
+            row.addView(CompanionActionButtons.chevron(this))
+        } else row.addView(switch)
         return row
     }
 
