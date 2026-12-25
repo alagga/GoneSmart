@@ -174,6 +174,18 @@ def main() -> int:
     thread, reply = render()
     expected = {THREAD_OUTPUT: thread, REPLY_OUTPUT: reply}
 
+    # Keep unpublished previews separate from the current release and thread.
+    for draft in (ROOT / "docs").glob("RELEASE_*_DRAFT.md"):
+        notes = draft.read_text(encoding="utf-8")
+        match = re.match(r"^# GoneSmart v(\d+\.\d+\.\d+) \(draft\)$", notes, re.MULTILINE)
+        if not match:
+            continue
+        version = match.group(1)
+        preview = FORUM_DIR / f"v{version}-draft.bbcode"
+        content = f"[b]GoneSmart v{version}[/b]\n\n{markdown_release_to_bbcode(notes)}\n"
+        validate_proboards_copy(content, preview.name)
+        expected[preview] = content
+
     if args.check:
         stale = []
         for path, content in expected.items():

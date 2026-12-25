@@ -1,5 +1,7 @@
 # GMMP compatibility playbook
 
+**v0.6 in development.** The Smart DJ changes reuse the existing queue boundary. The audio catalog reads GMMP tracks through the read-only database binding. Verify imports, index cleanup and offline use on device before publication. See [Smart DJ checks](SMART_DJ_060_CHECKS.md).
+
 This file is GoneSmart's maintained version ledger and repeatable update procedure for GoneMAD Music Player (GMMP). GMMP internals are obfuscated, so semantic ownership and observed behavior matter more than R8 names.
 
 Standing contributor rules live in `AGENTS.md`; detailed chronology remains in `docs/NATIVE_GMMP_AUDIT.md` and the dated `GMMP_421_*` evidence files.

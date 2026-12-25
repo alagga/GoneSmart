@@ -24,3 +24,5 @@ The generator validates this conservative format, and the normal Build workflow 
 Forum: https://gonemadmusicplayer.proboards.com/board/5/general-discussion
 
 Release-specific screenshot galleries are optional: `RELEASE_SCREENSHOTS.json` lists the version and JPEG names under `assets/screenshots/v<version>/gonesmart/` with corresponding `previews/gonesmart/` images. The generator validates both files, uses compact clickable 99 × 220 previews and appends the gallery only to the release reply. A manifest for an older version is ignored.
+
+Unpublished previews come from `docs/RELEASE_*_DRAFT.md` files headed `# GoneSmart vX.Y.Z (draft)`. The same command generates and checks plain-bullet BBCode. Keep the notes short and lead with what listeners can do. Retire the draft and preview when preparing the final release.
