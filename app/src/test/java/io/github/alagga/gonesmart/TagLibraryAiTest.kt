@@ -49,7 +49,8 @@ class TagLibraryAiTest {
         assertEquals(3,result.accepted)
         assertTrue(s.selected.isEmpty())
         assertEquals(3,s.ai.size)
-        assertEquals(s.ai.keys,s.rows.single().items.map { it.key }.toSet())
+        assertEquals(row.items.map { it.key }.toSet()+s.ai.keys,s.rows.single().items.map { it.key }.toSet())
+        assertEquals(s.ai.keys,s.rows.single().items.filter { it.manualOnly }.map { it.key }.toSet())
         assertEquals(row.written,s.rows.single().written)
         val file=File.createTempFile("session",".bin")
         try {
