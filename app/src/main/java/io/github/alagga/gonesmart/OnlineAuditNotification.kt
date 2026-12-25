@@ -27,7 +27,8 @@ internal object OnlineAuditNotification {
     }
     @Synchronized fun update(context: Context, metadata: Boolean, activeOnly: Boolean = false) {
         try {
-            val state = GenreAuditStore.get(context,metadata).state() ?: return
+            if(metadata) { clear(context,true); return }
+            val state = GenreAuditStore.get(context).state() ?: return
             if (activeOnly && state.status != "RUNNING") return
             val manager = context.getSystemService(NotificationManager::class.java)
             val id = if (metadata) 2411 else 2412
@@ -42,7 +43,7 @@ internal object OnlineAuditNotification {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val open = PendingIntent.getActivity(context,id,intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val provider = if (metadata) "MusicBrainz" else "Last.fm"
+            val provider = "Last.fm"
             val status = when (state.status) {
                 "RUNNING" -> if (state.error.isBlank()) "Checking / scheduled" else "Waiting to retry"
                 "PAUSED" -> "Paused"
@@ -74,7 +75,7 @@ internal object OnlineAuditNotification {
             }
             val notification = Notification.Builder(context,CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
-                .setContentTitle(provider+" "+if (metadata) "metadata check" else "genre check")
+                .setContentTitle(provider+" genre check")
                 .setContentText(short)
                 .setStyle(Notification.BigTextStyle().bigText(short+
                     if (state.error.isNotBlank()) "\n"+state.error else ""))

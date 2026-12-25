@@ -1,5 +1,11 @@
 # ID3 Tag Checker — live GMMP review milestone
 
+## AI check (2026-12-25)
+
+After the local scan, open AI check. Entire library exports all scanned tracks including clean, solved and read-only entries. The ZIP contains up to 100 tracks per JSON with an embedded prompt. The seven indexed fields come from the current review. Remaining readable MP3 remixer fields are inspected on demand. Null means unavailable. Only filenames, opaque IDs, tags and write eligibility are shared. Share manually with a service you trust.
+
+Import answers accepts a response JSON or a ZIP of response JSON files. Use the same review. Inspect AI solved and explicitly select and confirm changes. Existing drafts, selections and ignored fields are protected. Needs review retains the separate compact exchange. The MusicBrainz metadata queue has been retired. The Last.fm genre tool remains separate.
+
 ## Large write batches (2026-12-23)
 
 Review reports → Export last write issues shares a JSONL ZIP containing counts, timing and affected filenames, song IDs, states and reasons. The local snapshot is replaced on the next write batch and refreshed every 100 attempts and at exit. A scan leaves it intact. Use Undo history for authoritative recovery. Counts of completed files include partial and already current results.

@@ -609,7 +609,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("LIBRARY TOOLS"))
         container.addView(infoCard(
             title = "ID3 Tag Checker",
-            body = "Review and edit MP3 tags, compare with MusicBrainz and undo saved changes."
+            body = "Review MP3 tags, check your library with an external AI and undo changes."
         ).apply {
             isClickable = true
             isFocusable = true
