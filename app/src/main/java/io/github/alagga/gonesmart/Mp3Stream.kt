@@ -299,6 +299,17 @@ internal class Mp3Stream private constructor(
 
     fun display(key:String):String {
         text(key)?.let { return it.replace("\u0000","; ") }
+        return legacyValue(key)
+    }
+
+    // Do not silently erase a different ID3v1 credit or hide a later tag block.
+    fun canClearAutomatically(key:String,value:String):Boolean {
+        if(continuation!=0L || key !in setOf("TALB","TCON") || value.isBlank()) return false
+        val fallback=legacyValue(key)
+        return fallback.isEmpty() || fallback==value
+    }
+
+    private fun legacyValue(key:String):String {
         if(legacy.isEmpty()) return ""
         val range=ranges[key] ?: return ""
         if(key=="TCON" && legacy[127].toInt()==-1) return ""

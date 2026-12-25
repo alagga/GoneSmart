@@ -250,7 +250,12 @@ internal class TagLibraryHost(
             check(edit.digest==TagTestTransaction.hash(file.path.toByteArray())) { "Track moved since scan" }
             val requested=edit.replacements.keys
             if(automatic) {
-                check(portable==null && requested.all { it in TagImportPolicy.fields && !edit.replacements[it].isNullOrBlank() })
+                check(portable==null && edit.replacements.all { (field,value) ->
+                    if(value.isEmpty()) {
+                        val index=indexed.indexOf(field)
+                        index>=0 && TagImportPolicy.removable(field,before.values[index])
+                    } else field in TagImportPolicy.fields && value.isNotBlank()
+                }) { "Review automatic tag selection" }
                 check(old.display("TPE4")==request.getString("remixerBefore")) { "Remixer changed since import" }
             }
             val proposed=indexed.mapIndexed { i,name -> edit.replacements[name] ?: before.values[i] }
@@ -282,6 +287,11 @@ internal class TagLibraryHost(
                 check(value.length<=4096) { "Tag too large for safe confirmation" }
                 if(f=="Remixer" && request.has("remixerBefore")) {
                     check(value==request.getString("remixerBefore")) { "Remixer changed. Reopen All tags." }
+                }
+                if(automatic && replacements[f]=="") {
+                    check(old.canClearAutomatically(id,value) && TagImportPolicy.removable(f,value)) {
+                        "Conflicting or ambiguous tags. Review before removing."
+                    }
                 }
                 if(automatic && f!="Remixer") {
                     val current=before.values[indexed.indexOf(f)]

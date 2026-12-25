@@ -35,6 +35,29 @@ class TagImportPolicyTest {
             TagScanCheck.reconcile(row.copy(findings=listOf(safe,remix)),"New",false,emptySet())))
     }
 
+    @Test fun clearOnlyVerifiedWholePromotionsAlongsideSafeChanges() {
+        val track=t.copy(album="Free Download",genre="https://example.com/promo")
+        val album=TagAuditFinding("Album",track.album,"","Promo",TagAuditConfidence.REVIEW,remove=true)
+        val genre=checkNotNull(TagAuditGenrePolicy.inspect(track))
+        val r=Row(track,listOf(album,genre,safe),null)
+        assertTrue(TagImportPolicy.automatic(r).isEmpty())
+        assertEquals(mapOf("Album" to "","Genre" to "","Artist" to "Artist; Guest"),TagImportPolicy.automatic(r,true))
+        assertTrue(TagImportPolicy.automatic(r.copy(findings=r.findings+review),true).isEmpty())
+        assertTrue(TagImportPolicy.automatic(r.copy(track=track.copy(album="Real album")),true).isEmpty())
+        assertFalse(TagImportPolicy.removable("Genre","www.example.com;House"))
+        assertFalse(TagImportPolicy.removable("Genre","Rock"))
+        assertFalse(TagImportPolicy.removable("Album","My Free Download Tour"))
+        assertFalse(TagImportPolicy.removable("Title","Free Download"))
+        assertFalse(TagImportPolicy.removable("Remixer","Free Download"))
+        val empty=TagImportPolicy.empty()
+        val pending=TagImportPolicy.merge(empty,empty.copy(rows=listOf(r)),emptySet())
+        assertEquals(1,pending.rows.size)
+        val rest=r.verified(mapOf("Album" to "","Artist" to "Artist; Guest"))
+        assertEquals("Genre",TagImportPolicy.actionable(rest).single().key.field)
+        assertTrue(TagImportPolicy.merge(pending,empty.copy(rows=listOf(rest),
+            ignored=setOf(TagReviewPolicy.Key(track.key,"Genre"))),setOf(track.key)).rows.isEmpty())
+    }
+
     @Test fun reviewCountsFilesAndPreservesConcurrentImportsAndDrafts() {
         val first=row.copy(findings=listOf(safe,review))
         val other=row.copy(track=t.copy(key="99"))

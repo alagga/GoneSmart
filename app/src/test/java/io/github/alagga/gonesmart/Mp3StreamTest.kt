@@ -228,6 +228,20 @@ class Mp3StreamTest {
         assertEquals(b,Mp3Stream.hash(file))
     }
 
+    @Test fun rejectAutomaticRemovalWhenAnotherTagMightDisagree()=testFile { file ->
+        val frames=frame(3,"TALB","Free Download")+frame(3,"TCON","Free DL")
+        val body=header(3,frames.size)+frames
+        file.writeBytes(body+audio)
+        assertTrue(Mp3Stream.open(file).canClearAutomatically("TALB","Free Download"))
+        val old=legacy("Old",true).also { "Real album".toByteArray().copyInto(it,63) }
+        file.writeBytes(body+audio+old)
+        val mixed=Mp3Stream.open(file)
+        assertFalse(mixed.canClearAutomatically("TALB","Free Download"))
+        assertFalse(mixed.canClearAutomatically("TCON","Free DL"))
+        file.writeBytes(body+body+audio)
+        assertFalse(Mp3Stream.open(file).canClearAutomatically("TALB","Free Download"))
+    }
+
     @Test fun mixedLegacyIdsStackedTagsAndRemovalsRoundTrip()=testFile { file ->
         val main=frame(3,"TT2\u0000","Old")+frame(3,"TALB","Link")+frame(3,"TCO\u0000","Rock")+ByteArray(60)
         val tail=legacy("Old",true).also { "Link".toByteArray().copyInto(it,63) }

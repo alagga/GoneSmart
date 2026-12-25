@@ -60,7 +60,17 @@ class TagAuditActivity : AppCompatActivity() {
             .setView(ScrollView(this).apply { addView(content) }).setNegativeButton("Close",null).create()
         content.addView(skin.text(if(on) TagImportStore.prefs(this).getString(TagImportStore.STATUS,null).orEmpty()
             else "Automatic checks are off",15f,LibraryToolUi.TEXT,true))
-        content.addView(skin.text("After GMMP imports music, check new MP3s and write Safe changes automatically with Undo history. If a track needs review, leave it unchanged. No removals or online lookups. Enabling starts from the current library."))
+        content.addView(skin.text("Write Safe changes to new MP3s after GMMP scans. Tracks needing review stay unchanged. Undo is available in history. Existing tracks are excluded when you enable this."))
+        val clear=android.widget.CheckBox(this).apply {
+            text="Remove promotional album and genre tags"
+            setTextColor(LibraryToolUi.TEXT)
+            isChecked=TagImportStore.prefs(this@TagAuditActivity).getBoolean(TagImportStore.CLEAR,!on)
+            if(on) setOnCheckedChangeListener { _,checked ->
+                TagImportStore.prefs(this@TagAuditActivity).edit().putBoolean(TagImportStore.CLEAR,checked).apply()
+            }
+        }
+        content.addView(clear)
+        content.addView(skin.text("Only entire promotional values qualify, such as a download link. Conflicting values go to Needs review.",13f))
         if(!inbox && count>0) content.addView(skin.button("Needs review ($count)",true) {
             dialog.dismiss()
             startActivity(android.content.Intent(this,TagAuditActivity::class.java).putExtra(TagImportStore.INBOX,true))
@@ -72,11 +82,11 @@ class TagAuditActivity : AppCompatActivity() {
         })
         content.addView(skin.button(if(on) "Turn off" else "Enable automatic writes",!on) {
             dialog.dismiss()
-            if(on) TagImportStore.disable(applicationContext) else enableImports()
+            if(on) TagImportStore.disable(applicationContext) else enableImports(clear.isChecked)
         })
         dialog.show()
     }
-    private fun enableImports() {
+    private fun enableImports(clearPromotions:Boolean) {
         val token=begin("Recording existing tracks…")
         requestProgressPermission()
         val op=panel.begin("Set up new imports",false) { cancelWork() }
@@ -86,7 +96,7 @@ class TagAuditActivity : AppCompatActivity() {
                     op.progress(label,n,total)
                 }
                 op.await()
-                TagImportStore.enable(applicationContext,tracks)
+                TagImportStore.enable(applicationContext,tracks,clearPromotions)
                 GoneSmartSettingsRepository(applicationContext).setString(TagImportStore.TOKEN,checkNotNull(TagImportStore.generation(applicationContext)))
                 tracks.size
             }
@@ -656,15 +666,16 @@ class TagAuditActivity : AppCompatActivity() {
     }
 
     private fun inScope(item: TagReviewPolicy.Item) =
-        if (genreMode) item.key.field == "Genre" else item.key.field != "Genre" || item.key in manual
+        if (genreMode) item.key.field == "Genre" else item.key.field != "Genre" || item.key in manual ||
+            (inbox && item.category==TagReviewPolicy.Category.REMOVABLE)
     private fun requested(item: TagReviewPolicy.Item) =
-        inScope(item) && (genreMode || item.key.field in chosenFields || item.key in aiDrafts)
+        inScope(item) && (genreMode || inbox || item.key.field in chosenFields || item.key in aiDrafts)
     private fun activeCategory(item: TagReviewPolicy.Item): TagReviewPolicy.Category? {
         if (!inScope(item) || (item.manualOnly && item.key !in manual)) return null
         if (item.key in ignored) return TagReviewPolicy.Category.IGNORED
         if (!requested(item)) return TagReviewPolicy.Category.OPTIONAL
         aiDrafts[item.key]?.let { return it.category }
-        if (item.key in manual || (inbox && item.category==TagReviewPolicy.Category.SAFE)) return TagReviewPolicy.Category.REVIEW
+        if (item.key in manual || (inbox && (item.category==TagReviewPolicy.Category.SAFE || item.category==TagReviewPolicy.Category.REMOVABLE))) return TagReviewPolicy.Category.REVIEW
         return item.category
     }
     private fun proposed(item: TagReviewPolicy.Item): String? =
@@ -731,7 +742,7 @@ class TagAuditActivity : AppCompatActivity() {
 
     private fun chooseCategory() {
         val categories = TagReviewPolicy.Category.values().filter {
-            it != TagReviewPolicy.Category.TEST && ((!genreMode && !inbox) || it != TagReviewPolicy.Category.AI_SOLVED) && (!inbox || it!=TagReviewPolicy.Category.SAFE)
+            it != TagReviewPolicy.Category.TEST && ((!genreMode && !inbox) || it != TagReviewPolicy.Category.AI_SOLVED) && (!inbox || (it!=TagReviewPolicy.Category.SAFE && it!=TagReviewPolicy.Category.REMOVABLE))
         }
         val totals = counts()
         CompanionDialogBuilder(this).setTitle("Filter tags")
