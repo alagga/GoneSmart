@@ -5,6 +5,12 @@ import org.junit.Test
 import kotlin.math.*
 
 class AudioFeaturesTest {
+    @Test fun displayProgressNormalizesLegacySpacingAndPreservesLineBreaks() {
+        val expected = "123 / 123 • 100%\n5 analyzed • 117 reused • 1 skipped"
+        assertEquals(expected, AudioScanPolicy.displayProgress("123 / 123  •  100%\n5 analyzed   • 117 reused •  1 skipped"))
+        assertEquals(expected, AudioScanPolicy.displayProgress(expected))
+    }
+
     @Test fun mp3FallbackRequiresThreeCompatibleFramesAndAllowsVbr() {
         val bytes = ByteArray(2400)
         fun frame(start: Int, bitrate: Int) {

@@ -48,7 +48,7 @@ class AudioMaintenance(context: Context, params: WorkerParameters) : Worker(cont
     override fun doWork(): Result {
         if (AudioScanWorker.prefs(applicationContext).getBoolean("auto", false) &&
             java.io.File(applicationContext.noBackupFilesDir, AudioScanWorker.MODEL).exists()) {
-            AudioScanWorker.schedule(applicationContext, true, missing = true, automatic = true)
+            AudioScanWorker.schedule(applicationContext, missing = true, automatic = true)
         }
         return Result.success()
     }

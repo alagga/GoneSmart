@@ -5,6 +5,10 @@ internal object AudioScanPolicy {
     private const val SEVERE = 3
     private const val CRITICAL = 4
 
+    // Existing installations can retain a progress summary with double spaces.
+    private val separator = Regex(" +• +")
+    fun displayProgress(saved: String) = saved.replace(separator, " • ")
+
     fun stale(known: Set<String>, current: Set<String>, mounted: Set<String>): List<String> {
         if (current.isEmpty()) return emptyList()
         return known.filter { path ->

@@ -128,9 +128,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var scanMissingAudio = false
-    private var scanAllAudio = false
     private val musicAccess = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) AudioScanWorker.schedule(this, scanAllAudio, missing = scanMissingAudio)
+        if (allowed) AudioScanWorker.schedule(this, missing = scanMissingAudio)
         else Toast.makeText(this, "Allow the music folder, then retry.", Toast.LENGTH_LONG).show()
     }
 
@@ -704,7 +703,7 @@ class MainActivity : AppCompatActivity() {
 
         private fun progress() {
             status.text = prefs.getString("status", "Open GMMP to get started")
-            details.text = prefs.getString("progress", "")
+            details.text = AudioScanPolicy.displayProgress(prefs.getString("progress", "").orEmpty())
             meter.visibility = if (details.text.isEmpty()) View.GONE else View.VISIBLE
             meter.progress = prefs.getInt("done", 0) * 100 / prefs.getInt("total", 1).coerceAtLeast(1)
         }
@@ -736,7 +735,7 @@ class MainActivity : AppCompatActivity() {
                         }))
                     }
                     val ready = model.length() == 18027718L
-                    val summary = "Model %.1f MB   •   Index %.1f MB".format(model.length()/1e6, db.length()/1e6)
+                    val summary = "Model %.1f MB • Index %.1f MB".format(model.length()/1e6, db.length()/1e6)
                     runOnUiThread {
                         if (closed) return@runOnUiThread
                         songs = catalog
@@ -764,20 +763,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        private fun scan(all: Boolean, missing: Boolean = false) {
-            scanAllAudio = all
+        private fun scan(missing: Boolean = false) {
             scanMissingAudio = missing
             val permission = if (android.os.Build.VERSION.SDK_INT >= 33)
                 android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
             if (AudioFileAccess.folders(app).isNotEmpty() ||
                 checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED)
-                AudioScanWorker.schedule(app, all, missing = missing)
+                AudioScanWorker.schedule(app, missing = missing)
             else musicAccess.launch(permission)
         }
 
         private fun refreshButton() {
             add(outlineButton("Refresh from GMMP") {
-                AudioScanWorker.schedule(app, false, catalogOnly = true)
+                AudioScanWorker.schedule(app, catalogOnly = true)
             }.apply { isEnabled = !busy })
         }
 
@@ -821,12 +819,12 @@ class MainActivity : AppCompatActivity() {
             val modelStatus = if (installed) "Downloaded • 18 MB" else "18 MB • Required for scanning"
             add(infoCard("Discogs-EffNet", modelStatus, if (installed) null else ({
                 actionButton("Download model") {
-                    AudioScanWorker.schedule(app, false, modelOnly = true)
+                    AudioScanWorker.schedule(app, modelOnly = true)
                 }.apply { isEnabled = !busy }
             })))
             heading("GMMP LIBRARY")
             val count = if (songs.isEmpty()) indexed.size else indexed.count { it in songs }
-            storageLabel.text = "$count indexed • $sizes"
+            storageLabel.text = "$count indexed\n$sizes"
             add(progressCard)
             val removed = prefs.getInt("removed", 0)
             if (removed > 0) hint("$removed removed from the audio index after GMMP sync.")
@@ -836,10 +834,12 @@ class MainActivity : AppCompatActivity() {
                     prefs.edit().putString("status", "Stopped • saved songs kept").apply()
                 })
             } else {
-                if (indexed.isNotEmpty()) add(actionButton("Scan missing & retry") { scan(true, true) })
-                add(CompanionActionButtons.row(app,
-                    outlineButton("Test 200") { scan(false) },
-                    outlineButton("Full scan") { scan(true) }))
+                if (indexed.isEmpty()) {
+                    add(actionButton("Full scan") { scan() })
+                } else {
+                    add(actionButton("Scan missing & retry") { scan(missing = true) })
+                    add(outlineButton("Full scan") { scan() })
+                }
             }
             if (failures.isNotEmpty()) {
                 heading("Skipped songs • ${failures.size}")
@@ -870,7 +870,7 @@ class MainActivity : AppCompatActivity() {
                     CompanionDialogBuilder(app).setTitle("Delete audio analysis?")
                         .setMessage("Remove the model, catalog and saved results. Your music is untouched.")
                         .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Delete") { _, _ -> AudioScanWorker.schedule(app, false, clear = true) }.show()
+                        .setPositiveButton("Delete") { _, _ -> AudioScanWorker.schedule(app, clear = true) }.show()
                 }, 18)
             }
         }
@@ -916,7 +916,7 @@ class MainActivity : AppCompatActivity() {
             fun hint(label: String) = add(textView(label, 14f, COLOR_TEXT_SECONDARY))
             hint("Allow access to each folder that needs it, then confirm “Use this folder” in Android. Only GMMP songs are scanned. A check tests a sample file per folder.")
             add(outlineButton("Refresh from GMMP") {
-                AudioScanWorker.schedule(app, false, catalogOnly = true)
+                AudioScanWorker.schedule(app, catalogOnly = true)
             }.apply { isEnabled = !busy })
             val grants = AudioFileAccess.folders(app).associate { it.second to it.first }
             val suggestions = groups.filterKeys { it !in grants }
@@ -934,7 +934,7 @@ class MainActivity : AppCompatActivity() {
             if (grants.isNotEmpty()) heading("Allowed folders")
             for ((id, uri) in grants) {
                 val row = LinearLayout(app).apply { gravity = Gravity.CENTER_VERTICAL }
-                val count = groups[id]?.let { "  •  $it songs" }.orEmpty()
+                val count = groups[id]?.let { " • $it songs" }.orEmpty()
                 row.addView(textView(id.replaceFirst("primary:", "Phone:").replaceFirst(":", " / ") + count, 13f, COLOR_TEXT),
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 row.addView(outlineButton("Remove") {
@@ -962,7 +962,7 @@ class MainActivity : AppCompatActivity() {
             add(CompanionActionButtons.selector(app, sourceName() + "   ▾") {
                 val labels = sources.map { id ->
                     if (id == null) "Current setup"
-                    else ProviderDashboard.name(id) + if (RecommendationProviderRegistry.require(id).networkRequired) "  ·  Online" else ""
+                    else ProviderDashboard.name(id) + if (RecommendationProviderRegistry.require(id).networkRequired) " · Online" else ""
                 }
                 CompanionDialogBuilder(app).setTitle("Recommendation source")
                     .setItems(labels.toTypedArray()) { _, index ->
@@ -1035,7 +1035,7 @@ class MainActivity : AppCompatActivity() {
                         if (closed || token != revision) return@runOnUiThread
                         testing = false
                         render()
-                        heading("RESULTS  •  $ms ms")
+                        heading("RESULTS • $ms ms")
                         rows.forEachIndexed { index, label ->
                             add(textView(label, 14f, if (index == 0) COLOR_TEXT_SECONDARY else COLOR_TEXT))
                             if (index > 0 && source == RecommendationProvider.LOCAL_AUDIO)
@@ -1140,7 +1140,7 @@ class MainActivity : AppCompatActivity() {
                     if (!testing && (!testPage || reference == null)) {
                         if (first && !active && (testPage || !prefs.contains("catalog"))) {
                             hint("Reading GMMP songs…")
-                            AudioScanWorker.schedule(app, false, catalogOnly = true)
+                            AudioScanWorker.schedule(app, catalogOnly = true)
                         } else load()
                     }
                 }
