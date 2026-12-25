@@ -65,12 +65,15 @@ class TagImportWorker(context:Context,params:WorkerParameters):Worker(context,pa
                     val data=reply.getJSONObject(i)
                     check(data.getLong("song").toString()==t.key)
                     val raw=if(data.has("value")) data.getString("value") else null
-                    val row=TagScanCheck.reconcile(TagScanCheck.localRow(t,artists,recordings),
+                    val inspected=TagScanCheck.reconcile(TagScanCheck.localRow(t,artists,recordings),
                         raw,data.optBoolean("legacy"),emptySet())
+                    val clear=TagImportStore.clearPromotions(app)
+                    val row=if(!clear && inspected.findings.any { it.remove })
+                        inspected.copy(findings=inspected.findings.filterNot { it.remove }) else inspected
                     val actionable=TagImportPolicy.actionable(row)
                     if(actionable.isNotEmpty()) {
-                        val changes=TagImportPolicy.automatic(row)
-                        if(changes.isNotEmpty() && active(g) && applySafe(row,changes,batch)) written++
+                        val changes=TagImportPolicy.automatic(row,clear)
+                        if(changes.isNotEmpty() && active(g) && applyAutomatic(row,changes,batch)) written++
                         else {
                             TagImportStore.enqueue(app,row)
                             reviews++
@@ -93,14 +96,14 @@ class TagImportWorker(context:Context,params:WorkerParameters):Worker(context,pa
         }
     }
 
-    private fun applySafe(row:Row,values:Map<String,String>,batch:String):Boolean {
+    private fun applyAutomatic(row:Row,values:Map<String,String>,batch:String):Boolean {
         val t=row.track
         val edit=TagApplyPolicy.Edit(t.key.toLong(),t.filename,checkNotNull(t.testWriteProof),TagApplyPolicy.baseline(t),values)
         val payload=try {
             JSONObject().put("batch",batch).put("direct",true).put("newImport",true)
                 .put("song",edit.id).put("op",UUID.randomUUID().toString())
                 .put("edit",TagApplyJson.encode(listOf(edit)))
-                .put("origin",JSONObject(values.keys.associateWith { "New import · Safe changes" }).toString())
+                .put("origin",JSONObject(values.mapValues { (_,value) -> if(value.isEmpty()) "New import · Removable tags" else "New import · Safe changes" }).toString())
                 .put("remixerBefore",checkNotNull(t.rawRemixer))
         } catch(_:IllegalArgumentException) { return false }
         if(payload.toString().length>TagApplyPolicy.MAX_PAYLOAD) return false

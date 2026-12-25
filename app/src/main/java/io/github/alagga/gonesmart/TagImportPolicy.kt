@@ -13,13 +13,38 @@ internal object TagImportPolicy {
         return tracks.filter { it.key !in ids && TagApplyPolicy.readOnlyReason(it)==null &&
             it.testWriteProof !in paths && unique[it.testWriteProof]==1 }
     }
-    fun actionable(r:Row)=r.items.filter { it.key.field in fields && !it.manualOnly &&
-        it.category in setOf(Category.REVIEW,Category.SAFE) }
-    fun automatic(r:Row):Map<String,String> {
+    // A broad URL match may swallow an adjacent value, e.g. www.site.com;House.
+    // Require every token to be promotional, even when review offers removal.
+    fun removable(field:String,value:String):Boolean {
+        if(value.isBlank() || value.any(Char::isISOControl)) return false
+        return when(field) {
+            "Album" -> ',' !in value && ';' !in value && TagAuditPolicy.isRemovableAlbum(value)
+            "Genre" -> value.split(';',',').all {
+                it.isNotBlank() && !TagAuditGenrePolicy.isMissing(it) && TagAuditGenrePolicy.isRemovable(it)
+            }
+            else -> false
+        }
+    }
+
+    fun actionable(r:Row)=r.items.filter { !it.manualOnly &&
+        (it.category==Category.REMOVABLE ||
+            it.key.field in fields && it.category in setOf(Category.REVIEW,Category.SAFE)) }
+    fun automatic(r:Row,clearPromotions:Boolean=false):Map<String,String> {
         if(TagApplyPolicy.readOnlyReason(r.track)!=null || r.track.rawRemixer==null) return emptyMap()
         val items=actionable(r)
-        if(items.any { it.category!=Category.SAFE || it.finding.remove || it.finding.proposed.isNullOrBlank() ||
-            it.finding.confidence!=TagAuditConfidence.CLEAR_TEXT }) return emptyMap()
+        for(item in items) {
+            val f=item.finding
+            if(item.category==Category.REMOVABLE) {
+                val current=when(item.key.field) {
+                    "Album" -> r.track.album
+                    "Genre" -> r.track.genre
+                    else -> return emptyMap()
+                }
+                if(!clearPromotions || !f.remove || f.proposed!="" || f.before!=current ||
+                    !removable(item.key.field,current)) return emptyMap()
+            } else if(item.category!=Category.SAFE || f.remove || f.proposed.isNullOrBlank() ||
+                f.confidence!=TagAuditConfidence.CLEAR_TEXT) return emptyMap()
+        }
         return items.associate { it.key.field to checkNotNull(it.finding.proposed) }
     }
     fun empty()=Snapshot(emptyList(),emptyList(),fields,Category.REVIEW,0,0,

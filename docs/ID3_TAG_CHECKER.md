@@ -2,7 +2,7 @@
 
 ## New imports (2026-12-25)
 
-Open New imports and enable automatic writes once while GMMP is available. The initial inventory excludes existing tracks. After GMMP finishes a scan, check new MP3s against the local catalogue. Apply only Safe changes when the track has no Needs review findings. Never automatically delete tags or use AI or online decisions. Undo history includes successful writes. The QoL badge counts files needing attention. Apply or ignore each proposal in New imports, or open Full library for the separate saved review. Turning the option off stops subsequent files. Check for new imports now retries missed scanner events.
+Open New imports and enable automatic writes once while GMMP is available. The initial inventory excludes existing tracks. After GMMP finishes a scan, check new MP3s against the local catalogue. Apply only Safe changes when the track has no Needs review findings. The optional Remove promotional album and genre tags checkbox allows only whole promotional values from Removable tags. It defaults on for first-time setup and stays off for an existing automatic workflow until selected. Changes affect future checks only. Conflicting raw tags or index values go to review. AI and online decisions are excluded. Undo history includes successful writes. The QoL badge counts files needing attention. Apply or ignore each proposal in New imports, or open Full library for the separate saved review. Turning the option off stops subsequent files. Check for new imports now retries missed scanner events.
 
 The regular scan reads TPE4 for remixer findings, while Entire library explicitly fills unread fields. Automatic import inspects TPE4 for every new candidate.
 

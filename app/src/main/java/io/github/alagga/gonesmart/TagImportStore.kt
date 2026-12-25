@@ -7,6 +7,8 @@ import java.util.UUID
 import io.github.alagga.gonesmart.TagReviewSession.Snapshot
 
 internal object TagImportStore {
+    const val CLEAR="clear_promotional_tags"
+    fun clearPromotions(c:Context)=prefs(c).getBoolean(CLEAR,false)
     const val COUNT="pending"
     const val ENABLED="generation"
     const val STATUS="status"
@@ -32,7 +34,7 @@ internal object TagImportStore {
     }
 
     private fun db(c:Context)=SQLiteDatabase.openOrCreateDatabase(File(c.noBackupFilesDir,"tag-import.db"),null)
-    @Synchronized fun enable(c:Context,tracks:List<TagAuditTrack>) {
+    @Synchronized fun enable(c:Context,tracks:List<TagAuditTrack>,clear:Boolean) {
         check(generation(c)==null)
         val generation=UUID.randomUUID().toString()
         db(c).use { d ->
@@ -53,7 +55,7 @@ internal object TagImportStore {
                 d.setTransactionSuccessful()
             } finally { d.endTransaction() }
         }
-        check(prefs(c).edit().putString(ENABLED,generation).putString(STATUS,"Watching for new MP3s").commit())
+        check(prefs(c).edit().putBoolean(CLEAR,clear).putString(ENABLED,generation).putString(STATUS,"Watching for new MP3s").commit())
     }
     @Synchronized fun disable(c:Context) {
         prefs(c).edit().remove(ENABLED).remove(STATUS).commit()
