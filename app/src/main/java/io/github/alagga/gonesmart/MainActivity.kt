@@ -856,7 +856,7 @@ class MainActivity : AppCompatActivity() {
                 })
                 add(list, 0)
             }
-            add(toggleCard("Auto-scan new songs", "Check daily and when your library changes. Open GMMP for updates.", SwitchMaterial(app).apply {
+            add(toggleCard("Auto-scan new songs", "Checks daily and during Local Audio requests. Open GMMP to make new songs available.", SwitchMaterial(app).apply {
                 isChecked = prefs.getBoolean("auto", false)
                 setOnCheckedChangeListener { _, on ->
                     prefs.edit().putBoolean("auto", on).apply()
@@ -1204,7 +1204,7 @@ class MainActivity : AppCompatActivity() {
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED, "♫", "Local Audio", "Sound similarity, scans and SD card access.", COLOR_GREEN))
         }, custom))
         container.addView(verticalGap(16))
-        container.addView(sectionTitle("ONLINE SOURCES"))
+        container.addView(sectionTitle("ONLINE · LOCAL FIRST"))
         container.addView(settingGroup(listOf(
             SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED, "L", "ListenBrainz", "Share artist, title and music IDs with ListenBrainz.", COLOR_ACCENT),
             SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, "F", "Last.fm", "Share artist, title, tags and music IDs with Last.fm.", COLOR_ACCENT),
@@ -1255,7 +1255,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(18))
         container.addView(infoCard(
             title = "Offline behavior",
-            body = "Local Playlist recommendations can be generated without a network connection, and a valid pool from the current queue can also continue offline. Online providers are skipped while offline. A new queue never reuses an old pool; if no enabled local source can supply a suitable track, the configured GMMP Auto-DJ fallback can take over."
+            body = "Local sources work offline. Download the Local Audio model once before scanning. Online sources need a connection."
         ))
         refreshSettingsSwitches()
         return scrollPage(container)
@@ -1701,7 +1701,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("HOW IT WORKS"))
         container.addView(infoCard(
             title = "How are tracks selected?",
-            body = "GoneSmart keeps GMMP's playback and queue handling, but replaces Auto-DJ track selection. It builds a session-aware context from the current and recent user-selected tracks, combines relationships from your normal GMMP playlists, related albums and music folders with ListenBrainz and Last.fm recommendations, and matches everything against your local GMMP library. Only tracks that actually exist in your library can be selected; broader artist-level provider work is used only when direct local coverage is too small."
+            body = "GMMP handles playback. Smart DJ picks songs from your GMMP library based on the current song and recent choices. Start with local sources for offline recommendations."
         ))
         container.addView(verticalGap(12))
         container.addView(infoCard(
@@ -1716,7 +1716,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(12))
         container.addView(infoCard(
             title = "What happens when no local match is found?",
-            body = "The normal provider pass runs first. If it produces zero usable local candidates, GoneSmart performs exactly one broader search with more Last.fm results and a wider ListenBrainz recording search. If that still finds nothing, the configured rating and GMMP Auto-DJ fallback rules decide what happens next."
+            body = "Smart DJ can broaden the search with enabled sources. If no suitable song remains, your rating and GMMP fallback settings apply."
         ))
         container.addView(verticalGap(12))
         container.addView(infoCard(
@@ -1737,8 +1737,18 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(22))
         container.addView(sectionTitle("RECOMMENDATION SOURCES"))
         container.addView(infoCard(
-            title = "Local Playlists + Local Library + ListenBrainz + Last.fm",
-            body = "Choose sources in either mode. Local Audio needs a scan first. It compares songs on this device. Smart adapts weights automatically. Custom uses your sliders. Online sources are optional. Local sources work offline. GoneSmart only plays music already in your library."
+            title = "Which sources should I use?",
+            body = "Start with playlists, albums and folders, or metadata. Local Listening learns from individual queue additions and ignores playlist order. Local Audio compares sound after a scan. Smart adjusts weights automatically. Custom lets you set them."
+        ))
+        container.addView(verticalGap(12))
+        container.addView(infoCard(
+            title = "When are new songs scanned?",
+            body = "Open GMMP and let it finish importing. In Local Audio, allow the listed folders and download the model. Auto-scan checks daily and on Local Audio requests, with a delay between checks. For an immediate check, tap Scan missing & retry."
+        ))
+        container.addView(verticalGap(12))
+        container.addView(infoCard(
+            title = "How can I compare sources?",
+            body = "Use Test recommendation sources to try the same song with different sources. ListenBrainz, Last.fm and ReccoBeats receive song details only when enabled or approved for one test. Provider statistics shows local matches and temporary pauses."
         ))
         container.addView(verticalGap(12))
         container.addView(outlineButton("Open ListenBrainz") {

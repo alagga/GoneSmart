@@ -211,3 +211,7 @@ Music Age is left-aligned like other statistics; exactly one small free-standing
 ### Companion dialogs
 
 Use `CompanionDialogBuilder` for all companion AppCompat alerts, including those created before `show()`. Use one dark SURFACE window with a single outer radius, theme margins, 24 dp inset hairlines and wrapping text. Keep list rows flat and at least 48 dp high. Draw inset separators only between adjacent menu or dialog list entries. Never draw a line above the first or below the last entry, including in bottom padding, above actions or during overscroll. Empty and single-item lists have no separators. Use the shared dialog divider for action menus, choice lists and adapter-backed lists. Check wrapped labels and scroll to both ends. Use the shared history rows with trailing chevrons for drill-down lists, text plus color for states and standard selection controls for choices. No tiled rounded cards against gray dialog chrome. Preserve Back, Cancel, keyboard focus, disabled controls and long labels. Check compact screens and large font sizes. Full-screen tools and stories keep their own layout. System pickers and GMMP-owned dialogs keep their host theme.
+
+## Smart DJ sources
+
+Keep local guidance in the online section heading. Use the existing detail arrow and toolbar back action for Local Audio and source tests. Keep folder access inside Local Audio, show readiness in text and place Custom sliders beside their source. Use compact period selectors in statistics and separate retry and reset actions.
