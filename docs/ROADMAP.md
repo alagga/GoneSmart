@@ -10,10 +10,14 @@ Includes the accepted Bluetooth Audio Profiles and recommendation-provider work 
 
 The QoL tab offers a local listening recap with available monthly/yearly periods and All-time, incomplete-period warnings, seven designs, Music Age and shareable still images. Maintainer accepted the device appearance on 2026-12-06. See [feature design and limitations](GMMP_WRAPPED.md). The release is gated on exact-head CI and signed publication.
 
+## Planned for v0.6
+
+- Discover similar songs offline by sound, tags, albums, folders and listening habits.
+- Compare sources and see which ones find matches in your library.
+
 ## In development (excluded from v0.5.1)
 
 - Library metadata tools: ID3 and genre checks, and Date Added Reconstruction.
-- Local Library Affinity: related albums and local music folders as an additional recommendation signal.
 
 ## Further ideas
 - Evaluate SoundCloud as an additional recommendation provider if safe distributed-client authentication is feasible.

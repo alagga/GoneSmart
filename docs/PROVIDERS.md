@@ -1,8 +1,10 @@
 # Smart Auto-DJ recommendation providers
 
-The planned GoneSmart 0.5 recommendation blend combines three sources while keeping every final selection local to the GoneMAD Music Player library.
+## v0.6 in development
 
-## Current sources
+Use [local sources](FAQ.md#where-do-recommendations-come-from) first. Both modes support playlists, albums and folders, metadata, listening habits and [Local Audio](LOCAL_AUDIO_CONCEPT.md). ListenBrainz, Last.fm and ReccoBeats are opt-in. See [adaptive discovery](ADAPTIVE_DISCOVERY.md) for source tests, statistics and weighting.
+
+## v0.5 reference
 
 ### Local Playlist Affinity
 
