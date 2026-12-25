@@ -81,7 +81,8 @@ internal class LocalPlaylistAffinityProvider(
         seeds: List<RecommendationSeed>,
         library: List<GmmpLibraryTrack>,
         playlistSizeWeighting: PlaylistSizeWeighting = PlaylistSizeWeighting.BALANCED,
-        maxResultsPerSeed: Int = DEFAULT_MAX_RESULTS_PER_SEED
+        maxResultsPerSeed: Int = DEFAULT_MAX_RESULTS_PER_SEED,
+        report: MatchHistoryTrace? = null
     ): PlaylistAffinityBatch {
         val startedNs = System.nanoTime()
 
@@ -160,6 +161,19 @@ internal class LocalPlaylistAffinityProvider(
             cache.keys.retainAll(activePaths)
         }
 
+        // Measure each relevant regular playlist once, independent of seed count.
+        val cohesion = java.util.IdentityHashMap<Set<Long>, Double>()
+        if (report != null) {
+            report.row("PLAYLIST_COLUMNS", "name", "matchedTracks", "sizeWeight", "cohesion",
+                "singlePlaylistScore", "seedHits", "mode")
+            memberships.forEach { (path, ids) ->
+                val factor = cohesion.getOrPut(ids) { playlistCohesion(ids.mapNotNull { byId[it] }) }
+                report.row("PLAYLIST_WEIGHT", File(path).name, ids.size,
+                    PlaylistAffinityScoring.playlistWeight(ids.size, playlistSizeWeighting), factor,
+                    PlaylistAffinityScoring.score(listOf(ids.size), playlistSizeWeighting) * factor,
+                    seeds.count { it.track.id in ids }, playlistSizeWeighting)
+            }
+        }
         val signals = mutableListOf<PlaylistAffinitySignal>()
         var seedsMatched = 0
 
@@ -168,11 +182,16 @@ internal class LocalPlaylistAffinityProvider(
             if (shared.isEmpty()) continue
             seedsMatched++
 
+            val quality = mutableMapOf<Long, Double>()
             val candidateEvidence = linkedMapOf<Long, MutableList<Int>>()
             for (playlist in shared) {
                 val playlistSize = playlist.size
+                val factor = cohesion.getOrPut(playlist) {
+                    playlistCohesion(playlist.mapNotNull { byId[it] })
+                }
                 for (trackId in playlist) {
                     if (trackId == seed.track.id) continue
+                    quality[trackId] = (quality[trackId] ?: 0.0) + factor
                     candidateEvidence
                         .getOrPut(trackId) { mutableListOf() }
                         .add(playlistSize)
@@ -182,7 +201,8 @@ internal class LocalPlaylistAffinityProvider(
             candidateEvidence
                 .mapNotNull { (trackId, sizes) ->
                     val track = byId[trackId] ?: return@mapNotNull null
-                    val score = PlaylistAffinityScoring.score(sizes, playlistSizeWeighting)
+                    val score = (PlaylistAffinityScoring.score(sizes, playlistSizeWeighting) *
+                        (quality.getValue(trackId) / sizes.size)).coerceAtMost(1.0)
                     if (score <= 0.0) return@mapNotNull null
                     PlaylistAffinitySignal(
                         seed = seed,
@@ -421,4 +441,23 @@ internal class PlaylistRelativePathIndex(libraryByPath: Map<String, Long>) {
             .filter { it.key.endsWith("/$suffix") }
             .singleOrNull()?.value
     }
+}
+
+// Unknown or sparse tags are neutral. Keep mixed playlists useful.
+internal fun playlistCohesion(rows: List<GmmpLibraryTrack>): Double {
+    if (rows.size < 8) return 1.0
+    fun concentration(field: (GmmpLibraryTrack) -> String?): Double? {
+        val values = rows.mapNotNull { field(it)?.trim()?.lowercase()?.takeUnless { v ->
+            v.isBlank() || v == "unknown" || v == "various artists"
+        } }
+        if (values.size < rows.size * 0.6) return null
+        return values.groupingBy { it }.eachCount().values.sumOf {
+            val share = it.toDouble() / values.size
+            share * share
+        }
+    }
+    val genres = concentration { it.genre?.substringBefore(',') }
+    val artists = concentration { it.track.artist }
+    return (1.0 + (genres?.let { (it - 0.35) * 0.18 } ?: 0.0) +
+        (artists?.let { (it - 0.12) * 0.08 } ?: 0.0)).coerceIn(0.92, 1.12)
 }

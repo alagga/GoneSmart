@@ -37,7 +37,7 @@ data class ListenBrainzSimilarArtist(
     val referenceMbid: String?
 )
 
-class ListenBrainzClient : RecommendationProviderSource {
+class ListenBrainzClient(private val permitted: () -> Boolean = { true }) : RecommendationProviderSource {
     override val descriptor =
         RecommendationProviderRegistry.require(RecommendationProvider.LISTENBRAINZ)
 
@@ -148,10 +148,7 @@ class ListenBrainzClient : RecommendationProviderSource {
                         artistName = artistName,
                         releaseName = item.optString("release_name").trim()
                             .takeIf(String::isNotBlank),
-                        // recording-search currently does not expose artist MBIDs.
-                        // Resolve them lazily through recording-mbid-lookup only if
-                        // the recording-similarity path cannot produce results.
-                        artistMbids = emptyList()
+                        artistMbids = parseStringList(item.opt("artist_credit_mbids"))
                     )
                 )
             }
@@ -233,7 +230,26 @@ class ListenBrainzClient : RecommendationProviderSource {
         }
     }
 
+    private val cache = linkedMapOf<String, Pair<Long, ListenBrainzHttpResponse>>()
     private fun postJson(url: String, body: JSONArray): ListenBrainzHttpResponse {
+        if (Thread.currentThread().isInterrupted || !permitted()) throw java.util.concurrent.CancellationException()
+        val key = url + body.toString()
+        val now = System.currentTimeMillis()
+        synchronized(cache) {
+            cache[key]?.let { if (now - it.first in 0..600000) return it.second }
+        }
+        val response = monitored(RecommendationProvider.LISTENBRAINZ) {
+            ProviderMonitor.timed(RecommendationProvider.LISTENBRAINZ) { postChecked(url, body) }
+                .also { if (!it.body.trimStart().startsWith("[")) throw ProviderFailure("Unexpected response") }
+        }
+        if (response.body.length <= 64000) synchronized(cache) {
+            cache[key] = now to response
+            if (cache.size > 96) cache.remove(cache.keys.first())
+        }
+        return response
+    }
+
+    private fun postChecked(url: String, body: JSONArray): ListenBrainzHttpResponse {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
@@ -248,6 +264,9 @@ class ListenBrainzClient : RecommendationProviderSource {
                 it.flush()
             }
             val status = connection.responseCode
+            if (status == 404 && url == RECORDING_LOOKUP_URL) return ListenBrainzHttpResponse(status, "[]")
+            if (status !in 200..299) throw ProviderFailure("HTTP $status",
+                connection.getHeaderField("Retry-After")?.toLongOrNull() ?: 0)
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val responseBody = if (stream != null) {
                 BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use(BufferedReader::readText)

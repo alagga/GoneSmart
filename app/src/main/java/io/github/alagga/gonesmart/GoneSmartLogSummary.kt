@@ -14,7 +14,8 @@ internal object GoneSmartLogSummary {
         val trackMix: Int,
         val ui: Int,
         val system: Int,
-        val other: Int
+        val other: Int,
+        val wrapped: Int = 0
     )
 
     fun fromText(logText: String): Summary {
@@ -27,6 +28,7 @@ internal object GoneSmartLogSummary {
         val mix = lines.count { it.contains("[Track Mix]") }
         val ui = lines.count { it.contains("[UI]") }
         val system = lines.count { it.contains("[System]") }
+        val wrapped = lines.count { it.contains("[Wrapped]") }
         return Summary(
             total = lines.size,
             smartDj = smart,
@@ -35,7 +37,8 @@ internal object GoneSmartLogSummary {
             trackMix = mix,
             ui = ui,
             system = system,
-            other = lines.size - smart - playlists - flip - mix - ui - system
+            other = lines.size - smart - playlists - flip - mix - ui - system - wrapped,
+            wrapped = wrapped
         )
     }
 }

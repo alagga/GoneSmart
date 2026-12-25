@@ -6,9 +6,27 @@ import org.junit.Test
 class StatusHealthPolicyTest {
     @Test
     fun gmmpUsesRedAmberGreenLifecycle() {
-        assertEquals(StatusHealthPolicy.Tone.RED, StatusHealthPolicy.gmmp(false, false))
-        assertEquals(StatusHealthPolicy.Tone.AMBER, StatusHealthPolicy.gmmp(true, false))
-        assertEquals(StatusHealthPolicy.Tone.GREEN, StatusHealthPolicy.gmmp(true, true))
+        val current = StatusHealthPolicy.Revision.CURRENT
+        val restart = StatusHealthPolicy.Revision.RESTART
+        assertEquals(StatusHealthPolicy.Tone.RED, StatusHealthPolicy.gmmp(false, false, current))
+        assertEquals(StatusHealthPolicy.Tone.AMBER, StatusHealthPolicy.gmmp(true, false, restart))
+        assertEquals(StatusHealthPolicy.Tone.GREEN, StatusHealthPolicy.gmmp(true, true, current))
+        assertEquals(StatusHealthPolicy.Tone.RED, StatusHealthPolicy.gmmp(true, true, restart))
+        for (state in listOf(StatusHealthPolicy.Revision.UNKNOWN, StatusHealthPolicy.Revision.CHECKING))
+            assertEquals(StatusHealthPolicy.Tone.AMBER, StatusHealthPolicy.gmmp(true, true, state))
+    }
+
+    @Test
+    fun onlyAConfirmedBuildMismatchRequiresRestart() {
+        val installed = "86c14c96bb63"
+        assertEquals(StatusHealthPolicy.Revision.CURRENT,StatusHealthPolicy.revision(installed,installed))
+        assertEquals(StatusHealthPolicy.Revision.RESTART,StatusHealthPolicy.revision(installed,"b0c7001faeba"))
+        for (missing in listOf(null,"","unknown","0.5.1","86c14c9","invalid-revision")) {
+            assertEquals(StatusHealthPolicy.Revision.UNKNOWN,StatusHealthPolicy.revision(installed,missing))
+        }
+        assertEquals(StatusHealthPolicy.Revision.UNKNOWN,StatusHealthPolicy.revision("unknown",installed))
+        val dirty = installed+"-dirty"
+        assertEquals(StatusHealthPolicy.Revision.UNKNOWN,StatusHealthPolicy.revision(dirty,dirty))
     }
 
     @Test

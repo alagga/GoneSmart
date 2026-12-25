@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.BroadcastReceiver
 import android.content.SharedPreferences
 import android.media.AudioManager
 import android.os.SystemClock
@@ -286,6 +288,8 @@ class GoneSmartModule : XposedModule() {
             if (
                 key != GoneSmartSettingsKeys.KEY_SHOW_STATUS_MESSAGES &&
                 key != GoneSmartSettingsKeys.KEY_DETAILED_MATCH_HISTORY &&
+                key != ProviderDashboard.STATS &&
+                key != ProviderDashboard.WEIGHTS &&
                 key != GoneSmartSettingsKeys.KEY_MULTI_PLAYLIST &&
                 key != GoneSmartSettingsKeys.KEY_PLAYLIST_FOLDERS &&
                 key != GoneSmartSettingsKeys.KEY_SMART_PLAYLIST_FOLDERS &&
@@ -358,12 +362,13 @@ class GoneSmartModule : XposedModule() {
         )
 
     private val listenBrainzClient =
-        ListenBrainzClient()
+        ListenBrainzClient { options.listenBrainzProviderEnabled || ProviderMonitor.permits(RecommendationProvider.LISTENBRAINZ) }
 
     private val lastFmClient =
         LastFmClient(
             apiKey =
-                BuildConfig.LASTFM_API_KEY
+                BuildConfig.LASTFM_API_KEY,
+            permitted = { options.lastFmProviderEnabled || ProviderMonitor.permits(RecommendationProvider.LASTFM) }
         )
 
     private val artistCatalog =
@@ -396,9 +401,159 @@ class GoneSmartModule : XposedModule() {
     private val gmmpLibraryReader =
         GmmpLibraryReader()
 
+    // Wrapped observes an existing GMMP library read boundary only. It never
+    // changes queue/playback state and runs independently of Smart DJ's switch.
+    private val wrappedCaptureExecutor =
+        Executors.newSingleThreadExecutor { work ->
+            Thread(work, "GoneSmart-Wrapped").apply { isDaemon = true }
+        }
+    private val tagAuditExecutor = Executors.newSingleThreadExecutor { work ->
+        Thread(work, "GoneSmart-TagAudit").apply { isDaemon = true }
+    }
+    private val wrappedCaptureBusy = AtomicBoolean(false)
+    @Volatile private var wrappedAttemptMonth: String? = null
+    @Volatile private var wrappedSuccessfulMonth: String? = null
+    @Volatile private var wrappedAttemptElapsedMs = 0L
+    private val wrappedMonthHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var wrappedBoundaryTask: Runnable? = null
+    private var wrappedBoundaryKey: String? = null
+    private val wrappedRequestAction =
+        "io.github.alagga.gonesmart.action.REQUEST_WRAPPED_SNAPSHOT"
+    private val wrappedRequestRegistered = AtomicBoolean(false)
+
+    /*
+     * The companion must be able to request a missing initial snapshot even
+     * when GMMP's qr constructor ran long before the Wrapped screen opened.
+     * This observer is only registered inside the running GMMP process; it
+     * has no playback hook, polling loop or background Android service.
+     * Incoming requests never mutate GMMP or return its library to callers.
+     */
+    private val wrappedRequestReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == SimilarityPreview.ACTION) {
+                previewRequest(context, intent)
+                return
+            }
+            if (intent.action == TagAuditLiveLibrary.REQUEST) {
+                TagAuditLiveLibrary.dispatch(context, intent, trackMixAutoDj?.get(), tagAuditExecutor)
+                return
+            }
+            if (intent.action != wrappedRequestAction) return
+            val autoDj = trackMixAutoDj?.get()
+            if (autoDj != null) {
+                Log.i("GoneSmartWrapped", "Wrapped on-demand request | native reader available")
+                maybeCaptureWrapped(autoDj, userRequested = true)
+            } else {
+                Log.w("GoneSmartWrapped", "Wrapped on-demand request deferred | native reader not ready")
+                wrappedCaptureRequested = true
+            }
+        }
+    }
+
+    @Volatile private var wrappedCaptureRequested = false
+
+    private fun ensureWrappedRequestReceiver(context: Context) {
+        if (!wrappedRequestRegistered.compareAndSet(false, true)) return
+        runCatching {
+            val filter = IntentFilter(wrappedRequestAction).apply {
+                addAction(TagAuditLiveLibrary.REQUEST)
+                addAction(SimilarityPreview.ACTION)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                context.registerReceiver(
+                    wrappedRequestReceiver, filter, Context.RECEIVER_EXPORTED
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.registerReceiver(wrappedRequestReceiver, filter)
+            }
+            Log.i("GoneSmartWrapped", "Wrapped request receiver ready")
+        }.onFailure {
+            wrappedRequestRegistered.set(false)
+            Log.w("GoneSmartWrapped", "Wrapped request receiver unavailable", it)
+        }
+    }
+
+    /**
+     * Runs only while the existing GMMP process is alive. This is not an
+     * alarm/background service: if Android suspends GMMP or the phone is off,
+     * the next observed runtime will capture with its real (possibly late)
+     * timestamp, never a fabricated month-end boundary.
+     */
+    private fun scheduleWrappedBoundary(autoDjInstance: Any) {
+        val zone = java.time.ZoneId.systemDefault()
+        val next = java.time.YearMonth.now(zone).plusMonths(1)
+        val key = next.toString()
+        synchronized(this) {
+            if (wrappedBoundaryKey == key) return
+            wrappedBoundaryTask?.let(wrappedMonthHandler::removeCallbacks)
+            val weak = WeakReference(autoDjInstance)
+            val due = next.atDay(1).atStartOfDay(zone).toInstant()
+                .toEpochMilli() + 2_000L
+            val delay = (due - System.currentTimeMillis()).coerceAtLeast(1_000L)
+            val task = Runnable {
+                synchronized(this) {
+                    wrappedBoundaryTask = null
+                    wrappedBoundaryKey = null
+                }
+                weak.get()?.let {
+                    maybeCaptureWrapped(it)
+                    scheduleWrappedBoundary(it)
+                }
+            }
+            wrappedBoundaryKey = key
+            wrappedBoundaryTask = task
+            wrappedMonthHandler.postDelayed(task, delay)
+        }
+    }
+
+    private fun maybeCaptureWrapped(
+        autoDjInstance: Any,
+        userRequested: Boolean = false
+    ) {
+        val month = WrappedSnapshotPolicy.monthKey(System.currentTimeMillis())
+        if (wrappedSuccessfulMonth == month && !userRequested) return
+        val now = SystemClock.elapsedRealtime()
+        // Manual recap opens must not be blocked by the old 20-minute
+        // startup-failure gate; debounce repeated opens for 12 seconds.
+        val cooldown = if (userRequested) 12_000L else 5L * 60_000L
+        if (wrappedAttemptMonth == month &&
+            now - wrappedAttemptElapsedMs < cooldown
+        ) return
+        if (!wrappedCaptureBusy.compareAndSet(false, true)) return
+        wrappedCaptureRequested = false
+        wrappedAttemptMonth = month
+        wrappedAttemptElapsedMs = now
+        Log.i("GoneSmartWrapped", "Wrapped collection started | reason=" +
+            if (userRequested) "recap-open" else "monthly")
+        wrappedCaptureExecutor.execute {
+            try {
+                val app = gmmpAppContext ?: return@execute
+                // The native Room DB can still be initializing when qr appears.
+                repeat(5) { attempt ->
+                    if (WrappedSnapshotCollector.collect(app, autoDjInstance)) {
+                        wrappedSuccessfulMonth = WrappedSnapshotPolicy.monthKey(
+                            System.currentTimeMillis()
+                        )
+                        return@execute
+                    }
+                    if (attempt < 4) Thread.sleep(1_000L)
+                }
+            } catch (failure: Throwable) {
+                Log.w("GoneSmartWrapped", "Monthly snapshot deferred", failure)
+            } finally {
+                wrappedCaptureBusy.set(false)
+            }
+        }
+    }
+
     private val localPlaylistAffinityProvider =
         LocalPlaylistAffinityProvider()
 
+    private val discoveryClient = DiscoveryClient(permitted = { id ->
+        RecommendationProviderPolicy.from(options).isEnabled(id) || ProviderMonitor.permits(id)
+    })
+    private val localDiscovery = LocalDiscovery()
     private val localLibraryAffinityProvider = LocalLibraryAffinityProvider()
 
     private val localArtistSignalExpander =
@@ -777,7 +932,7 @@ class GoneSmartModule : XposedModule() {
     @Volatile private var verifiedNativeAutoDjRefill: Method? = null
 
     private val providerExecutor =
-        Executors.newFixedThreadPool(2) { runnable ->
+        Executors.newFixedThreadPool(3) { runnable ->
             Thread(runnable, "GoneSmart-Provider").apply { isDaemon = true }
         }
 
@@ -4750,6 +4905,7 @@ class GoneSmartModule : XposedModule() {
                 // The base Context is already attached; Application's
                 // applicationContext can still be null at this lifecycle step.
                 gmmpAppContext = base
+                ensureWrappedRequestReceiver(base)
                 Log.i(TAG, "GMMP APP CONTEXT | source=Application.attach" +
                     " | available=true")
             }
@@ -4791,6 +4947,10 @@ class GoneSmartModule : XposedModule() {
             ) {
 
                 gmmpAppContext = activity.applicationContext
+                ensureWrappedRequestReceiver(activity.applicationContext)
+                trackMixAutoDj?.get()?.let { autoDj ->
+                    maybeCaptureWrapped(autoDj, userRequested = wrappedCaptureRequested)
+                }
                 statusNotifier.attachHostActivity(activity)
                 playerBadgeController
                     .attach(
@@ -4858,6 +5018,10 @@ class GoneSmartModule : XposedModule() {
                     startStartupPrewarm(
                         autoDjInstance
                     )
+                    maybeCaptureWrapped(
+                        autoDjInstance, userRequested = wrappedCaptureRequested
+                    )
+                    scheduleWrappedBoundary(autoDjInstance)
                 }
 
             result
@@ -5660,6 +5824,10 @@ class GoneSmartModule : XposedModule() {
                 trackMixAutoDj = WeakReference(autoDjInstance)
                 trackMixController.captureNativeAutoDj(autoDjInstance)
                 queueFlipController.captureNativeAutoDj(autoDjInstance)
+                maybeCaptureWrapped(
+                    autoDjInstance, userRequested = wrappedCaptureRequested
+                )
+                scheduleWrappedBoundary(autoDjInstance)
                 scheduleCompatibilityRuntimeInstance(
                     marker = "GMMP AUTO DJ RUNTIME",
                     instance = autoDjInstance
@@ -5724,7 +5892,7 @@ class GoneSmartModule : XposedModule() {
                     trackMixController.onBootstrapNativeRefillFinished(applied)
                     val afterBootstrap = readQueueContext(autoDjInstance)
                     if (beforeBootstrap != null && afterBootstrap != null) {
-                        queueSessionTracker.commitGeneratedAdditions(
+                        val appended = queueSessionTracker.commitGeneratedAdditions(
                             beforeContext = beforeBootstrap,
                             afterContext = afterBootstrap,
                             origin = if (applied.isNotEmpty()) {
@@ -5733,6 +5901,11 @@ class GoneSmartModule : XposedModule() {
                                 QueueEntryOrigin.NATIVE_AUTO_DJ
                             }
                         )
+                        if (applied.isNotEmpty() && appended.sortedBy { it.queuePosition }
+                                .take(applied.size).map { it.track.id } == applied) {
+                            ProviderMonitor.appended(applied)
+                            pipelineExecutor.execute { publishProviderUpdate() }
+                        }
                         logNewAutoDjQueueDuplicates(
                             beforeBootstrap, afterBootstrap,
                             if (applied.isNotEmpty()) QueueEntryOrigin.GONESMART
@@ -5941,9 +6114,14 @@ class GoneSmartModule : XposedModule() {
                         beforeContext
                     )
 
-            logQueueSession(
-                session
-            )
+            logQueueSession(session)
+            if (options.localListeningProviderEnabled && session.individualAdditions.isNotEmpty()) {
+                pipelineExecutor.execute {
+                    if (options.localListeningProviderEnabled) runCatching {
+                        if (localDiscovery.observe(gmmpAppContext, session)) publishProviderUpdate()
+                    }.onFailure { Log.w(TAG, "LOCAL LISTENING | observation unavailable") }
+                }
+            }
 
             val gmmpSettings =
                 gmmpAutoDjSettingsReader
@@ -6312,6 +6490,10 @@ class GoneSmartModule : XposedModule() {
                     .filter { it.queueEntryId !in previousEntryIds }
                     .sortedBy { it.queuePosition }
                     .map { it.track.id }
+                if (materialized.isNotEmpty() && materialized == selectionWindow.selectedTrackIds) {
+                    ProviderMonitor.appended(materialized)
+                    pipelineExecutor.execute { publishProviderUpdate() }
+                }
                 if (selectionWindow.selectedTrackIds.isNotEmpty()) {
                     Log.i(TAG, "SMART DJ SELECT QUEUE VERIFY | " +
                         "matched=${materialized == selectionWindow.selectedTrackIds}" +
@@ -7585,8 +7767,30 @@ class GoneSmartModule : XposedModule() {
                 return emptyList()
             }
 
-            val providerPolicy =
-                RecommendationProviderPolicy.from(options)
+            runCatching { ProviderDashboard.start(gmmpAppContext, remoteSettingsPreferences) }
+            val providerPolicy = ProviderMonitor.adapt(RecommendationProviderPolicy.from(options))
+            providerPolicy.enabledProviders.filterTo(providerPolicy.attempted) {
+                !RecommendationProviderRegistry.require(it).networkRequired
+            }
+            if (providerPolicy.isEnabled(RecommendationProvider.LASTFM) && !lastFmClient.isConfigured()) {
+                ProviderMonitor.fail(RecommendationProvider.LASTFM, "Missing API key")
+            }
+            fun finishStats(candidates: List<RecommendationCandidate>, matches: List<LocalRecommendationMatch>,
+                accepted: List<LocalRecommendationMatch>) {
+                runCatching {
+                    ProviderMonitor.record(providerPolicy.attempted, candidates, matches, accepted)
+                    providerPolicy.attempted.forEach { id ->
+                        val problem = ProviderMonitor.reason(id)
+                        if (problem.isNotEmpty()) Log.w(TAG, "PROVIDER FAILURE | $id | $problem")
+                    }
+                    ProviderMonitor.changes(providerPolicy.enabledProviders).forEach { notice ->
+                        Log.i(TAG, "PROVIDER HEALTH | $notice")
+                        runtimeReporter.reportEvent(GoneSmartRuntimeContract.CATEGORY_SMART_DJ, notice)
+                    }
+                    ProviderDashboard.publish(gmmpAppContext,
+                        remoteSettingsPreferences?.getString(DetailedMatchHistory.TOKEN_KEY, null))
+                }.onFailure { Log.w(TAG, "Provider statistics unavailable") }
+            }
             trace?.row("POLICY", providerPolicy.mode, providerPolicy.playlistSizeWeighting,
                 providerPolicy.enabledProviders.joinToString(",") { "${it.name}=${providerPolicy.weight(it)}" })
 
@@ -7603,13 +7807,21 @@ class GoneSmartModule : XposedModule() {
 
             val playlistAffinityBatch =
                 if (providerPolicy.isEnabled(RecommendationProvider.LOCAL_PLAYLIST)) {
-                    localPlaylistAffinityProvider.collect(
+                    val report = if (trace != null) MatchHistoryTrace("playlists-${session.sessionId}-${System.nanoTime()}") else null
+                    runCatching { localPlaylistAffinityProvider.collect(
                         autoDjInstance = autoDjInstance,
                         seeds = seeds,
                         library = library,
                         playlistSizeWeighting = providerPolicy.playlistSizeWeighting,
-                        maxResultsPerSeed = (targetPoolSize * 3).coerceAtLeast(24)
-                    )
+                        maxResultsPerSeed = (targetPoolSize * 3).coerceAtLeast(24),
+                        report = report
+                    ).also {
+                        if (report != null) DetailedMatchHistory.publish(gmmpAppContext, report.finish(),
+                            remoteSettingsPreferences?.getString(DetailedMatchHistory.TOKEN_KEY, null))
+                    } }.getOrElse {
+                        ProviderMonitor.fail(RecommendationProvider.LOCAL_PLAYLIST, "Playlists unavailable")
+                        PlaylistAffinityBatch(emptyList(), PlaylistAffinityMetrics())
+                    }
                 } else {
                     PlaylistAffinityBatch(emptyList(), PlaylistAffinityMetrics())
                 }
@@ -7649,6 +7861,7 @@ class GoneSmartModule : XposedModule() {
                         maxResultsPerSeed = (targetPoolSize * 3).coerceIn(24, 80)
                     )
                 }.getOrElse {
+                    ProviderMonitor.fail(RecommendationProvider.LOCAL_LIBRARY, "Library unavailable")
                     Log.w(TAG, "LOCAL LIBRARY AFFINITY | source unavailable", it)
                     emptyList()
                 }
@@ -7670,6 +7883,47 @@ class GoneSmartModule : XposedModule() {
                 }
             } else {
                 localLibraryAffinityProvider.clear()
+            }
+
+            runCatching {
+                localDiscovery.collect(gmmpAppContext, library, seeds, session, providerPolicy) {
+                    runCatching { readDiscoveryTags(autoDjInstance) }.getOrElse {
+                        Log.w(TAG, "Local Metadata | using track fields only")
+                        emptyMap()
+                    }
+                }
+            }.onFailure {
+                for (id in listOf(RecommendationProvider.LOCAL_METADATA, RecommendationProvider.LOCAL_LISTENING)) {
+                    if (providerPolicy.isEnabled(id)) ProviderMonitor.fail(id, "Local index unavailable")
+                }
+            }.getOrNull()?.forEach { (id, signals) ->
+                if (id == RecommendationProvider.LOCAL_LISTENING && signals.isEmpty()) {
+                    providerPolicy.attempted.remove(id)
+                }
+                rawContributions += signals.mapNotNull { signal ->
+                    val track = signal.libraryTrack.track
+                    val artist = track.artist?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val title = track.title?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    RawRecommendationContribution(id, signal.seed, artist, title, null, signal.score,
+                        seedWeight(signal.seed), 1.0, providerPolicy.weight(id), track.id)
+                }
+            }
+
+            val audioId = RecommendationProvider.LOCAL_AUDIO
+            if (providerPolicy.isEnabled(audioId)) {
+                val audioRows = try {
+                    AudioLookup.request(gmmpAppContext,
+                        remoteSettingsPreferences?.getString(DetailedMatchHistory.TOKEN_KEY, null),
+                        seeds, library, providerPolicy.weight(audioId), ::seedWeight)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return emptyList()
+                } catch (_: Exception) {
+                    ProviderMonitor.fail(audioId, "Audio lookup unavailable")
+                    emptyList()
+                }
+                if (audioRows.isEmpty()) providerPolicy.attempted.remove(audioId)
+                rawContributions += audioRows
             }
 
             seeds.forEachIndexed { seedIndex, seed ->
@@ -7852,6 +8106,7 @@ class GoneSmartModule : XposedModule() {
                     TAG,
                     "SMART DJ PIPELINE | no provider recommendations after broad search"
                 )
+                finishStats(emptyList(), emptyList(), emptyList())
 
                 return emptyList()
             }
@@ -7904,12 +8159,9 @@ class GoneSmartModule : XposedModule() {
             if (directLocalTrackCount < rescueCandidateTarget &&
                 networkStateReader.getState() == GoneSmartNetworkState.ONLINE
             ) {
-                val remixGenreContributions = collectRemixGenreLibraryContributions(
-                    seeds = seeds,
-                    library = library,
-                    excludedTrackIds = excludedTrackIds,
-                    providerPolicy = providerPolicy
-                )
+                val remixGenreContributions = boundedGenreRescue(providerPolicy) {
+                    collectRemixGenreLibraryContributions(seeds, library, excludedTrackIds, providerPolicy)
+                }
                 if (generation != pipelineGeneration.get()) return emptyList()
                 if (remixGenreContributions.isNotEmpty()) {
                     rawContributions += remixGenreContributions
@@ -8286,6 +8538,7 @@ class GoneSmartModule : XposedModule() {
                 return emptyList()
             }
 
+            finishStats(activeRecommendations, rawLocalMatches, qualityMatches)
             traceOutcome = if (qualityMatches.isEmpty()) "no_accepted_matches" else "pool_candidates"
             if (trace != null) {
                 // Actual pool candidates, not a claim that the track played.
@@ -8485,6 +8738,115 @@ class GoneSmartModule : XposedModule() {
         }
     }
 
+    private val previewExecutor = Executors.newSingleThreadExecutor()
+    private val previewActive = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun previewRequest(context: Context, intent: Intent) {
+        val token = remoteSettingsPreferences?.getString(DetailedMatchHistory.TOKEN_KEY, null)
+        if (token.isNullOrBlank() || token != intent.getStringExtra(DetailedMatchHistory.TOKEN_KEY)) return
+        val nonce = intent.getStringExtra("nonce")?.takeIf { it.length == 36 } ?: return
+        fun reply(rows: List<String>) = SimilarityPreview.respond(context, nonce, rows)
+        if (!previewActive.compareAndSet(false, true)) {
+            reply(listOf("Another test is running. Please retry shortly."))
+            return
+        }
+        previewExecutor.execute {
+            try {
+                val owner = trackMixAutoDj?.get()
+                if (owner == null) reply(listOf("Open the GMMP player first."))
+                else {
+                    val once = RecommendationProvider.entries.firstOrNull {
+                        it.name == intent.getStringExtra("source") && it.name == intent.getStringExtra("allowOnce") &&
+                            RecommendationProviderRegistry.require(it).networkRequired
+                    }
+                    reply(ProviderMonitor.withConsent(once) { previewRanking(owner, intent) })
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Similarity test failed: ${e.javaClass.simpleName}")
+                reply(listOf("Could not read recommendations. Refresh GMMP and retry."))
+            } finally { previewActive.set(false) }
+        }
+    }
+
+    private fun previewRanking(owner: Any, intent: Intent): List<String> {
+        val selection = intent.getStringExtra("source")
+        val single = RecommendationProvider.entries.firstOrNull { it.name == selection }
+        if (single == null && selection != "ALL") return listOf("Unknown provider.")
+        // Preview can be the first request after a GMMP restart.
+        ProviderDashboard.start(gmmpAppContext, remoteSettingsPreferences)
+        val allowed = intent.getStringArrayExtra("enabled").orEmpty().toSet()
+        val base = RecommendationProviderPolicy.from(options)
+        val requested = if (single == null) base.enabledProviders.filter { it.name in allowed }.toSet() else setOf(single)
+        val sources = requested.filterTo(mutableSetOf()) {
+            !RecommendationProviderRegistry.require(it).networkRequired ||
+                (((it.name in allowed && base.isEnabled(it)) || ProviderMonitor.permits(it)) && ProviderMonitor.available(it))
+        }
+        if (sources.isEmpty()) return listOf(single?.let { ProviderMonitor.reason(it).takeIf { s -> s.isNotBlank() } }
+            ?: "Source paused or disabled. Check Smart DJ settings in GMMP.")
+        val policy = if (single == null) ProviderMonitor.adapt(base).copy(enabledProviders = sources)
+            else base.copy(enabledProviders = sources, providerWeights = mapOf(single to 1.0))
+        artistCatalog.ensureLoaded(owner)
+        val library = gmmpLibraryReader.read(owner)
+        val id = intent.getLongExtra("seed", -1)
+        val track = library.firstOrNull { it.track.id == id &&
+            AudioLookup.normalize(it.track.path.orEmpty()) == intent.getStringExtra("path") }?.track
+            ?: return listOf("Song unavailable. Refresh the GMMP catalog.")
+        val seed = RecommendationSeed(track, SeedType.CURRENT, 0)
+        val seeds = listOf(seed)
+        val raw = mutableListOf<RawRecommendationContribution>()
+        fun add(source: RecommendationProvider, row: GmmpLibraryTrack, score: Double) {
+            val t = row.track
+            raw.add(RawRecommendationContribution(source, seed, t.artist ?: return, t.title ?: return,
+                null, score, 1.0, 1.0, policy.weight(source), t.id))
+        }
+        val playlist = RecommendationProvider.LOCAL_PLAYLIST
+        val albums = RecommendationProvider.LOCAL_LIBRARY
+        val audio = RecommendationProvider.LOCAL_AUDIO
+        if (playlist in sources) LocalPlaylistAffinityProvider().collect(owner, seeds, library,
+            policy.playlistSizeWeighting, 60).signals.forEach { add(playlist, it.libraryTrack, it.score) }
+        if (albums in sources) LocalLibraryAffinityProvider().collect(owner, seeds, library, 60)
+            .forEach { add(albums, it.libraryTrack, it.score) }
+        LocalDiscovery().collect(gmmpAppContext, library, seeds, null, policy) {
+            runCatching { readDiscoveryTags(owner) }.getOrDefault(emptyMap())
+        }.forEach { (source, signals) -> signals.forEach { add(source, it.libraryTrack, it.score) } }
+        if (audio in sources) raw += AudioLookup.request(gmmpAppContext,
+            remoteSettingsPreferences?.getString(DetailedMatchHistory.TOKEN_KEY, null),
+            seeds, library, policy.weight(audio), ::seedWeight)
+        if (sources.any { RecommendationProviderRegistry.require(it).networkRequired }) {
+            val metadata = metadataNormalizer.normalize(trackInputResolver.resolve(track).track)
+            raw += collectSeedContributions(1, seed, metadata, library, policy)
+        }
+        val candidates = RecommendationAggregator(metadataNormalizer).aggregate(raw)
+        val matches = LocalLibraryMatcher(metadataNormalizer, trackInputResolver)
+            .match(candidates, library, setOf(id)).sortedByDescending { it.finalScore }
+            .distinctBy { it.libraryTrack.track.id }.take(20)
+        val rows = matches.mapIndexed { i, match ->
+            val t = match.libraryTrack.track
+            val names = match.recommendation.contributions.map { it.provider }.distinct()
+                .joinToString(" + ") { ProviderDashboard.name(it) }
+            "${i+1}. ${t.artist} • ${t.title}\n$names"
+        }
+        if (rows.isEmpty() && single == RecommendationProvider.LOCAL_LISTENING)
+            return listOf("No learned links for this song yet.")
+        if (single != null && RecommendationProviderRegistry.require(single).networkRequired) {
+            if (networkStateReader.getState() != GoneSmartNetworkState.ONLINE)
+                return listOf("Offline • connect to test this provider.")
+            val shown = matches.mapTo(hashSetOf()) { it.recommendation }
+            val extra = candidates.filterNot { it in shown }.take(20 - rows.size)
+            val note = "${candidates.size} candidates • ${rows.size} local results shown"
+            return listOf(note) + rows + extra.map { "${it.artist} • ${it.title}\nNot matched in GMMP" }
+        }
+        return listOf("${candidates.size} candidates • ${rows.size} local results shown") + rows
+    }
+
+    private fun submitProvider(work: () -> List<RawRecommendationContribution>): Future<List<RawRecommendationContribution>> {
+        val test = ProviderMonitor.testing()
+        val consent = ProviderMonitor.consent()
+        return providerExecutor.submit<List<RawRecommendationContribution>> {
+            if (test) ProviderMonitor.withConsent(consent, work) else work()
+        }
+    }
+
     private fun collectSeedContributions(
         seedNumber: Int,
         seed: RecommendationSeed,
@@ -8500,25 +8862,31 @@ class GoneSmartModule : XposedModule() {
         }
 
         val startedNs = System.nanoTime()
+        if (providerPolicy.remainingNs() == 0L) return emptyList()
         val tasks = mutableListOf<Pair<RecommendationProvider, Future<List<RawRecommendationContribution>>>>()
 
-        if (providerPolicy.isEnabled(RecommendationProvider.LISTENBRAINZ)) {
+        val completedRecordings = java.util.concurrent.atomic.AtomicReference<List<RawRecommendationContribution>>(emptyList())
+        if (providerPolicy.isEnabled(RecommendationProvider.LISTENBRAINZ) &&
+            ProviderMonitor.available(RecommendationProvider.LISTENBRAINZ)) {
             tasks += RecommendationProvider.LISTENBRAINZ to
-                providerExecutor.submit<List<RawRecommendationContribution>> {
+                submitProvider {
                     collectListenBrainzContributions(
+                        completed = { completedRecordings.set(it) },
                         seedNumber = seedNumber,
                         seed = seed,
                         metadata = metadata,
                         library = library,
                         broadSearch = broadSearch,
-                        allowArtistFallback = allowArtistFallback,
+                        // Allow a bounded artist rescue even when local providers fill the pool.
+                        allowArtistFallback = allowArtistFallback || (!broadSearch && seedNumber == 1),
                         artistFallbackOnly = artistFallbackOnly
                     )
                 }
         }
-        if (providerPolicy.isEnabled(RecommendationProvider.LASTFM)) {
+        if (providerPolicy.isEnabled(RecommendationProvider.LASTFM) &&
+            ProviderMonitor.available(RecommendationProvider.LASTFM)) {
             tasks += RecommendationProvider.LASTFM to
-                providerExecutor.submit<List<RawRecommendationContribution>> {
+                submitProvider {
                     collectLastFmContributions(
                         seedNumber = seedNumber,
                         seed = seed,
@@ -8530,18 +8898,44 @@ class GoneSmartModule : XposedModule() {
                 }
         }
 
+        if (!broadSearch && !artistFallbackOnly && seedNumber <= 2 &&
+            providerPolicy.isEnabled(RecommendationProvider.RECCOBEATS) &&
+            ProviderMonitor.available(RecommendationProvider.RECCOBEATS)) {
+            tasks += RecommendationProvider.RECCOBEATS to submitProvider {
+                monitored(RecommendationProvider.RECCOBEATS) {
+                    discoveryClient.recommendations(metadata).also { rows ->
+                        Log.i(TAG, "RECCOBEATS | seed=$seedNumber | results=${rows.size}")
+                    }.mapIndexed { rank, row ->
+                        RawRecommendationContribution(RecommendationProvider.RECCOBEATS, seed,
+                            row.artists.joinToString("; "), row.title, null, 0.88 / (1 + 0.025 * rank),
+                            seedWeight(seed), 0.9)
+                    }
+                }
+            }
+        }
+        providerPolicy.attempted.addAll(tasks.map { it.first })
         if (tasks.isEmpty()) return emptyList()
 
         val result = mutableListOf<RawRecommendationContribution>()
         for ((provider, future) in tasks) {
             val contributions = try {
-                future.get()
+                future.get(providerPolicy.remainingNs(), java.util.concurrent.TimeUnit.NANOSECONDS)
+            } catch (_: java.util.concurrent.TimeoutException) {
+                future.cancel(true)
+                val partial = if (provider == RecommendationProvider.LISTENBRAINZ)
+                    completedRecordings.get() else emptyList()
+                if (partial.isEmpty()) ProviderMonitor.fail(provider, "Online time budget exceeded")
+                Log.w(TAG, "$provider | seed=$seedNumber | online deadline reached | retained=${partial.size}")
+                partial
             } catch (interrupted: InterruptedException) {
                 tasks.forEach { it.second.cancel(true) }
                 Thread.currentThread().interrupt()
                 return emptyList()
             } catch (throwable: Throwable) {
-                Log.w(TAG, "$provider contribution task failed for seed $seedNumber", throwable)
+                if (RecommendationProviderPolicy.from(options).isEnabled(provider)) {
+                    ProviderMonitor.fail(provider, "Request failed")
+                    Log.w(TAG, "$provider | seed=$seedNumber | failure=${ProviderMonitor.reason(provider)}")
+                }
                 emptyList()
             }
 
@@ -8702,6 +9096,27 @@ class GoneSmartModule : XposedModule() {
      * against the local catalog reaches songs omitted by top-track charts.
      * Only explicit remix producers can authorize this special rescue path.
      */
+    private fun boundedGenreRescue(policy: RecommendationProviderPolicy,
+        work: () -> List<RawRecommendationContribution>): List<RawRecommendationContribution> {
+        val id = RecommendationProvider.LASTFM
+        if (!policy.isEnabled(id) || !ProviderMonitor.available(id) || policy.remainingNs() == 0L) return emptyList()
+        val task = providerExecutor.submit<List<RawRecommendationContribution>> { work() }
+        return try {
+            task.get(policy.remainingNs(), java.util.concurrent.TimeUnit.NANOSECONDS)
+        } catch (_: InterruptedException) {
+            task.cancel(true)
+            Thread.currentThread().interrupt()
+            emptyList()
+        } catch (_: java.util.concurrent.TimeoutException) {
+            task.cancel(true)
+            ProviderMonitor.fail(id, "Online time budget exceeded")
+            emptyList()
+        } catch (_: java.util.concurrent.ExecutionException) {
+            ProviderMonitor.fail(id, "Genre lookup failed")
+            emptyList()
+        }
+    }
+
     private fun collectRemixGenreLibraryContributions(
         seeds: List<RecommendationSeed>,
         library: List<GmmpLibraryTrack>,
@@ -8709,7 +9124,7 @@ class GoneSmartModule : XposedModule() {
         providerPolicy: RecommendationProviderPolicy
     ): List<RawRecommendationContribution> {
         if (!providerPolicy.isEnabled(RecommendationProvider.LASTFM) ||
-            !lastFmClient.isConfigured()
+            !lastFmClient.isConfigured() || !ProviderMonitor.available(RecommendationProvider.LASTFM)
         ) return emptyList()
 
         val results = mutableListOf<RawRecommendationContribution>()
@@ -8812,6 +9227,7 @@ class GoneSmartModule : XposedModule() {
     }
 
     private fun collectListenBrainzContributions(
+        completed: (List<RawRecommendationContribution>) -> Unit,
         seedNumber: Int,
         seed: RecommendationSeed,
         metadata: NormalizedTrackMetadata,
@@ -8868,6 +9284,7 @@ class GoneSmartModule : XposedModule() {
 
                 if (!broadSearch) return mapped
                 broadContributions += mapped
+                completed(broadContributions.distinctBy { Triple(it.artist, it.title, it.mbid) })
                 identitiesUsed++
                     if (identitiesUsed >= BROAD_LISTENBRAINZ_IDENTITIES_TO_USE) break
                 }
@@ -8966,13 +9383,18 @@ class GoneSmartModule : XposedModule() {
                 } catch (_: Throwable) {
                     emptyList()
                 }
-                val expanded = localArtistSignalExpander.expand(
-                    artists = artists,
-                    library = library,
-                    excludedTrackIds = setOf(seed.track.id),
-                    maxArtists = if (broadSearch) 20 else 12,
-                    maxTracksPerArtist = 3
+                fun expandLocal(rows: List<ListenBrainzSimilarArtist>) = localArtistSignalExpander.expand(
+                    artists = rows, library = library, excludedTrackIds = setOf(seed.track.id),
+                    maxArtists = if (broadSearch) 20 else 12, maxTracksPerArtist = 3
                 )
+                var expanded = expandLocal(artists)
+                if (expanded.isEmpty() && seedNumber <= 2 && ProviderMonitor.available(RecommendationProvider.LISTENBRAINZ)) {
+                    val radio = monitored(RecommendationProvider.LISTENBRAINZ) {
+                        discoveryClient.radio(artistMbid, RecommendationProviderPolicy.from(options).variety)
+                    }
+                    expanded = expandLocal(radio)
+                    Log.i(TAG, "LB RADIO | artists=${radio.size} | local=${expanded.size}")
+                }
                 if (expanded.isNotEmpty()) {
                     Log.i(
                         TAG,
@@ -9436,6 +9858,13 @@ class GoneSmartModule : XposedModule() {
                 )
     }
 
+    private fun publishProviderUpdate() {
+        runCatching {
+            ProviderDashboard.publish(gmmpAppContext,
+                remoteSettingsPreferences?.getString(DetailedMatchHistory.TOKEN_KEY, null))
+        }.onFailure { Log.w(TAG, "Provider update unavailable") }
+    }
+
     private fun logQueueSession(
         session: QueueSessionSnapshot
     ) {
@@ -9450,6 +9879,7 @@ class GoneSmartModule : XposedModule() {
                 "past=${session.pastItems.size} | " +
                 "upcoming=${session.upcomingItems.size} | " +
                 "manualUpcoming=${session.manualUpcomingItems.size} | " +
+                "individual=${session.individualAdditions.size} | " +
                 "userAnchors=${session.userAnchorTracks.size} | " +
                 "generatedContext=${session.recentGeneratedTracks.size}"
         )

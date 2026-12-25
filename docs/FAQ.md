@@ -8,19 +8,21 @@ Within Smart Auto-DJ, GoneSmart replaces only GMMP's track-selection step. GMMP 
 
 ## Where do recommendations come from?
 
-GoneSmart combines three sources:
+Start with local sources. Local Playlist uses regular playlists, Local Library uses albums and folders, and Local Metadata compares tags. Local Listening learns from individual queue additions and ignores playlist order. Local Audio finds songs that sound alike. Only music in GMMP can enter the queue.
 
-- **Local Playlists** — read-only co-occurrence in your normal GMMP playlists;
-- **ListenBrainz** — recording similarity plus a lower-confidence artist rescue when needed;
-- **Last.fm** — similar tracks plus a bounded artist/top-track rescue when needed.
+## How do I add new songs to Local Audio?
 
-Every final result is still matched against the local GMMP library. Providers never decide which remote file is played.
+Open GMMP and wait for the import to finish. In **Smart DJ → Local Audio**, download the model, grant access to the listed folders and scan your library. Audio analysis stays on your device.
+
+Enable **Auto-scan new songs** for daily checks. Local Audio requests can trigger another check when the library size changes, at most once every 15 minutes. Copying a file alone does not start a scan. Choose **Scan missing & retry** to check now. If a song keeps failing, check folder access and try playing the file in GMMP.
+
+## How can I compare sources?
+
+Choose **Test recommendation sources**, pick a GMMP song and compare your setup with individual sources. Approving a single online test leaves the source switched off. Cancel to stay on the test screen without sending anything.
 
 ## What are Smart and Custom recommendation modes?
 
-**Smart** is the recommended default and lets GoneSmart own conservative source/weight defaults. **Custom** exposes the three source switches, per-provider ranking weights, large-playlist weighting and recommendation variety.
-
-Custom always keeps at least one source enabled. If Local Playlists is disabled, Large-playlist weighting is greyed out because it has no effect on ListenBrainz or Last.fm.
+Choose sources in either mode. **Smart** adjusts their influence as you listen. **Custom** lets you set weights below each source. **Provider statistics** shows how many results matched your library and which sources are paused. Resetting statistics keeps learned weights. Use **Reset adaptive weights** under Smart weighting to start learning again.
 
 ## What do provider weights actually do?
 
@@ -44,9 +46,9 @@ Other genres should work too. If rock, metal, hip-hop, pop, classical or another
 
 GoneSmart uses up to five representative provider seeds. The current and recent tracks receive the strongest weight. The broader session still informs local ranking and drift control without causing an API request for every item in a long queue.
 
-## What happens if direct recommendations do not provide enough local tracks?
+## What if there are too few matches?
 
-GoneSmart first combines Local Playlist Affinity with direct ListenBrainz/Last.fm recording or track evidence and matches that set locally. Artist-level provider expansion is requested only when the number of unique local direct candidates is below a bounded reserve. This keeps the common path fast while still rescuing sparse/new/obscure seeds.
+Try a different source or check **Provider statistics** for a pause. Smart DJ can broaden its search with enabled sources. Your rating and GMMP fallback settings still apply.
 
 ## Why not keep searching indefinitely?
 
@@ -72,7 +74,7 @@ If GoneSmart cannot supply a smart track and native fallback is enabled, regular
 
 ## What happens offline?
 
-Local Playlist Affinity can generate new recommendations without a network connection. A still-valid pool from the current session can also continue offline. Online providers are skipped while offline. Starting a different queue invalidates the old session pool; if no enabled local source can provide a suitable track, native GMMP fallback can take over when enabled.
+Local sources work offline. Download the model once to set up Local Audio.
 
 ## What does the sparkle mean?
 
@@ -80,9 +82,9 @@ Local Playlist Affinity can generate new recommendations without a network conne
 - Red: GoneSmart cannot currently provide smart selection, or regular GMMP Auto-DJ fallback is active.
 - None: GoneSmart is disabled or GMMP is in Normal/Shuffle rather than Auto-DJ.
 
-## Is my entire library sent to Last.fm or ListenBrainz?
+## What do online sources receive?
 
-No. GoneSmart sends the seed metadata required for recommendation lookup. The GMMP library is loaded and matched locally on-device.
+ListenBrainz, Last.fm and ReccoBeats are optional. Enabling one or approving a one-time test shares artist and title. ListenBrainz and Last.fm can also receive music IDs, and Last.fm can receive tags. Your audio files and full library stay on your device.
 
 ## Why can another GMMP version break GoneSmart?
 
@@ -208,3 +210,24 @@ These choices can be reevaluated if stable public APIs become available.
 ## Is SoundCloud planned?
 
 SoundCloud is a strong candidate for investigation in the 0.6 timeframe because the official API exposes related-track recommendations. The blocker is not recommendation quality but safe credential/authentication design for a distributed Android client; GoneSmart will not embed a shared confidential client secret.
+
+## How do I open GMMP Wrapped?
+
+Go to **QoL → GMMP Wrapped**. If no snapshot is available, open GMMP and reopen Wrapped after local collection. Pick an available period and design, then tap View your story. Tap the swipe instructions to start; swipe left/right to navigate. Share a completed card using Android's share chooser. Wrapped does not require Smart DJ or a streaming account.
+
+## Why is my listening period incomplete or unavailable?
+
+All time uses cumulative GMMP counters from the latest saved snapshot, normally refreshed at most once per month. Monthly and yearly recaps need suitable baseline snapshots at both boundaries. Later boundaries are marked incomplete and actual capture dates are disclosed. Plays before the first baseline cannot be reconstructed. Counter resets, changed paths and deleted tracks can affect totals. Estimated minutes are track duration times counted plays, not measured listening time.
+
+## Why is my yearly Wrapped not available yet?
+
+A full annual recap is not available yet for new installations. GoneSmart needs locally saved snapshots of GMMP's play counters at the beginning of a year and the following year. Keep using GMMP normally; snapshots are collected automatically when GMMP is running. For a first installation in December 2026, the earliest 2027 recap becomes available after the January 2028 snapshot, provided both January snapshots were captured. In the meantime, All time is available after the first snapshot, and monthly recaps appear as their required snapshots become available. Past years cannot be reconstructed retroactively. Late boundary captures are marked incomplete. Keep GoneSmart's app data to retain your saved history.
+
+## What does Music Age mean?
+
+It is a playful estimate based on your most-played eligible five-year release era, not your actual age. At least five distinct dated songs in a five-year window are required; the setup explains missing data and shows release-year coverage. If an old snapshot needs metadata refresh, open GMMP and reopen Wrapped. The icon illustrates the era rather than your actual playback equipment.
+
+## Does Wrapped upload my listening history?
+
+No Wrapped data is sent to recommendation providers or a GoneSmart cloud service. Snapshots are kept in private app storage, though Android-managed backups/device transfers may include them. Sharing a card sends the selected image to the destination you choose. The Binder fallback authenticates caller UID independently of Android's broadcast sender APIs; see [the feature documentation](GMMP_WRAPPED.md).
+

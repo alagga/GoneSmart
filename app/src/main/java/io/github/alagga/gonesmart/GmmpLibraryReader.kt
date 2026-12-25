@@ -28,7 +28,9 @@ data class GmmpLibraryTrack(
     val skipCount: Int,
     val dateAddedEpochMs: Long?,
     val dateUpdatedEpochMs: Long?,
-    val lastPlayedEpochMs: Long?
+    val lastPlayedEpochMs: Long?,
+    val albumId: Long? = null,
+    val genre: String? = null
 ) {
     val ratingStars: Double?
         get() =
@@ -80,7 +82,7 @@ class GmmpLibraryReader {
             WHERE track_placeholder = 0
             """
 
-        private const val LIBRARY_QUERY =
+        private const val LIBRARY_QUERY_TEMPLATE =
             """
             SELECT
                 t.song_id AS song_id,
@@ -94,7 +96,7 @@ class GmmpLibraryReader {
                     (
                         SELECT GROUP_CONCAT(
                             artist_value.artist,
-                            ','
+                            '__LIST_SEPARATOR__'
                         )
                         FROM artist_tracks artist_link
                         INNER JOIN artists artist_value
@@ -116,7 +118,7 @@ class GmmpLibraryReader {
                     (
                         SELECT GROUP_CONCAT(
                             genre_value.genre,
-                            ','
+                            '__LIST_SEPARATOR__'
                         )
                         FROM genre_tracks genre_link
                         INNER JOIN genres genre_value
@@ -140,7 +142,7 @@ class GmmpLibraryReader {
                     (
                         SELECT GROUP_CONCAT(
                             album_artist_value.artist,
-                            ','
+                            '__LIST_SEPARATOR__'
                         )
                         FROM albumartist_albums
                              album_artist_link
@@ -158,7 +160,7 @@ class GmmpLibraryReader {
                     (
                         SELECT GROUP_CONCAT(
                             composer_value.composer,
-                            ','
+                            '__LIST_SEPARATOR__'
                         )
                         FROM composer_tracks
                              composer_link
@@ -182,6 +184,14 @@ class GmmpLibraryReader {
 
             WHERE t.track_placeholder = 0
             """
+
+        // Preserve the established recommendation-reader representation.
+        internal val LIBRARY_QUERY = LIBRARY_QUERY_TEMPLATE.replace("__LIST_SEPARATOR__", ",")
+
+        // The audit uses GMMP's documented semicolon convention, not commas
+        // (which can be part of a single artist's name).
+        internal val TAG_AUDIT_LIBRARY_QUERY =
+            LIBRARY_QUERY_TEMPLATE.replace("__LIST_SEPARATOR__", "; ")
     }
 
     @Volatile
@@ -648,6 +658,8 @@ class GmmpLibraryReader {
             val path = column("track_uri")
             val artist = column("artist")
             val albumArtist = column("albumartist")
+            val album = column("album_id")
+            val genre = column("genre")
             val year = column("track_year")
             val rating = column("song_rating")
             val playCount = column("playcount")
@@ -673,6 +685,8 @@ class GmmpLibraryReader {
                                 path = if (cursor.isNull(path)) null
                                     else cursor.getString(path)
                             ),
+                            albumId = cursor.getLong(album).takeIf { it > 0L },
+                            genre = cursor.getString(genre),
                             year = if (cursor.isNull(year)) 0
                                 else cursor.getInt(year),
                             ratingRaw = if (cursor.isNull(rating)) 0

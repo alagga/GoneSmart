@@ -35,9 +35,7 @@ internal object ListenBrainzArtistIdentityPolicy {
                 val confidence = when {
                     fullArtistKey.isNotBlank() && matchArtistKey == fullArtistKey -> 0.90
                     primaryArtistKey.isNotBlank() &&
-                        (matchArtistKey == primaryArtistKey ||
-                            matchArtistKey.contains(primaryArtistKey) ||
-                            primaryArtistKey.contains(matchArtistKey)) -> 0.82
+                        matchArtistKey == primaryArtistKey -> 0.82
                     else -> 0.0
                 }
                 if (confidence <= 0.0) null else match to confidence

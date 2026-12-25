@@ -1,0 +1,10 @@
+{
+  "version": "0.5.1",
+  "images": [
+    "wrapped-standard-picker.jpg",
+    "wrapped-parody-picker.jpg",
+    "wrapped-story-intro.jpg",
+    "wrapped-total-plays.jpg",
+    "wrapped-music-age.jpg"
+  ]
+}

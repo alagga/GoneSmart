@@ -37,16 +37,16 @@ Reference implementation: `MainActivity.kt`. Retain the agreed visual language a
 
 - **Logo:** rounded GMMP-inspired music-player mark with GoneSmart's lilac **two-star sparkle**; no angular launcher icon or conspicuous black outline around the sparkle. Reuse `R.drawable.gonesmart_logo_round` for the header/launcher family rather than inventing unrelated logos in each section.
 - **Header:** app logo at left, clear **GoneSmart** title and small rounded current-version badge. Existing header: 92 dp high, logo holder 50 dp, 48 dp logo, 29 sp title, 15 sp version badge on `COLOR_SURFACE_2`.
-- **Fixed five-tab bottom navigation (current implementation):** **Home, Smart DJ, UI, Logs, Help**. Icon above caption; active icon/text use primary text color and the lilac-dark selected pill. Existing bar height 82 dp, icon 25 dp, caption 13 sp. Do not revert to an older four-tab mockup: **UI** was added and is established.
+- **Fixed six-tab bottom navigation (v0.5.1):** **Home, Smart DJ, UI, QoL, Logs, Help**. Icon above caption; active icon/text use primary text color and the lilac-dark selected pill. Existing bar height 82 dp, icon 25 dp, caption 13 sp. QoL contains GMMP Wrapped and its unread indicator; keep the six established destinations.
 - **Content:** scrollable pages between header and bottom navigation. Existing page has 24 dp horizontal padding. Page titles are 31 sp white bold; uppercase section headings are 15 sp lilac bold with letter spacing.
 - **Cards:** broad dark `COLOR_SURFACE` cards with **24 dp corner radius**, no exaggerated shadow/stroke. Clear hierarchy, not a dense developer preference screen. Text labels remain off-white; explanatory descriptions are subdued but readable. Existing info-card heading 17 sp bold and body 14 sp.
 - **Buttons (shared compact standard, 2026-11-30):** use `CompanionActionButtons.kt` for all companion action/selector/tab controls. The former 58 dp primary / 54 dp secondary heights and 24 dp button radius are superseded; card radii are unchanged.
 - **Status:** show honest Xposed/GMMP compatibility, GoneSmart readiness, updates and the actionable **Open GMMP**, **Restart GMMP**, **Add to Obtainium**, **Check for updates** and **GitHub releases** links. No manual "Apply" requirement for ordinary live settings.
-- **Home stays general.** The maintainer explicitly asked not to overload Home with Smart-DJ tuning. Home is for module/player status, updates, feature overview and global live-settings guidance. Smart-DJ-specific controls and explanations belong on **Smart DJ**; GMMP UI tweaks belong on **UI**; event history belongs on **Logs**; user-facing feature details/FAQs belong on **Help**.
+- **Home stays general.** The maintainer explicitly asked not to overload Home with Smart-DJ tuning. Home is for module/player status, updates, feature overview and global live-settings guidance. Smart-DJ-specific controls and explanations belong on **Smart DJ**; GMMP UI tweaks belong on **UI**; listening recaps belong on **QoL**; event history belongs on **Logs**; user-facing feature details/FAQs belong on **Help**.
 
 ### 3.0. Shared companion button contract (mandatory)
 
-Current source of truth: `app/src/main/java/io/github/alagga/gonesmart/CompanionActionButtons.kt`, introduced on the library-maintenance feature branch and integrated in Build #1656 (commit `ffa32dc`, CI green; visual device acceptance pending). Home/MainActivity, Audio Profiles, Wrapped and both library-tool screens use the same factory. Older parallel branches must consult the integration branch's implementation before creating or restyling controls.
+Current source of truth: `app/src/main/java/io/github/alagga/gonesmart/CompanionActionButtons.kt`, introduced on the library-maintenance feature branch and integrated in Build #1656 (commit `ffa32dc`, CI green; visual device acceptance pending). The v0.5.1 release uses the factory in MainActivity, Audio Profiles and Wrapped. Parallel library-tool screens remain development-only. Older parallel branches must consult the integration branch's implementation before creating or restyling controls.
 
 | Property | Shared standard |
 | --- | --- |
@@ -84,6 +84,8 @@ Treat **`settingGroup` / `settingRow`** as the present design contract:
 **Smart DJ**: GENERAL → Enable Smart DJ. MATCHING → Minimum rating, Smart rating, Rating fallback, Prefer higher-rated matches, Exclude 0.5-star tracks, Prefer studio over live, Match current music era, Favor recently added tracks, Prevent version duplicates. FALLBACK & STATUS → Fallback when no matches exist, Show status messages, plus the explanatory Offline behavior card.
 
 **UI**: PLAYLISTS → **Multi-selection**, **Folders**, Group external playlists and Group root playlists. SMART-PLAYLISTS → **Playlist Link**, **Multi-selection**, **Folders** and Group root Smart-Playlists. Playlist Link is independent from the folder master switch and uses the same standard setting-row layout. Both folder groups use master/suboption dependencies and intentionally share the same concise primary labels; their descriptions explain the surface-specific behavior. PLAYBACK & QUEUE → **Track Auto-DJ** and **Flip queue / Play flipped**. Do not put these switches under Smart DJ simply because their names contain playback-related terms.
+
+**QoL**: one GMMP Wrapped launcher row, NEW badge and unread dot; no unreleased library tools in v0.5.1.
 
 **Logs**: concise recent high-level events, category totals and **Copy/Clear**; development-only reflection/stack dumps belong to tagged Logcat, not the companion's user-facing feed.
 
@@ -191,3 +193,16 @@ Creation-dialog input chrome must already have GMMP's current Aesthetic accent b
 Folder-creation fallback dialogs reuse MaterialDialogs' native input/action views. The GMMP/Aesthetic live `!mainColorAccent` is authoritative for focused input underline, cursor, TextInputLayout stroke, and enabled action-button text for the **entire visible lifetime** of the dialog. A bounded first-frame or N-draw correction is insufficient because Aesthetic can rewrite the focused state on a later user tap.
 
 The Cancel action is the existing MaterialDialogs `md_button_negative` view with GMMP's current `cancel` resource text. Do not synthesize a custom button or hard-code a translation/color. Keep the library's existing negative-action listener/auto-dismiss behavior and disabled-state styling.
+
+
+### Wrapped immersive viewer (v0.5.1 current contract)
+
+The maintainer accepted the current design on 2026-12-06. The setup has a 170 dp width-aware preview of the selected intro artwork, Standard/Parody category tabs and gradient swatches. The immersive story uses the current theme's full-window artwork, proportional safe-area text and segmented progress. First-entry onboarding is a translucent scrim with plain white swipe instructions; a tap starts the story. Swipe left advances and swipe right returns; no automatic advancement, edge-tap navigation, separate Next, Close or Save button. The shared primary Share action appears only after reveal. Android Back exits. Exports are 1080 × 1920 static final artwork without viewer chrome.
+
+Top 5 genre starts visible in each session and can be toggled directly or via the top-right hint; its standalone page stays present. Standard has 12 pages plus optional Music Age; Parody has one additional offline-joke page. All three Parody identities use original geometry and typography, not brand logos. Not Apple Music summary uses two content-aligned glass panels; Music Age uses a single content-aligned panel with no crossing ribbon.
+
+Music Age is left-aligned like other statistics; exactly one small free-standing era symbol sits to the right of the age and fades in. No boxed icon, media timeline, cover or morph. The main age remains the focal point. All seven themes share this layout and final export. See [GMMP_WRAPPED.md](GMMP_WRAPPED.md) and [GMMP_WRAPPED_HISTORY.md](GMMP_WRAPPED_HISTORY.md) for current behavior and superseded designs respectively. Full device/font-scale and accessibility verification remains separate from the maintainer's accepted visual baseline.
+
+## Smart DJ sources
+
+Keep local guidance in the online section heading. Use the existing detail arrow and toolbar back action for Local Audio and source tests. Keep folder access inside Local Audio, show readiness in text and place Custom sliders beside their source. Use compact period selectors in statistics and separate retry and reset actions.

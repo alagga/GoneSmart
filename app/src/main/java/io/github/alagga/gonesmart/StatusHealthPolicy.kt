@@ -11,9 +11,22 @@ internal object StatusHealthPolicy {
     const val MIN_XPOSED_API = 101
     const val TARGET_XPOSED_API = 102
 
-    fun gmmp(installed: Boolean, running: Boolean): Tone = when {
+    enum class Revision { CHECKING, UNKNOWN, CURRENT, RESTART }
+
+    private val git = Regex("[0-9a-f]{12,40}(-dirty)?")
+
+    fun revision(installed: String, loaded: String?): Revision = when {
+        loaded == null || !git.matches(installed) || !git.matches(loaded) -> Revision.UNKNOWN
+        installed != loaded -> Revision.RESTART
+        installed.endsWith("-dirty") -> Revision.UNKNOWN
+        else -> Revision.CURRENT
+    }
+
+    fun gmmp(installed: Boolean, running: Boolean, revision: Revision): Tone = when {
         !installed -> Tone.RED
         !running -> Tone.AMBER
+        revision == Revision.RESTART -> Tone.RED
+        revision != Revision.CURRENT -> Tone.AMBER
         else -> Tone.GREEN
     }
 

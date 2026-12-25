@@ -61,6 +61,34 @@ object RecommendationProviderRegistry {
             authentication = RecommendationAuthentication.NONE,
             networkRequired = false,
             requestBudgetPerSeed = 0
+        ),
+        RecommendationProvider.LOCAL_METADATA to RecommendationProviderDescriptor(
+            id = RecommendationProvider.LOCAL_METADATA,
+            capabilities = setOf(RecommendationCapability.LOCAL_AFFINITY),
+            authentication = RecommendationAuthentication.NONE,
+            networkRequired = false,
+            requestBudgetPerSeed = 0
+        ),
+        RecommendationProvider.LOCAL_LISTENING to RecommendationProviderDescriptor(
+            id = RecommendationProvider.LOCAL_LISTENING,
+            capabilities = setOf(RecommendationCapability.LOCAL_AFFINITY),
+            authentication = RecommendationAuthentication.NONE,
+            networkRequired = false,
+            requestBudgetPerSeed = 0
+        ),
+        RecommendationProvider.LOCAL_AUDIO to RecommendationProviderDescriptor(
+            id = RecommendationProvider.LOCAL_AUDIO,
+            capabilities = setOf(RecommendationCapability.LOCAL_AFFINITY),
+            authentication = RecommendationAuthentication.NONE,
+            networkRequired = false,
+            requestBudgetPerSeed = 0
+        ),
+        RecommendationProvider.RECCOBEATS to RecommendationProviderDescriptor(
+            id = RecommendationProvider.RECCOBEATS,
+            capabilities = setOf(RecommendationCapability.TRACK_SIMILARITY),
+            authentication = RecommendationAuthentication.NONE,
+            networkRequired = true,
+            requestBudgetPerSeed = 2, experimental = true
         )
     )
 

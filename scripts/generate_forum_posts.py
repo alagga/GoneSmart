@@ -104,6 +104,31 @@ def markdown_release_to_bbcode(markdown: str) -> str:
     return "\n".join(out).strip()
 
 
+def release_screenshots(version: str) -> str:
+    """Optional checked-in release-only gallery; never change the first post."""
+    manifest = FORUM_DIR / "RELEASE_SCREENSHOTS.json"
+    if not manifest.exists():
+        return ""
+    import json
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    if data["version"] != version:
+        return ""
+    links = []
+    root = f"assets/screenshots/v{version}"
+    raw = f"https://raw.githubusercontent.com/alagga/GoneSmart/v{version}"
+    for name in data["images"]:
+        if not re.fullmatch(r"[a-z0-9-]+[.]jpg", name):
+            raise RuntimeError(f"Invalid screenshot filename: {name}")
+        full = f"{root}/gonesmart/{name}"
+        preview = f"{root}/previews/gonesmart/{name}"
+        for path in (full, preview):
+            if not (ROOT / path).is_file():
+                raise RuntimeError(f"Missing release screenshot: {path}")
+        links.append(f"[url={raw}/{full}][img width=99 height=220]{raw}/{preview}[/img][/url]")
+    rows = [" ".join(links[i:i+4]) for i in range(0, len(links), 4)]
+    return "\n".join(["[b]GMMP Wrapped screenshots[/b]", "", *rows]) if rows else ""
+
+
 def render() -> tuple[str, str]:
     version = read_version()
     tested_gmmp = read_tested_gmmp()
@@ -131,6 +156,9 @@ def render() -> tuple[str, str]:
 {body}
 """
 
+    screenshots = release_screenshots(version)
+    if screenshots:
+        reply = reply.rstrip() + "\n\n" + screenshots + "\n"
     thread = thread.rstrip() + "\n"
     reply = reply.rstrip() + "\n"
     validate_proboards_copy(thread, "THREAD_START.bbcode")

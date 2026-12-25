@@ -6,6 +6,11 @@ import android.content.Intent
 
 class GoneSmartEventReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == AudioLookup.ACTION) {
+            AudioLookup.receive(context, intent, goAsync())
+            return
+        }
+        if (intent.action == ProviderDashboard.ACTION) return ProviderDashboard.receive(context, intent)
         if (intent.action == DetailedMatchHistory.ACTION_APPEND) {
             DetailedMatchHistory.receive(context, intent, goAsync())
             return

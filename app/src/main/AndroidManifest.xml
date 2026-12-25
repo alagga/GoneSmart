@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- Development permission: granted once explicitly with adb, never at runtime. -->
     <uses-permission android:name="android.permission.READ_LOGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -24,6 +26,10 @@
         android:roundIcon="@mipmap/ic_gonesmart_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.GoneSmart">
+
+        <activity
+            android:name=".WrappedActivity"
+            android:exported="false" />
 
         <activity
             android:name=".AudioProfilesActivity"
@@ -60,6 +66,12 @@
         </provider>
 
         <provider
+            android:name=".WrappedBridgeProvider"
+            android:authorities="${applicationId}.wrapped"
+            android:exported="true"
+            android:grantUriPermissions="false" />
+
+        <provider
             android:name=".AudioProfileBridgeProvider"
             android:authorities="${applicationId}.audio-profile-bridge"
             android:exported="true"
@@ -76,6 +88,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- GMMP 4.2.1 may not resolve companion providers; explicit
+             one-way fallback with bounded ordered-broadcast acknowledgments. -->
+        <receiver
+            android:name=".WrappedSnapshotReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="io.github.alagga.gonesmart.action.WRAPPED_TRANSFER" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".GoneSmartEventReceiver"
             android:enabled="true"
@@ -84,6 +106,7 @@
                 <action android:name="io.github.alagga.gonesmart.action.RUNTIME_EVENT" />
             </intent-filter>
         </receiver>
+        <receiver android:name=".TagAuditResultReceiver" android:exported="true" />
     </application>
 
 </manifest>

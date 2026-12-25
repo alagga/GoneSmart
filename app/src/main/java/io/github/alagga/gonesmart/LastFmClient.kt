@@ -25,6 +25,7 @@ data class LastFmSimilarTrack(
 )
 
 data class LastFmGenreTag(val name: String, val count: Int)
+internal data class LastFmGenreAuditResult(val tags: List<LastFmGenreTag>, val status: String)
 
 data class LastFmGenreArtist(val name: String, val match: Double)
 
@@ -33,7 +34,7 @@ private data class LastFmSimilarArtist(
     val match: Double
 )
 
-class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
+class LastFmClient(private val apiKey: String, private val permitted: () -> Boolean = { true }) : RecommendationProviderSource {
     override val descriptor =
         RecommendationProviderRegistry.require(RecommendationProvider.LASTFM)
 
@@ -61,6 +62,43 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
     private val genreArtistsCache = ConcurrentHashMap<String, List<LastFmGenreArtist>>()
 
     fun isConfigured(): Boolean = apiKey.isNotBlank()
+
+    /** Explicit tag audit lookup: do not silently autocorrect to another version. */
+    internal fun getTrackGenreTagsForAudit(artist: String, title: String): List<LastFmGenreTag> =
+        getTrackGenreAuditResult(artist, title).tags
+
+    internal fun getTrackGenreAuditResult(artist: String, title: String): LastFmGenreAuditResult {
+        ensureConfigured()
+        if (artist.isBlank() || title.isBlank()) return LastFmGenreAuditResult(emptyList(), "missing query identity")
+        val url = API_URL + "?method=track.gettoptags" +
+            "&artist=" + encode(artist) + "&track=" + encode(title) +
+            "&api_key=" + encode(apiKey) + "&autocorrect=0&format=json"
+        return try {
+            val tags = requestJson(url, audit = true).optJSONObject("toptags") ?: return LastFmGenreAuditResult(emptyList(), "no exact recording result")
+            val identity = tags.optJSONObject("@attr") ?: return LastFmGenreAuditResult(emptyList(), "provider identity missing")
+            // Normalize only Unicode canonical composition and whitespace;
+            // preserve every version word and punctuation in the query.
+            fun exactKey(s: String) = MetadataTextRules.key(Normalizer.normalize(s, Normalizer.Form.NFC))
+            if (exactKey(identity.optString("artist")) != exactKey(artist) ||
+                exactKey(identity.optString("track")) != exactKey(title)) return LastFmGenreAuditResult(emptyList(), "provider identity mismatch")
+            val result = parseGenreTags(tags.opt("tag"))
+            LastFmGenreAuditResult(result, if (result.isEmpty()) "no track tags" else "matched")
+        } catch (error: LastFmApiException) {
+            if (error.errorCode == 6 || error.errorCode == 7) LastFmGenreAuditResult(emptyList(), "recording not found or invalid track query") else throw error
+        }
+    }
+
+    /** Sanitized diagnostic: never expose request URL, API key, response body or track identity. */
+    internal fun genreAuditFailure(error: Exception): String = when (error) {
+        is LastFmApiException -> if (error.errorCode == 33) "Last.fm API error 33: API key owner needs active Last.fm Pro" else "Last.fm API error " + error.errorCode
+        is LastFmHttpException -> "Last.fm HTTP " + error.status
+        is java.net.SocketTimeoutException -> "Last.fm request timed out"
+        is java.net.UnknownHostException -> "Last.fm host could not be reached"
+        is javax.net.ssl.SSLException -> "Last.fm secure connection failed"
+        is java.io.IOException -> "Last.fm network connection failed"
+        is org.json.JSONException -> "Last.fm returned an unreadable response"
+        else -> "Last.fm request failed (" + error.javaClass.simpleName + ")"
+    }
 
     fun getArtistGenreTags(artist: String): List<LastFmGenreTag> {
         ensureConfigured()
@@ -506,18 +544,31 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
         if (apiKey.isBlank()) error("Last.fm API key is not configured")
     }
 
-    private fun requestJson(url: String): JSONObject {
-        val root = JSONObject(get(url))
-        if (root.has("error")) {
-            throw LastFmApiException(
-                errorCode = root.optInt("error", -1),
-                message = root.optString("message", "Unknown Last.fm error")
-            )
+    private fun requestJson(url: String, audit: Boolean = false): JSONObject {
+        val id = RecommendationProvider.LASTFM
+        if (!audit && !permitted()) throw java.util.concurrent.CancellationException()
+        if (!audit && !ProviderMonitor.available(id)) throw java.io.IOException("Last.fm cooling down")
+        try {
+            val root = JSONObject(if (audit) get(url, true) else ProviderMonitor.timed(id) { get(url) })
+            if (root.has("error")) {
+                val code = root.optInt("error", -1)
+                if (!audit && code !in setOf(6, 7)) ProviderMonitor.fail(id, when (code) {
+                    33 -> "Last.fm Pro required (33)"
+                    10, 26 -> "Invalid or suspended key ($code)"
+                    29 -> "Rate limit (429)"
+                    else -> "API error $code"
+                })
+                throw LastFmApiException(code, "Last.fm request failed")
+            }
+            if (!audit) ProviderMonitor.success(id)
+            return root
+        } catch (e: Exception) {
+            if (!audit && e !is LastFmApiException) ProviderMonitor.fail(id, genreAuditFailure(e))
+            throw e
         }
-        return root
     }
 
-    private fun get(url: String): String {
+    private fun get(url: String, audit: Boolean = false): String {
         val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "GET"
@@ -540,13 +591,18 @@ class LastFmClient(private val apiKey: String) : RecommendationProviderSource {
             }
 
             if (statusCode !in 200..299) {
-                error("Last.fm HTTP $statusCode: $body")
+                if (!audit && statusCode == 429) ProviderMonitor.fail(RecommendationProvider.LASTFM,
+                    "HTTP 429", connection.getHeaderField("Retry-After")?.toLongOrNull() ?: 0)
+                if (statusCode in 400..404 && runCatching { JSONObject(body).has("error") }.getOrDefault(false)) return body
+                throw LastFmHttpException(statusCode)
             }
             return body
         } finally {
             connection.disconnect()
         }
     }
+
+    private class LastFmHttpException(val status: Int) : Exception("Last.fm HTTP $status")
 
     private class LastFmApiException(
         val errorCode: Int,

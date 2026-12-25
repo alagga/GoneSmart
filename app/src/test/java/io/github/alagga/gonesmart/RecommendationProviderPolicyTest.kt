@@ -11,8 +11,8 @@ class RecommendationProviderPolicyTest {
         val policy = RecommendationProviderPolicy.from(GoneSmartOptions())
 
         assertEquals(RecommendationMode.SMART, policy.mode)
-        assertTrue(policy.isEnabled(RecommendationProvider.LISTENBRAINZ))
-        assertTrue(policy.isEnabled(RecommendationProvider.LASTFM))
+        assertFalse(policy.isEnabled(RecommendationProvider.LISTENBRAINZ))
+        assertFalse(policy.isEnabled(RecommendationProvider.LASTFM))
         assertTrue(policy.isEnabled(RecommendationProvider.LOCAL_PLAYLIST))
         assertTrue(policy.isEnabled(RecommendationProvider.LOCAL_LIBRARY))
         assertEquals(0.55, policy.weight(RecommendationProvider.LOCAL_LIBRARY), 0.0001)
