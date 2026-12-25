@@ -82,7 +82,7 @@ This section is the short overview. Each major feature links directly to a more 
 | GMMP integration | Keeps GMMP in charge of playback and Auto-DJ while GoneSmart supplies smarter track choices |
 | Player indicator | Shows GoneSmart's Auto-DJ readiness directly on GMMP's playback-mode icon |
 | Native fallback | Can hand selection back to regular GMMP Auto-DJ when GoneSmart cannot provide a suitable track |
-| Offline recommendations | Local Playlist Affinity works offline, and a still-valid session pool can continue without new network requests |
+| Offline recommendations | All local sources work offline after setup. |
 
 </details>
 
@@ -193,10 +193,10 @@ Smart Auto-DJ is GoneSmart's recommendation system for local music libraries. It
 
 | Setting | Effect |
 |---|---|
-| Recommendation mode | Smart uses GoneSmart-owned defaults; Custom exposes provider switches/weights, playlist weighting and variety |
+| Recommendation mode | Choose your sources in either mode. Smart learns their weights. Custom gives you manual control. |
 | Provider weights | Let Smart learn from results or adjust each source in Custom. |
 | Large-playlist weighting | Reduces the influence of very large catch-all normal playlists |
-| Recommendation variety | Rotates only among near-equal final matches; Off/Balanced/High in Custom mode |
+| Recommendation variety | Balanced and High space out artists and albums among close matches. Off keeps score order. |
 | Minimum rating | Requires a configurable minimum rating |
 | Smart Rating | Uses the current session's rating context as a dynamic threshold |
 | Rating fallback | Can retry without the hard rating threshold when it would otherwise eliminate every result |
@@ -395,7 +395,6 @@ A major stability and usability update: faster asynchronous Auto-DJ, more reliab
 ### Outlook
 
 - **Library metadata tools** — ID3 and genre checks, and Date Added Reconstruction (in development).
-- **Local Folder Affinity** — explore using local music folders as an additional Smart Auto-DJ recommendation signal.
 - **Smart Playlist Affinity** — explore optional Smart Playlist-based recommendations.
 - Evaluate additional recommendation sources and continue improving semantic GMMP compatibility.
 

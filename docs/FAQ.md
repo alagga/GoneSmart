@@ -30,7 +30,7 @@ Weights change the contribution of that provider's evidence before aggregation; 
 
 ## What is Recommendation variety?
 
-Variety changes only the ordering of **near-equal final matches**. Balanced uses a narrow near-tie window, High a wider one, and Off keeps score order unchanged. GoneSmart does not add global random score noise, so a clearly weaker recommendation cannot jump over a clearly stronger one just for variety.
+Balanced and High space out repeated artists and albums when scores are close. High allows a wider score gap. Off keeps score order. All three options are available in both modes.
 
 ## Are Smart Playlists used as recommendation evidence?
 
