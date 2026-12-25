@@ -159,6 +159,8 @@ internal class TagLibraryHost(
         val root=File(TagLedger.root(context),song.toString())
         val op=TagLedger.id(request.getString("op"))
         val entries=TagLedger.entries(root).map { TagLedger.read(root,it.nameWithoutExtension) }
+        val automatic=command=="library-apply" && request.optBoolean("newImport")
+        if(automatic) check(entries.isEmpty()) { "Existing history requires review" }
         val pending=entries.filter { it.getString("state")=="pending" }
         val file=target(song)
         val before=Host.index(owner,file)
@@ -247,6 +249,10 @@ internal class TagLibraryHost(
             clock.mark("decode")
             check(edit.digest==TagTestTransaction.hash(file.path.toByteArray())) { "Track moved since scan" }
             val requested=edit.replacements.keys
+            if(automatic) {
+                check(portable==null && requested.all { it in TagImportPolicy.fields && !edit.replacements[it].isNullOrBlank() })
+                check(old.display("TPE4")==request.getString("remixerBefore")) { "Remixer changed since import" }
+            }
             val proposed=indexed.mapIndexed { i,name -> edit.replacements[name] ?: before.values[i] }
             val names=keys(requested)
             try { verifyAlbum(before,proposed,names) }
@@ -259,6 +265,7 @@ internal class TagLibraryHost(
                 excluded.put("Year","Original year cannot be restored safely")
             }
             val blocked=excluded.keys().asSequence().toSet()
+            if(automatic) check(blocked.isEmpty()) { "Review excluded fields" }
             check(portable==null || blocked.isEmpty()) { "Cannot safely restore the complete selection" }
             if(blocked.isNotEmpty()) {
                 log("excluded="+blocked.joinToString(","))
@@ -275,6 +282,13 @@ internal class TagLibraryHost(
                 check(value.length<=4096) { "Tag too large for safe confirmation" }
                 if(f=="Remixer" && request.has("remixerBefore")) {
                     check(value==request.getString("remixerBefore")) { "Remixer changed. Reopen All tags." }
+                }
+                if(automatic && f!="Remixer") {
+                    val current=before.values[indexed.indexOf(f)]
+                    check(value==current || (f=="Year" && current=="0" && value.isEmpty()) ||
+                        (f=="Artist" && TagApplyPolicy.artistDifference(current,value) in setOf("same","case"))) {
+                        "File and index differ. Review first."
+                    }
                 }
                 rawOriginal.put(f,if(value.isEmpty()) JSONObject.NULL else value)
             }

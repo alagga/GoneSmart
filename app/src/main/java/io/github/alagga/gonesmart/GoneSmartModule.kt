@@ -5009,6 +5009,28 @@ class GoneSmartModule : XposedModule() {
         }
     }
 
+    // The integration branch already sends this event for Local Audio.
+    @Suppress("DEPRECATION")
+    private fun observeTagScanner(base:Context) {
+        val scanner=base.packageManager.getPackageInfo(GMMP_PACKAGE,
+            android.content.pm.PackageManager.GET_SERVICES).services.orEmpty()
+            .singleOrNull { it.name.substringAfterLast('.')=="ScannerService" } ?: return
+        val type=base.classLoader.loadClass(scanner.name)
+        if(!android.app.Service::class.java.isAssignableFrom(type)) return
+        hook(type.getDeclaredMethod("onDestroy")).intercept { chain ->
+            val result=chain.proceed()
+            tagAuditExecutor.execute {
+                runCatching {
+                    val token=remoteSettingsPreferences?.getString(TagImportStore.TOKEN,null)
+                    if(!token.isNullOrEmpty()) base.sendBroadcast(Intent(TagImportStore.SIGNAL)
+                        .setClassName(BuildConfig.APPLICATION_ID,GoneSmartEventReceiver::class.java.name)
+                        .putExtra(TagImportStore.TOKEN,token))
+                }.onFailure { Log.w(TAG,"TagImport | scanner notification unavailable") }
+            }
+            result
+        }
+    }
+
     private fun installGmmpApplicationContextHook() {
         val attach = Application::class.java.getDeclaredMethod(
             "attach", Context::class.java
@@ -5022,6 +5044,7 @@ class GoneSmartModule : XposedModule() {
                 // applicationContext can still be null at this lifecycle step.
                 gmmpAppContext = base
                 ensureWrappedRequestReceiver(base)
+                runCatching { observeTagScanner(base) }.onFailure { Log.i(TAG,"TagImport | scanner callback unavailable") }
                 installTagWriteObservation(base)
                 Log.i(TAG, "GMMP APP CONTEXT | source=Application.attach" +
                     " | available=true")

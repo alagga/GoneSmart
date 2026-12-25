@@ -112,6 +112,19 @@ class MainActivity : AppCompatActivity() {
     private val tabButtons = linkedMapOf<Tab, LinearLayout>()
     private val tabIconBackgrounds = linkedMapOf<Tab, FrameLayout>()
     private val tabLabels = linkedMapOf<Tab, TextView>()
+    private var tagCountBadge:TextView?=null
+    private val tagCountListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
+        if(key==TagImportStore.COUNT) updateTagCount()
+    }
+    private fun updateTagCount() {
+        val n=TagImportStore.count(this)
+        tagCountBadge?.apply {
+            text=n.toString()
+            contentDescription="$n new tracks to review"
+            visibility=if(n>0) View.VISIBLE else View.GONE
+        }
+        qolWrappedDot?.visibility=if(n>0 || WrappedNoticeStore.pending(this)!=null) View.VISIBLE else View.GONE
+    }
     private var qolWrappedDot: View? = null
     private var shownQoLNoticeKey: String? = null
 
@@ -216,6 +229,8 @@ class MainActivity : AppCompatActivity() {
         val wrappedNotice = WrappedNoticeStore.pending(this)
         qolWrappedDot?.visibility =
             if (wrappedNotice != null) View.VISIBLE else View.GONE
+        TagImportStore.prefs(this).registerOnSharedPreferenceChangeListener(tagCountListener)
+        updateTagCount()
         if (activeTab == Tab.QOL &&
             wrappedNotice?.key != shownQoLNoticeKey
         ) {
@@ -226,6 +241,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        TagImportStore.prefs(this).unregisterOnSharedPreferenceChangeListener(tagCountListener)
         foreground = false
         clearRevision()
         handler.removeCallbacks(statusTicker)
@@ -346,7 +362,7 @@ class MainActivity : AppCompatActivity() {
             // not merely when they switch to the QoL tab.
             val dot = View(this).apply {
                 background = rounded(COLOR_AMBER, 8f)
-                visibility = if (WrappedNoticeStore.pending(this@MainActivity) != null)
+                visibility = if (TagImportStore.count(this@MainActivity)>0 || WrappedNoticeStore.pending(this@MainActivity) != null)
                     View.VISIBLE else View.GONE
             }
             iconHolder.addView(dot, FrameLayout.LayoutParams(dp(9), dp(9),
@@ -583,16 +599,33 @@ class MainActivity : AppCompatActivity() {
         container.addView(wrappedCard)
         container.addView(verticalGap(28))
         container.addView(sectionTitle("LIBRARY TOOLS"))
-        container.addView(infoCard(
-            title = "ID3 Tag Checker",
-            body = "Review MP3 tags, check your library with an external AI and undo changes."
-        ).apply {
-            isClickable = true
-            isFocusable = true
+        val tagCard=card().apply {
+            setContentPadding(dp(20),dp(18),dp(20),dp(18))
+            isClickable=true
+            isFocusable=true
             setOnClickListener {
-                startActivity(Intent(this@MainActivity, TagAuditActivity::class.java))
+                startActivity(Intent(this@MainActivity,TagAuditActivity::class.java)
+                    .putExtra(TagImportStore.INBOX,TagImportStore.count(this@MainActivity)>0))
             }
-        })
+        }
+        val tagContent=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        val tagTitle=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
+        tagTitle.addView(textView("ID3 Tag Checker",17f,COLOR_TEXT,true),LinearLayout.LayoutParams(0,-2,1f))
+        val badge=textView("",13f,0xFF211500.toInt(),true).apply {
+            gravity=Gravity.CENTER
+            minimumWidth=dp(24)
+            minimumHeight=dp(24)
+            setPadding(dp(7),0,dp(7),0)
+            background=rounded(COLOR_AMBER,12f)
+        }
+        tagTitle.addView(badge)
+        tagCountBadge=badge
+        updateTagCount()
+        tagContent.addView(tagTitle)
+        tagContent.addView(textView("Check new imports, review MP3 tags with AI and undo changes.",14f,COLOR_TEXT_SECONDARY)
+            .apply { setPadding(0,dp(7),0,0) })
+        tagCard.addView(tagContent)
+        container.addView(tagCard)
         container.addView(verticalGap(12))
         container.addView(infoCard(
             title = "Genre Checker",

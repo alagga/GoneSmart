@@ -1,5 +1,11 @@
 # ID3 Tag Checker — live GMMP review milestone
 
+## New imports (2026-12-25)
+
+Open New imports and enable automatic writes once while GMMP is available. The initial inventory excludes existing tracks. After GMMP finishes a scan, check new MP3s against the local catalogue. Apply only Safe changes when the track has no Needs review findings. Never automatically delete tags or use AI or online decisions. Undo history includes successful writes. The QoL badge counts files needing attention. Apply or ignore each proposal in New imports, or open Full library for the separate saved review. Turning the option off stops subsequent files. Check for new imports now retries missed scanner events.
+
+The regular scan reads TPE4 for remixer findings, while Entire library explicitly fills unread fields. Automatic import inspects TPE4 for every new candidate.
+
 ## AI check (2026-12-25)
 
 After the local scan, open AI check. Entire library exports all scanned tracks including clean, solved and read-only entries. The ZIP contains up to 100 tracks per JSON with an embedded prompt. The seven indexed fields come from the current review. Remaining readable MP3 remixer fields are inspected on demand. Null means unavailable. Only filenames, opaque IDs, tags and write eligibility are shared. Share manually with a service you trust.

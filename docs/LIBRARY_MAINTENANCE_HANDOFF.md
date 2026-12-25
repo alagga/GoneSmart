@@ -1,5 +1,9 @@
 # Music library maintenance — implementation contract and continuation handoff
 
+## 2026-12-25 · Automatic checks for new GMMP tracks
+
+Only explicit enablement arms the import worker after a baseline inventory. Integration shares the authenticated GMMP scanner completion event with Local Audio, independently of audio indexing. Keep one scanner callback. Worker inputs carry only a generation. Re-read the live catalogue, match both ID and path proof, inspect new MP3s and reuse localRow and reconcile. Skip ambiguous identities. Only all-Safe actionable metadata may reach the verified writer, with strict original checks, no history conflict, no partial apply, no removals and no external suggestions. Use the existing journal and compensation. New import review is separate from metadata and genre sessions. Merge concurrent arrivals when saving and count files once. Never infer that a missing database is an empty baseline. Device validation remains outstanding.
+
 ## 2026-12-25 · External library check
 
 The ID3 MusicBrainz client and metadata job are retired. Ignore old worker input and cancel the old unique work and notification on metadata entry. Preserve Last.fm genre checks and unrelated recommendation sources. Historical MusicBrainz diagnostics below are archival.

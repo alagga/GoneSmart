@@ -231,6 +231,12 @@ internal object TagScanCheck {
         }
     }
 
+    fun localRow(track:TagAuditTrack,artists:TagAuditArtistEvidence,recordings:TagAuditRecordingEvidence):Row {
+        val local=TagAuditImportPolicy.inspect(track,artists)
+        val findings=recordings.enrich(track,TagAuditPolicy.inspect(track,artists,local))
+        return Row(track,findings,TagAuditLookupPolicy.query(track,local,artists))
+    }
+
     /** Keep IPC serial, overlapping its file reads with the next CPU chunks. */
     fun scan(context:Context,tracks:List<TagAuditTrack>,genresOnly:Boolean,
              progress:(Int)->Unit,inspection:Inspection,log:(String)->Unit):List<Row> {
@@ -345,9 +351,7 @@ internal object TagScanCheck {
                 pool.submit<List<Row>> {
                     chunk.map { track ->
                         if(Thread.currentThread().isInterrupted) throw InterruptedException()
-                        val local=TagAuditImportPolicy.inspect(track,artists)
-                        val findings=recordings.enrich(track,TagAuditPolicy.inspect(track,artists,local))
-                        Row(track,findings,TagAuditLookupPolicy.query(track,local,artists))
+                        localRow(track,artists,recordings)
                     }
                 }
             }
