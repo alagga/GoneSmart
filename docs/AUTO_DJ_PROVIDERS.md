@@ -16,7 +16,11 @@ GoneSmart keeps the existing architectural boundary:
 - a weak or unavailable provider must not prevent other providers from contributing;
 - provider priority is expressed through ranking weights rather than artificial request ordering.
 
-## Current providers
+## Smart DJ in v0.6
+
+Start with [the user FAQ](FAQ.md#where-do-recommendations-come-from). See [adaptive discovery](ADAPTIVE_DISCOVERY.md) for source controls, online consent, statistics and scoring, and [Local Audio](LOCAL_AUDIO_CONCEPT.md) for the on-device index. The earlier roadmap below records the original blend and its release checks.
+
+## Original providers
 
 ### Local Playlist Affinity
 
