@@ -202,3 +202,7 @@ The maintainer accepted the current design on 2026-12-06. The setup has a 170 dp
 Top 5 genre starts visible in each session and can be toggled directly or via the top-right hint; its standalone page stays present. Standard has 12 pages plus optional Music Age; Parody has one additional offline-joke page. All three Parody identities use original geometry and typography, not brand logos. Not Apple Music summary uses two content-aligned glass panels; Music Age uses a single content-aligned panel with no crossing ribbon.
 
 Music Age is left-aligned like other statistics; exactly one small free-standing era symbol sits to the right of the age and fades in. No boxed icon, media timeline, cover or morph. The main age remains the focal point. All seven themes share this layout and final export. See [GMMP_WRAPPED.md](GMMP_WRAPPED.md) and [GMMP_WRAPPED_HISTORY.md](GMMP_WRAPPED_HISTORY.md) for current behavior and superseded designs respectively. Full device/font-scale and accessibility verification remains separate from the maintainer's accepted visual baseline.
+
+## Smart DJ sources
+
+Keep local guidance in the online section heading. Use the existing detail arrow and toolbar back action for Local Audio and source tests. Keep folder access inside Local Audio, show readiness in text and place Custom sliders beside their source. Use compact period selectors in statistics and separate retry and reset actions.

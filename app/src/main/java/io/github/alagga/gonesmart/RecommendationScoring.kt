@@ -3,7 +3,6 @@ package io.github.alagga.gonesmart
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.pow
-import kotlin.math.sqrt
 
 internal object RecommendationScoring {
     /**
@@ -19,7 +18,7 @@ internal object RecommendationScoring {
 
 internal object PlaylistAffinityScoring {
     private const val REFERENCE_PLAYLIST_SIZE = 25.0
-    private const val BALANCED_MIN_PLAYLIST_WEIGHT = 0.08
+    private const val BALANCED_MIN_PLAYLIST_WEIGHT = 0.65
     private const val STRONG_MIN_PLAYLIST_WEIGHT = 0.03
     private const val MAX_SCORE = 0.95
 
@@ -35,7 +34,7 @@ internal object PlaylistAffinityScoring {
         return when (weighting) {
             PlaylistSizeWeighting.OFF -> 1.0
             PlaylistSizeWeighting.BALANCED ->
-                sqrt(ratio).coerceAtLeast(BALANCED_MIN_PLAYLIST_WEIGHT)
+                (100.0 / max(100.0, denominator)).pow(0.15).coerceAtLeast(BALANCED_MIN_PLAYLIST_WEIGHT)
             PlaylistSizeWeighting.STRONG ->
                 ratio.pow(0.75).coerceAtLeast(STRONG_MIN_PLAYLIST_WEIGHT)
         }
@@ -55,5 +54,20 @@ internal object PlaylistAffinityScoring {
         val corroboration = 1.0 +
             ((sharedPlaylistSizes.size - 1).coerceIn(0, 3) * 0.08)
         return (base * corroboration).coerceIn(0.0, MAX_SCORE)
+    }
+}
+
+
+/** Provider weights affect ranking, not the intrinsic quality of verified local evidence. */
+internal object RecommendationQualityPolicy {
+    fun accepts(match: LocalRecommendationMatch, minRecommendation: Double, minMatch: Double): Boolean {
+        if (match.matchScore < minMatch) return false
+        if (match.finalScore >= minRecommendation) return true
+        if (!match.verifiedLocalId || match.finalScore <= 0.0) return false
+        return match.recommendation.contributions.any {
+            !RecommendationProviderRegistry.require(it.provider).networkRequired &&
+                it.weightedScore > 0.0 &&
+                it.providerSimilarity * it.seedWeight * it.identityConfidence * match.matchScore >= minRecommendation
+        }
     }
 }

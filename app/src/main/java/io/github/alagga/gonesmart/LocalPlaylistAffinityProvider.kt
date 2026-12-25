@@ -24,7 +24,8 @@ internal data class PlaylistAffinityMetrics(
     val seedsMatched: Int = 0,
     val signals: Int = 0,
     val libraryIndexCacheHit: Boolean = false,
-    val elapsedMs: Long = 0L
+    val elapsedMs: Long = 0L,
+    val relativePathRecoveries: Int = 0
 )
 
 internal data class PlaylistAffinityBatch(
@@ -59,7 +60,8 @@ internal class LocalPlaylistAffinityProvider(
         val modified: Long,
         val length: Long,
         val libraryFingerprint: Long,
-        val trackIds: Set<Long>
+        val trackIds: Set<Long>,
+        val relativePathRecoveries: Int
     )
 
     private data class LibraryPathIndexCache(
@@ -79,7 +81,8 @@ internal class LocalPlaylistAffinityProvider(
         seeds: List<RecommendationSeed>,
         library: List<GmmpLibraryTrack>,
         playlistSizeWeighting: PlaylistSizeWeighting = PlaylistSizeWeighting.BALANCED,
-        maxResultsPerSeed: Int = DEFAULT_MAX_RESULTS_PER_SEED
+        maxResultsPerSeed: Int = DEFAULT_MAX_RESULTS_PER_SEED,
+        report: MatchHistoryTrace? = null
     ): PlaylistAffinityBatch {
         val startedNs = System.nanoTime()
 
@@ -115,6 +118,8 @@ internal class LocalPlaylistAffinityProvider(
 
         var cacheHits = 0
         var cacheMisses = 0
+        var relativePathRecoveries = 0
+        val relativeIndex by lazy { PlaylistRelativePathIndex(byPath) }
         val memberships = linkedMapOf<String, Set<Long>>()
         val activePaths = linkedSetOf<String>()
 
@@ -132,18 +137,21 @@ internal class LocalPlaylistAffinityProvider(
                 cached.libraryFingerprint == fingerprint
             ) {
                 cacheHits++
+                relativePathRecoveries += cached.relativePathRecoveries
                 cached.trackIds
             } else {
                 cacheMisses++
-                val parsed = parseM3u(file, byPath) ?: continue
+                val parsed = parseM3u(file, byPath) { relativeIndex.resolve(it) } ?: continue
+                relativePathRecoveries += parsed.relativePathRecoveries
                 val entry = CacheEntry(
                     modified = file.lastModified(),
                     length = file.length(),
                     libraryFingerprint = fingerprint,
-                    trackIds = parsed
+                    trackIds = parsed.trackIds,
+                    relativePathRecoveries = parsed.relativePathRecoveries
                 )
                 synchronized(cache) { cache[path] = entry }
-                parsed
+                parsed.trackIds
             }
 
             if (trackIds.size >= 2) memberships[path] = trackIds
@@ -153,6 +161,19 @@ internal class LocalPlaylistAffinityProvider(
             cache.keys.retainAll(activePaths)
         }
 
+        // Measure each relevant regular playlist once, independent of seed count.
+        val cohesion = java.util.IdentityHashMap<Set<Long>, Double>()
+        if (report != null) {
+            report.row("PLAYLIST_COLUMNS", "name", "matchedTracks", "sizeWeight", "cohesion",
+                "singlePlaylistScore", "seedHits", "mode")
+            memberships.forEach { (path, ids) ->
+                val factor = cohesion.getOrPut(ids) { playlistCohesion(ids.mapNotNull { byId[it] }) }
+                report.row("PLAYLIST_WEIGHT", File(path).name, ids.size,
+                    PlaylistAffinityScoring.playlistWeight(ids.size, playlistSizeWeighting), factor,
+                    PlaylistAffinityScoring.score(listOf(ids.size), playlistSizeWeighting) * factor,
+                    seeds.count { it.track.id in ids }, playlistSizeWeighting)
+            }
+        }
         val signals = mutableListOf<PlaylistAffinitySignal>()
         var seedsMatched = 0
 
@@ -161,11 +182,16 @@ internal class LocalPlaylistAffinityProvider(
             if (shared.isEmpty()) continue
             seedsMatched++
 
+            val quality = mutableMapOf<Long, Double>()
             val candidateEvidence = linkedMapOf<Long, MutableList<Int>>()
             for (playlist in shared) {
                 val playlistSize = playlist.size
+                val factor = cohesion.getOrPut(playlist) {
+                    playlistCohesion(playlist.mapNotNull { byId[it] })
+                }
                 for (trackId in playlist) {
                     if (trackId == seed.track.id) continue
+                    quality[trackId] = (quality[trackId] ?: 0.0) + factor
                     candidateEvidence
                         .getOrPut(trackId) { mutableListOf() }
                         .add(playlistSize)
@@ -175,7 +201,8 @@ internal class LocalPlaylistAffinityProvider(
             candidateEvidence
                 .mapNotNull { (trackId, sizes) ->
                     val track = byId[trackId] ?: return@mapNotNull null
-                    val score = PlaylistAffinityScoring.score(sizes, playlistSizeWeighting)
+                    val score = (PlaylistAffinityScoring.score(sizes, playlistSizeWeighting) *
+                        (quality.getValue(trackId) / sizes.size)).coerceAtMost(1.0)
                     if (score <= 0.0) return@mapNotNull null
                     PlaylistAffinitySignal(
                         seed = seed,
@@ -202,7 +229,8 @@ internal class LocalPlaylistAffinityProvider(
             seedsMatched = seedsMatched,
             signals = signals.size,
             libraryIndexCacheHit = libraryIndexCacheHit,
-            elapsedMs = elapsedSince(startedNs)
+            elapsedMs = elapsedSince(startedNs),
+            relativePathRecoveries = relativePathRecoveries
         )
 
         Log.i(
@@ -210,6 +238,7 @@ internal class LocalPlaylistAffinityProvider(
             "PLAYLIST AFFINITY | catalog=${metrics.catalogPlaylists} | " +
                 "usable=${metrics.usablePlaylists} | memberships=${metrics.memberships} | " +
                 "cacheHits=${metrics.cacheHits} | cacheMisses=${metrics.cacheMisses} | " +
+                "relativePathRecoveries=${metrics.relativePathRecoveries} | " +
                 "libraryIndex=${if (metrics.libraryIndexCacheHit) "hit" else "rebuilt"} | " +
                 "seedHits=${metrics.seedsMatched}/${seeds.size} | signals=${metrics.signals} | " +
                 "sizeWeighting=$playlistSizeWeighting | elapsedMs=${metrics.elapsedMs}"
@@ -231,10 +260,13 @@ internal class LocalPlaylistAffinityProvider(
         return file.takeIf { name.endsWith(".m3u") || name.endsWith(".m3u8") }
     }
 
+    private data class ParsedMembership(val trackIds: Set<Long>, val relativePathRecoveries: Int)
+
     private fun parseM3u(
         playlist: File,
-        libraryByPath: Map<String, Long>
-    ): Set<Long>? {
+        libraryByPath: Map<String, Long>,
+        resolveRelative: (String) -> Long?
+    ): ParsedMembership? {
         val bytes = runCatching { playlist.readBytes() }.getOrNull() ?: return null
         if (bytes.size > MAX_PLAYLIST_BYTES) return null
         val offset = if (
@@ -251,15 +283,24 @@ internal class LocalPlaylistAffinityProvider(
 
         val ids = linkedSetOf<Long>()
         var references = 0
+        var recovered = 0
         for (rawLine in text.lineSequence()) {
             if (references >= MAX_TRACK_REFERENCES) break
             val line = rawLine.trim().removePrefix("\uFEFF")
             if (line.isBlank() || line.startsWith("#")) continue
             references++
             val key = normalizeTrackReference(playlist.parentFile, line) ?: continue
-            libraryByPath[key]?.let(ids::add)
+            val exact = libraryByPath[key]
+            if (exact != null) {
+                ids.add(exact)
+            } else {
+                resolveRelative(line)?.let {
+                    recovered++
+                    ids.add(it)
+                }
+            }
         }
-        return ids
+        return ParsedMembership(ids, recovered)
     }
 
     private fun getOrBuildLibraryPathIndex(
@@ -377,4 +418,46 @@ internal object PlaylistAffinityPathKey {
         return ("/" + segments.joinToString("/"))
             .lowercase(Locale.ROOT)
     }
+}
+
+
+/**
+ * Recover relocated parent-relative playlist references only by their complete,
+ * unique multi-component suffix. No filesystem access or filename guesses.
+ * Built lazily for a parsing pass from the existing lexical library index.
+ */
+internal class PlaylistRelativePathIndex(libraryByPath: Map<String, Long>) {
+    private val byTail = libraryByPath.entries.groupBy { tail(it.key) }
+
+    private fun tail(path: String): String = path.split('/').takeLast(3).joinToString("/")
+
+    fun resolve(raw: String): Long? {
+        val normalized = raw.trim().replace('\\', '/').lowercase(Locale.ROOT)
+        if (!normalized.startsWith("../")) return null
+        val components = normalized.split('/').dropWhile { it == ".." || it == "." }
+        if (components.size < 3 || components.any { it.isBlank() || it == "." || it == ".." }) return null
+        val suffix = components.joinToString("/")
+        return byTail[tail(suffix)].orEmpty()
+            .filter { it.key.endsWith("/$suffix") }
+            .singleOrNull()?.value
+    }
+}
+
+// Unknown or sparse tags are neutral. Keep mixed playlists useful.
+internal fun playlistCohesion(rows: List<GmmpLibraryTrack>): Double {
+    if (rows.size < 8) return 1.0
+    fun concentration(field: (GmmpLibraryTrack) -> String?): Double? {
+        val values = rows.mapNotNull { field(it)?.trim()?.lowercase()?.takeUnless { v ->
+            v.isBlank() || v == "unknown" || v == "various artists"
+        } }
+        if (values.size < rows.size * 0.6) return null
+        return values.groupingBy { it }.eachCount().values.sumOf {
+            val share = it.toDouble() / values.size
+            share * share
+        }
+    }
+    val genres = concentration { it.genre?.substringBefore(',') }
+    val artists = concentration { it.track.artist }
+    return (1.0 + (genres?.let { (it - 0.35) * 0.18 } ?: 0.0) +
+        (artists?.let { (it - 0.12) * 0.08 } ?: 0.0)).coerceIn(0.92, 1.12)
 }

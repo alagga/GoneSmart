@@ -4,21 +4,25 @@ class RecommendationAggregator(
     private val metadataNormalizer: TrackMetadataNormalizer
 ) {
 
+    private val keys = linkedMapOf<Pair<String, String>, String>()
+    private var catalog: Set<String>? = null
+
+    @Synchronized
     fun aggregate(
         contributions: List<RawRecommendationContribution>
     ): List<RecommendationCandidate> {
 
-        val grouped =
-            contributions
-                .groupBy {
-                    candidateKey(
-                        artist =
-                            it.artist,
-
-                        title =
-                            it.title
-                    )
-                }
+        val current = metadataNormalizer.creditCatalog()
+        if (catalog !== current) {
+            keys.clear()
+            catalog = current
+        }
+        val grouped = contributions.groupBy {
+            keys.getOrPut(it.artist to it.title) {
+                if (keys.size >= 4096) keys.remove(keys.keys.first())
+                candidateKey(it.artist, it.title)
+            }
+        }
 
         return grouped
             .values
@@ -135,6 +139,21 @@ class RecommendationAggregator(
                     contributions =
                         mappedContributions,
 
+                    localTrackContributions = group
+                        .mapNotNull { it.localTrackId }
+                        .distinct()
+                        .associateWith { id ->
+                            group.filter { it.localTrackId == null || it.localTrackId == id }
+                                .groupBy { ProviderSeedKey(it.provider, it.seed.track.id) }
+                                .values.mapNotNull { entries -> entries.maxByOrNull { it.weightedScore } }
+                                .map { contribution ->
+                                    RecommendationContribution(
+                                        contribution.provider, contribution.seed,
+                                        contribution.providerSimilarity, contribution.seedWeight,
+                                        contribution.identityConfidence, contribution.weightedScore
+                                    )
+                                }
+                        },
                     totalScore =
                         mappedContributions
                             .sumOf {
@@ -488,7 +507,8 @@ data class RawRecommendationContribution(
     val providerSimilarity: Double,
     val seedWeight: Double,
     val identityConfidence: Double,
-    val providerWeight: Double = 1.0
+    val providerWeight: Double = 1.0,
+    val localTrackId: Long? = null
 ) {
 
     val weightedScore: Double

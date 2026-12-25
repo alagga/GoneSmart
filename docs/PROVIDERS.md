@@ -1,8 +1,10 @@
 # Smart Auto-DJ recommendation providers
 
-The planned GoneSmart 0.5 recommendation blend combines three sources while keeping every final selection local to the GoneMAD Music Player library.
+## v0.6 in development
 
-## Current sources
+Use [local sources](FAQ.md#where-do-recommendations-come-from) first. Both modes support playlists, albums and folders, metadata, listening habits and [Local Audio](LOCAL_AUDIO_CONCEPT.md). ListenBrainz, Last.fm and ReccoBeats are opt-in. See [adaptive discovery](ADAPTIVE_DISCOVERY.md) for source tests, statistics and weighting.
+
+## v0.5 reference
 
 ### Local Playlist Affinity
 
@@ -22,7 +24,7 @@ GoneSmart prefers recording-level similarity. If recording-level evidence does n
 
 GoneSmart prefers `track.getSimilar`. When direct track evidence is insufficient, the bounded rescue path can use related artists and a small number of their top tracks. Rescue evidence is deliberately penalized so a direct track match remains stronger.
 
-No individual Last.fm user login is required by GoneSmart. Since December 1, 2026, the application API key owner must have active Last.fm Pro for these read methods; access is currently unavailable. See the [README notice](../README.md) and [official announcement](https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188).
+No Last.fm user login is required for the current provider.
 
 ## How the blend is ranked
 

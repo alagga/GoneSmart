@@ -40,7 +40,7 @@ Don't add repeated menu inflation, individual track IDs, full playlist
 paths or internal reflective class names to the user-facing log.
 Use `GoneSmart`, `GoneSmartCompat`, `GoneSmartPlaylist`, `GoneSmartSmartFolders`,
 `GoneSmartPlaylistBridge`, `GoneSmartFlip`, `GoneSmartTrackMix`,
-`GoneSmartAudioProfiles`, `GoneSmartAudioApply`  `GoneSmartWrapped` or `GoneSmartDiagnostics` in Android Logcat for those details.
+`GoneSmartAudioProfiles`, `GoneSmartAudioApply`, `GoneSmartWrapped` or `GoneSmartDiagnostics` in Android Logcat for those details.
 `GoneSmartAudioProbe` is development-only and is not a normal support filter.
 
 **Summary counters:** the Logs header counts **Smart DJ**, **Playlists**, **Flip**, **Track Auto-DJ**, **UI**, **System**, and **Wrapped** separately. Only legacy/unknown categories remain under **Other**. Stored category name `[Track Mix]` remains stable for backwards compatibility; the companion renders it as **Track Auto-DJ**.
@@ -142,3 +142,7 @@ the asynchronous callback/toast ordering is still required.
 ## 0.5.0 stable release audit
 
 The existing 400-entry timeline, Copy/Clear, category separation and event-only reporting remain unchanged. The diagnostic service is explicitly started and stopped by the user, uses UID-filtered capture with bounded storage, and keeps root consent and trace files out of backup. Help now directs users to the actual Logs → Debug Capture UI rather than a removed filter hint. Deep compatibility inventories remain disabled. No listening-history collection was added. Device-specific log permissions/retention remain limitations. Exported ZIPs may include private song names and paths; review before sharing.
+
+### Device-test follow-up
+
+GMMP provider visibility can prevent content-resolver calls to the companion on Android 13. Detailed Match History now uses an explicit ordered broadcast to the existing companion receiver with a private framework-distributed capability, opt-in rechecked before disk append, bounded background work, and a success result only after persistence. The audio provider stays independent. Export requires a recorded batch. The Logs page updates changed text only and no longer focuses the embedded log text; the Copy action remains available. No additional runtime hooks, background service, log tags or GMMP-facing translations. Device export and scroll validation pending.

@@ -27,7 +27,7 @@
 ---
 
 > [!IMPORTANT]
-> **Last.fm API access temporarily unavailable (since December 1, 2026).** Last.fm now requires an active Pro subscription on the API key owner's account for recommendation and metadata read methods. GoneSmart's Last.fm requests are currently affected. We are seeking an access arrangement for this free community project; there is no confirmed restoration date. Smart Auto-DJ can still use ListenBrainz and Local Playlist Affinity (when suitable candidates exist), and native GMMP fallback remains available according to your settings. You can disable Last.fm under Smart DJ's Custom provider settings for now. GMMP Wrapped and other local extensions are unaffected. See the [official Last.fm announcement](https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188).
+> **Last.fm access is limited.** Smart DJ works without Last.fm. If the service reports error 33, the API key owner needs Pro. [Last.fm announcement](https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188).
 
 ---
 
@@ -41,7 +41,7 @@ GoneSmart is a **libxposed module and companion app for [GoneMAD Music Player](h
 
 The goal is to keep **GMMP as the player** while adding focused features around it. GoneSmart does not replace GMMP's library or playback engine.
 
-Smart Auto-DJ can combine **Local Playlist Affinity** from your normal GMMP playlists with [ListenBrainz](https://listenbrainz.org/) and [Last.fm](https://www.last.fm/) recommendation signals. Everything is matched locally against your GMMP library, so a recommendation is only playable when that track already exists on your device and in GMMP.
+**Coming in v0.6** — Find similar songs in your own library by sound, tags and listening habits. Compare sources and see which ones find music you own.
 
 The matching system is especially tuned for electronic-music libraries, where Original / Radio Edit / Extended Mix / Club Mix / Remix variants, featured artists, aliases and inconsistent release naming are common. GoneSmart is not limited to electronic music, though, and feedback from other genres is welcome.
 
@@ -74,7 +74,7 @@ This section is the short overview. Each major feature links directly to a more 
 | Feature | What it does |
 |---|---|
 | Session-aware recommendations | Uses the current and recent user-selected tracks as musical context |
-| Multiple sources | Combines Local Playlist Affinity, ListenBrainz and Last.fm recommendation signals |
+| Multiple sources | Start with local sources. Online lookups are optional. |
 | Local-library matching | Only selects tracks that actually exist in your GMMP library |
 | Recommendation pool | Prepares future candidates asynchronously; coalesces overlapping refill requests to reduce waits and duplicate additions |
 | Staged artist rescue | Expands to lower-confidence artist evidence only when direct local coverage is too small |
@@ -85,7 +85,7 @@ This section is the short overview. Each major feature links directly to a more 
 | GMMP integration | Keeps GMMP in charge of playback and Auto-DJ while GoneSmart supplies smarter track choices |
 | Player indicator | Shows GoneSmart's Auto-DJ readiness directly on GMMP's playback-mode icon |
 | Native fallback | Can hand selection back to regular GMMP Auto-DJ when GoneSmart cannot provide a suitable track |
-| Offline recommendations | Local Playlist Affinity works offline, and a still-valid session pool can continue without new network requests |
+| Offline recommendations | All local sources work offline after setup. |
 
 </details>
 
@@ -165,20 +165,18 @@ The GMMP Wrapped screenshots show v0.5.1; the other screenshots show the earlier
 
 1. **GMMP requests another Auto-DJ track.** GoneSmart takes over the recommendation step while GMMP remains responsible for playback and queue behavior.
 2. **GoneSmart builds musical context.** The current and recent user-selected tracks form the strongest part of the session context.
-3. **Local and online evidence are collected.** Normal GMMP playlist relationships are combined with direct ListenBrainz and Last.fm recommendations.
+3. **Smart DJ gathers suggestions.** It uses the local and optional online sources you select.
 4. **Candidates are matched against your local library.** External providers suggest music; GoneSmart only plays files that already exist in GMMP.
 5. **Artist rescue is conditional.** Lower-confidence artist expansion runs only when the direct local candidate reserve is too small.
 6. **Your preferences and controlled variety are applied.** Ratings, era, recency, live/studio, duplicate rules and near-tie variety can influence the final order.
 7. **Several recommendations are prepared ahead of time.** This reduces the need for a new network round every time GMMP needs another track.
 8. **Fallback remains available.** If GoneSmart cannot provide a suitable local match, regular GMMP Auto-DJ can take over when enabled.
 
-#### Recommendation providers
+#### Recommendation providers in v0.6
 
-- **Local Playlists** — read-only co-occurrence in your normal GMMP playlists; this personal signal also works offline.
-- **[ListenBrainz](https://listenbrainz.org/)** — recording similarity plus a lower-confidence similar-artist rescue when needed.
-- **[Last.fm](https://www.last.fm/)** — similar-track data plus a bounded related-artist/top-track rescue when needed.
+Start with local sources. Smart DJ can use regular playlists, albums, folders, tags and individual queue choices. **Local Audio** compares songs by sound on your device using Discogs-EffNet. Download the model once, allow the listed folders and scan your GMMP music.
 
-GoneSmart only sends the seed metadata needed for recommendation lookups. Your full GMMP library remains on-device and is matched locally.
+ListenBrainz, Last.fm and ReccoBeats are optional. Try **Test recommendation sources** to compare results for one song. See the [FAQ](docs/FAQ.md) for privacy, scan timing and troubleshooting.
 
 ### UI and playback extensions
 
@@ -198,10 +196,10 @@ Smart Auto-DJ is GoneSmart's recommendation system for local music libraries. It
 
 | Setting | Effect |
 |---|---|
-| Recommendation mode | Smart uses GoneSmart-owned defaults; Custom exposes provider switches/weights, playlist weighting and variety |
-| Provider weights | Tune the ranking influence of Local Playlists, ListenBrainz and Last.fm in Custom mode |
+| Recommendation mode | Choose your sources in either mode. Smart learns their weights. Custom gives you manual control. |
+| Provider weights | Let Smart learn from results or adjust each source in Custom. |
 | Large-playlist weighting | Reduces the influence of very large catch-all normal playlists |
-| Recommendation variety | Rotates only among near-equal final matches; Off/Balanced/High in Custom mode |
+| Recommendation variety | Balanced and High space out artists and albums among close matches. Off keeps score order. |
 | Minimum rating | Requires a configurable minimum rating |
 | Smart Rating | Uses the current session's rating context as a dynamic threshold |
 | Rating fallback | Can retry without the hard rating threshold when it would otherwise eliminate every result |
@@ -369,7 +367,7 @@ GoneSmart conditionally expands to bounded artist-level provider evidence. A par
 Normally no. Most settings apply live. Restarting GMMP is mainly useful after module updates or for troubleshooting.
 
 **Does GoneSmart work offline?**
-Yes. Local Playlist Affinity can generate recommendations offline, and a still-valid recommendation pool can continue to be consumed. Online providers are skipped until connectivity returns.
+Yes. All local sources work offline after setup. Local Audio needs a one-time model download.
 
 **Can I use the playlist/UI features without Smart Auto-DJ?**
 Yes. Playlist folders, Smart-Playlist folders, multi-selection, Playlist Link, Queue Flip and Audio Profiles are independent features. Track Auto-DJ intentionally starts a Smart Auto-DJ session.
@@ -400,7 +398,6 @@ A major stability and usability update: faster asynchronous Auto-DJ, more reliab
 ### Outlook
 
 - **Library metadata tools** — ID3 and genre checks, and Date Added Reconstruction (in development).
-- **Local Folder Affinity** — explore using local music folders as an additional Smart Auto-DJ recommendation signal.
 - **Smart Playlist Affinity** — explore optional Smart Playlist-based recommendations.
 - Evaluate additional recommendation sources and continue improving semantic GMMP compatibility.
 
@@ -417,7 +414,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the current roadmap.
 | **Hooking API** | libxposed API 102 |
 | **UI** | AndroidX AppCompat + Material Components |
 | **Build system** | Gradle Kotlin DSL / Android Gradle Plugin |
-| **Recommendation sources** | Local Playlist Affinity + ListenBrainz + Last.fm |
+| **Recommendation sources** | Local playlists, albums and folders, metadata, listening habits and audio. Optional online services. |
 | **CI / releases** | GitHub Actions, signed APK release workflow |
 
 A more detailed component overview lives in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

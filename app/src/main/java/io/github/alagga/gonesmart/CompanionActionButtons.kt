@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import com.google.android.material.button.MaterialButton
@@ -42,6 +43,16 @@ internal object CompanionActionButtons {
             setOnClickListener { onClick() }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
+    /** Decorative indicator for a single, fully clickable settings row. */
+    fun chevron(context: Context) = android.widget.TextView(context).apply {
+        text = "›"
+        textSize = 26f
+        setTextColor(SECONDARY)
+        gravity = Gravity.CENTER
+        minimumWidth = dp(context, 24)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
     fun primary(context: Context, text: String, onClick: () -> Unit) =
         base(context, text, onClick).apply {
             backgroundTintList = ColorStateList.valueOf(ACCENT)
@@ -64,6 +75,19 @@ internal object CompanionActionButtons {
             setTextColor(RED)
             strokeColor = ColorStateList.valueOf(0xA6FF5C68.toInt())
         }
+    // A compact visible chip inside a full-height touch target.
+    fun category(context: Context, text: String, selected: Boolean, onClick: () -> Unit) =
+        base(context, text, onClick).apply {
+            insetTop = dp(context, 8)
+            insetBottom = dp(context, 8)
+            setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
+            textSize = 13f
+            cornerRadius = dp(context, 16)
+            styleTab(this, selected)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+
     fun tab(context: Context, text: String, onClick: () -> Unit) =
         base(context, text, onClick).also { styleTab(it, false) }
     fun styleTab(button: MaterialButton, selected: Boolean) {

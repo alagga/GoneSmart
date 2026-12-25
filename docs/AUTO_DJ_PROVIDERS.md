@@ -16,7 +16,11 @@ GoneSmart keeps the existing architectural boundary:
 - a weak or unavailable provider must not prevent other providers from contributing;
 - provider priority is expressed through ranking weights rather than artificial request ordering.
 
-## Current providers
+## Smart DJ in v0.6
+
+Start with [the user FAQ](FAQ.md#where-do-recommendations-come-from). See [adaptive discovery](ADAPTIVE_DISCOVERY.md) for source controls, online consent, statistics and scoring, and [Local Audio](LOCAL_AUDIO_CONCEPT.md) for the on-device index. The earlier roadmap below records the original blend and its release checks.
+
+## Original providers
 
 ### Local Playlist Affinity
 
@@ -49,7 +53,7 @@ Recording-level `track.getSimilar` remains the preferred Last.fm signal. GoneSma
 3. a score penalty and rank decay so direct recording similarity remains stronger;
 4. normal local-library matching, rating, duplicate and quality gates afterwards.
 
-No individual Last.fm user login is required by GoneSmart. Since December 1, 2026, the application API key owner must have active Last.fm Pro for these read methods; access is currently unavailable. See the [README notice](../README.md) and [official announcement](https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188).
+The existing application API key is sufficient; no Last.fm user login is required.
 
 ## Provider execution and weighting
 

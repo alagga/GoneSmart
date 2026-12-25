@@ -19,6 +19,14 @@ class RecommendationScoringTest {
     }
 
     @Test
+    fun balancedPreservesCuratedListsAndTapersGently() {
+        for (size in 2..100) assertEquals(1.0, PlaylistAffinityScoring.playlistWeight(size), 0.0)
+        assertEquals(0.845, PlaylistAffinityScoring.playlistWeight(308), 0.001)
+        assertEquals(0.65, PlaylistAffinityScoring.playlistWeight(10000), 0.0001)
+        assertEquals(0.125, PlaylistAffinityScoring.playlistWeight(400, PlaylistSizeWeighting.STRONG), 0.0001)
+    }
+
+    @Test
     fun focusedPlaylistWeighsMoreThanHugePlaylist() {
         assertTrue(
             PlaylistAffinityScoring.playlistWeight(25) >

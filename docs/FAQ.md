@@ -8,19 +8,21 @@ Within Smart Auto-DJ, GoneSmart replaces only GMMP's track-selection step. GMMP 
 
 ## Where do recommendations come from?
 
-GoneSmart combines three sources:
+Start with local sources. Local Playlist uses regular playlists, Local Library uses albums and folders, and Local Metadata compares tags. Local Listening learns from individual queue additions and ignores playlist order. Local Audio finds songs that sound alike. Only music in GMMP can enter the queue.
 
-- **Local Playlists** — read-only co-occurrence in your normal GMMP playlists;
-- **ListenBrainz** — recording similarity plus a lower-confidence artist rescue when needed;
-- **Last.fm** — similar tracks plus a bounded artist/top-track rescue when needed.
+## How do I add new songs to Local Audio?
 
-Every final result is still matched against the local GMMP library. Providers never decide which remote file is played.
+Open GMMP and wait for the import to finish. In **Smart DJ → Local Audio**, download the model, grant access to the listed folders and scan your library. Audio analysis stays on your device.
+
+Enable **Auto-scan new songs** for daily checks. Local Audio requests can trigger another check when the library size changes, at most once every 15 minutes. Copying a file alone does not start a scan. Choose **Scan missing & retry** to check now. If a song keeps failing, check folder access and try playing the file in GMMP.
+
+## How can I compare sources?
+
+Choose **Test recommendation sources**, pick a GMMP song and compare your setup with individual sources. Approving a single online test leaves the source switched off. Cancel to stay on the test screen without sending anything.
 
 ## What are Smart and Custom recommendation modes?
 
-**Smart** is the recommended default and lets GoneSmart own conservative source/weight defaults. **Custom** exposes the three source switches, per-provider ranking weights, large-playlist weighting and recommendation variety.
-
-Custom always keeps at least one source enabled. If Local Playlists is disabled, Large-playlist weighting is greyed out because it has no effect on ListenBrainz or Last.fm.
+Choose sources in either mode. **Smart** adjusts their influence as you listen. **Custom** lets you set weights below each source. **Provider statistics** shows how many results matched your library and which sources are paused. Resetting statistics keeps learned weights. Use **Reset adaptive weights** under Smart weighting to start learning again.
 
 ## What do provider weights actually do?
 
@@ -28,7 +30,7 @@ Weights change the contribution of that provider's evidence before aggregation; 
 
 ## What is Recommendation variety?
 
-Variety changes only the ordering of **near-equal final matches**. Balanced uses a narrow near-tie window, High a wider one, and Off keeps score order unchanged. GoneSmart does not add global random score noise, so a clearly weaker recommendation cannot jump over a clearly stronger one just for variety.
+Balanced and High space out repeated artists and albums when scores are close. High allows a wider score gap. Off keeps score order. All three options are available in both modes.
 
 ## Are Smart Playlists used as recommendation evidence?
 
@@ -44,9 +46,9 @@ Other genres should work too. If rock, metal, hip-hop, pop, classical or another
 
 GoneSmart uses up to five representative provider seeds. The current and recent tracks receive the strongest weight. The broader session still informs local ranking and drift control without causing an API request for every item in a long queue.
 
-## What happens if direct recommendations do not provide enough local tracks?
+## What if there are too few matches?
 
-GoneSmart first combines Local Playlist Affinity with direct ListenBrainz/Last.fm recording or track evidence and matches that set locally. Artist-level provider expansion is requested only when the number of unique local direct candidates is below a bounded reserve. This keeps the common path fast while still rescuing sparse/new/obscure seeds.
+Try a different source or check **Provider statistics** for a pause. Smart DJ can broaden its search with enabled sources. Your rating and GMMP fallback settings still apply.
 
 ## Why not keep searching indefinitely?
 
@@ -72,7 +74,7 @@ If GoneSmart cannot supply a smart track and native fallback is enabled, regular
 
 ## What happens offline?
 
-Local Playlist Affinity can generate new recommendations without a network connection. A still-valid pool from the current session can also continue offline. Online providers are skipped while offline. Starting a different queue invalidates the old session pool; if no enabled local source can provide a suitable track, native GMMP fallback can take over when enabled.
+Local sources work offline. Download the model once to set up Local Audio.
 
 ## What does the sparkle mean?
 
@@ -80,9 +82,9 @@ Local Playlist Affinity can generate new recommendations without a network conne
 - Red: GoneSmart cannot currently provide smart selection, or regular GMMP Auto-DJ fallback is active.
 - None: GoneSmart is disabled or GMMP is in Normal/Shuffle rather than Auto-DJ.
 
-## Is my entire library sent to Last.fm or ListenBrainz?
+## What do online sources receive?
 
-No. GoneSmart sends the seed metadata required for recommendation lookup. The GMMP library is loaded and matched locally on-device.
+ListenBrainz, Last.fm and ReccoBeats are optional. Enabling one or approving a one-time test shares artist and title. ListenBrainz and Last.fm can also receive music IDs, and Last.fm can receive tags. Your audio files and full library stay on your device.
 
 ## Why can another GMMP version break GoneSmart?
 

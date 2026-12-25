@@ -162,26 +162,6 @@ class TrackMetadataNormalizer(
                 "\\(\\s*\\)|\\[\\s*\\]"
             )
 
-        private val BRACKETED_FEATURE_REGEX =
-            Regex(
-                "(?i)" +
-                        "[\\(\\[]" +
-                        "\\s*" +
-                        "(?:feat(?:uring)?\\.?|ft\\.?)" +
-                        "\\s+" +
-                        "([^\\)\\]]+)" +
-                        "[\\)\\]]"
-            )
-
-        private val BARE_FEATURE_REGEX =
-            Regex(
-                "(?i)" +
-                        "\\s+" +
-                        "(?:feat(?:uring)?\\.?|ft\\.?)" +
-                        "\\s+" +
-                        "(.+)$"
-            )
-
         private val TRAILING_BRACKET_REGEX =
             Regex(
                 "\\s*[\\(\\[]([^\\)\\]]+)[\\)\\]]\\s*$"
@@ -203,6 +183,7 @@ class TrackMetadataNormalizer(
                 "various artists",
                 "various",
                 "unknown",
+                "unknown artist",
                 "unbekannt",
                 "none",
                 "<unknown>",
@@ -213,10 +194,24 @@ class TrackMetadataNormalizer(
             setOf(
                 "",
                 "unknown",
+                "unknown title",
                 "unbekannt",
                 "none",
                 "<unknown>"
             )
+    }
+
+    internal fun creditCatalog(): Set<String> = knownAmpersandArtistsProvider()
+
+    private class Credits(val source: Set<String>) {
+        val exact = source.mapTo(hashSetOf(), MetadataTextRules::key)
+        val patterns = source.filter { '&' in it }.sortedByDescending { it.length }
+            .map { Regex(Regex.escape(it), RegexOption.IGNORE_CASE) }
+    }
+    @Volatile private var lastCredits: Credits? = null
+    private fun credits(): Credits {
+        val source = creditCatalog()
+        return lastCredits?.takeIf { it.source === source } ?: Credits(source).also { lastCredits = it }
     }
 
     fun normalize(
@@ -560,7 +555,7 @@ class TrackMetadataNormalizer(
     ): String {
 
         var result =
-            value
+            MetadataTextRules.cleanMatchingSuffixes(value)
                 .replace(
                     "_",
                     " "
@@ -617,7 +612,7 @@ class TrackMetadataNormalizer(
         while (true) {
 
             val match =
-                BRACKETED_FEATURE_REGEX
+                MetadataTextRules.bracketedFeature
                     .find(
                         workingTitle
                     )
@@ -630,23 +625,15 @@ class TrackMetadataNormalizer(
                     )
                     ?.trim()
 
-            if (
-                !artistText.isNullOrBlank()
-            ) {
-
-                artistStrings +=
-                    artistText
-            }
-
-            workingTitle =
-                workingTitle
-                    .removeRange(
-                        match.range
-                    )
+            val parts = artistText?.let(MetadataTextRules::featureParts)
+            if (parts != null) artistStrings += parts.name
+            workingTitle = if (parts != null) workingTitle.replaceRange(match.range,
+                parts.edition?.let { "($it)" }.orEmpty())
+            else break
         }
 
         val bareMatch =
-            BARE_FEATURE_REGEX
+            MetadataTextRules.bareFeature
                 .find(
                     workingTitle
                 )
@@ -662,19 +649,12 @@ class TrackMetadataNormalizer(
                     )
                     ?.trim()
 
-            if (
-                !artistText.isNullOrBlank()
-            ) {
-
-                artistStrings +=
-                    artistText
+            val parts = artistText?.let(MetadataTextRules::featureParts)
+            if (parts != null) {
+                artistStrings += parts.name
+                workingTitle = workingTitle.replaceRange(bareMatch.range,
+                    parts.edition?.let { "($it)" }.orEmpty())
             }
-
-            workingTitle =
-                workingTitle
-                    .removeRange(
-                        bareMatch.range
-                    )
         }
 
         return FeatureExtraction(
@@ -922,23 +902,12 @@ class TrackMetadataNormalizer(
             return emptyList()
         }
 
+        val known = credits().exact
         val artistPart =
-            versionLabel
-                .replace(
-                    Regex(
-                        "(?i)\\s+" +
-                                "(remix|bootleg|mashup)" +
-                                "\\s*$"
-                    ),
-                    ""
-                )
-                .trim()
-
-        if (
-            artistPart.isBlank()
-        ) {
-            return emptyList()
-        }
+            MetadataTextRules.versionCredit(versionLabel) { name ->
+                MetadataTextRules.key(name) in known
+            }?.name
+                ?: return emptyList()
 
         return parseArtists(
             artistPart
@@ -967,42 +936,11 @@ class TrackMetadataNormalizer(
         var protected =
             cleaned
 
-        val knownAmpersandArtists =
-            knownAmpersandArtistsProvider()
-                .sortedByDescending {
-                    it.length
-                }
-
-        knownAmpersandArtists
-            .forEach { knownArtist ->
-
-                if (
-                    knownArtist.isBlank()
-                ) {
-                    return@forEach
-                }
-
-                val regex =
-                    Regex(
-                        Regex.escape(
-                            knownArtist
-                        ),
-                        RegexOption.IGNORE_CASE
-                    )
-
-                protected =
-                    regex.replace(
-                        protected
-                    ) { matchResult ->
-
-                        matchResult
-                            .value
-                            .replace(
-                                "&",
-                                AMPERSAND_TOKEN
-                            )
-                    }
-            }
+        val known = credits()
+        if (MetadataTextRules.key(cleaned) in known.exact) return listOf(cleaned)
+        if ('&' in cleaned) known.patterns.forEach { regex ->
+            protected = regex.replace(protected) { it.value.replace("&", AMPERSAND_TOKEN) }
+        }
 
         protected =
             protected
