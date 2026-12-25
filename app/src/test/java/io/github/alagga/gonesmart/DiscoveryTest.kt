@@ -8,6 +8,22 @@ class DiscoveryTest {
     private val source = TrackInfo(1, "Levels", "Avicii", null, "/levels")
     private val target = TrackInfo(2, "Wake Me Up", "Avicii", null, "/wake")
 
+    @Test fun singleTestConsentIsProviderScopedAndClearedOnExit() {
+        val source = RecommendationProvider.RECCOBEATS
+        assertFalse(ProviderMonitor.permits(source))
+        val result = runCatching {
+            ProviderMonitor.withConsent(source) {
+                assertTrue(ProviderMonitor.permits(source))
+                assertFalse(ProviderMonitor.permits(RecommendationProvider.LASTFM))
+                ProviderMonitor.withConsent(null) { assertFalse(ProviderMonitor.permits(source)) }
+                error("Done")
+            }
+        }
+        assertEquals("Done", result.exceptionOrNull()?.message)
+        assertFalse(ProviderMonitor.permits(source))
+        assertFalse(ProviderMonitor.testing())
+    }
+
     @Test fun isolatedPreviewDoesNotChangeStatisticsOrCooldownEvenOnError() {
         val provider = RecommendationProvider.LISTENBRAINZ
         fun snapshot() = JSONObject(ProviderMonitor.snapshot()).getJSONObject(provider.name)

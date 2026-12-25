@@ -10,11 +10,11 @@ import java.util.concurrent.TimeUnit
 internal object SimilarityPreview {
     const val ACTION = "io.github.alagga.gonesmart.TEST_SIMILARITY"
 
-    fun request(app: Context, song: AudioSong, provider: RecommendationProvider?): List<String> {
+    fun request(app: Context, song: AudioSong, provider: RecommendationProvider?, allowOnce: RecommendationProvider?): List<String> {
         val settings = GoneSmartSettingsRepository(app)
         val token = settings.previewToken() ?: return listOf("Connect GoneSmart to the framework first.")
         val enabled = RecommendationProviderPolicy.from(settings.read()).enabledProviders
-        if (provider != null && RecommendationProviderRegistry.require(provider).networkRequired && provider !in enabled)
+        if (provider != null && RecommendationProviderRegistry.require(provider).networkRequired && provider !in enabled && provider != allowOnce)
             return listOf("Enable ${ProviderDashboard.name(provider)} in Smart DJ to allow sharing track details.")
         val nonce = UUID.randomUUID().toString()
         val latch = CountDownLatch(1)
@@ -33,6 +33,7 @@ internal object SimilarityPreview {
                 .putExtra("nonce", nonce).putExtra(DetailedMatchHistory.TOKEN_KEY, token)
                 .putExtra("seed", song.id).putExtra("path", song.path)
                 .putExtra("source", provider?.name ?: "ALL")
+                .putExtra("allowOnce", allowOnce?.takeIf { it == provider }?.name)
                 .putExtra("enabled", enabled.map { it.name }.toTypedArray()))
             latch.await(35, TimeUnit.SECONDS)
             return rows

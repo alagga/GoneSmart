@@ -7,20 +7,57 @@ import kotlin.math.*
 
 /** Decode only short excerpts. Never opens an audio sink or changes GMMP. */
 internal object AudioExcerpt {
-    fun read(descriptor: FileDescriptor): List<FloatArray> {
+    fun read(descriptor: FileDescriptor, mp3: Boolean): List<FloatArray> {
+        val standard = try { extract(descriptor) } catch (e: Exception) {
+            if (!mp3) throw e
+            emptyList()
+        }
+        if (!mp3 || standard.isNotEmpty()) return standard
+
+        // Some VBR files have broken seek tables, large tags or long silent sections.
+        // Start fresh at verified frame boundaries, without seeking or flushing the codec.
+        val size = android.system.Os.fstat(descriptor).st_size
+        val probe = ByteArray(32768)
+        val clips = mutableListOf<FloatArray>()
+        val deadline = System.nanoTime() + 16_000_000_000L
+        var framesFound = false
+        for (percent in intArrayOf(10, 86, 35, 5, 65)) {
+            if (System.nanoTime() >= deadline || Thread.currentThread().isInterrupted) break
+            val offset = size / 100 * percent
+            if (size - offset < probe.size) continue
+            val n = android.system.Os.pread(descriptor, probe, 0, probe.size, offset)
+            if (n <= 0) continue
+            val start = offset + (Mp3ExcerptWindow.firstFrame(if (n == probe.size) probe else probe.copyOf(n)) ?: continue)
+            framesFound = true
+            try {
+                clips.addAll(extract(descriptor, start, minOf(size - start, 512L * 1024)))
+            } catch (_: Exception) { continue }
+            if (clips.size >= 2) break
+        }
+        if (clips.isEmpty()) throw IllegalArgumentException(if (framesFound)
+            "No playable MP3 excerpt found" else "No valid MP3 frames found in samples")
+        return clips
+    }
+
+    private fun extract(descriptor: FileDescriptor, offset: Long = -1, length: Long = 0): List<FloatArray> {
         val extractor = MediaExtractor()
         try {
-            extractor.setDataSource(descriptor)
+            if (offset < 0) extractor.setDataSource(descriptor)
+            else extractor.setDataSource(descriptor, offset, length)
             val index = (0 until extractor.trackCount).first { extractor.getTrackFormat(it)
                 .getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
             val format = extractor.getTrackFormat(index)
             extractor.selectTrack(index)
-            val duration = format.getLong(MediaFormat.KEY_DURATION)
+            val duration = if (offset < 0) format.getLong(MediaFormat.KEY_DURATION) else Long.MAX_VALUE
             if (duration < 2_500_000L) return emptyList()
             val codec = MediaCodec.createDecoderByType(requireNotNull(format.getString(MediaFormat.KEY_MIME)))
             try {
                 codec.configure(format, null, null, 0)
                 codec.start()
+                if (offset >= 0) {
+                    val clip = decode(extractor, codec, format)
+                    return listOfNotNull(clip?.takeIf { pcm -> pcm.any { abs(it) > 0.002f } })
+                }
                 val positions = if (duration < 12_000_000) listOf(50) else listOf(25, 50, 75)
                 return positions.mapNotNull { percent ->
                     extractor.seekTo(duration * percent / 100 - 1_050_000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)

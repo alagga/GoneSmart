@@ -47,7 +47,7 @@ Reference implementation: `MainActivity.kt`. Retain the agreed visual language a
 
 ### Smart DJ detail pages
 
-Local Audio and Test recommendation sources use the same 64 dp Material toolbar, arrow, system Back behavior and 24 dp body inset as the library tools. Hide the main header and bottom navigation while either detail page is open. Back restores the original Smart DJ page and scroll position. The Local Audio row uses the same trailing chevron as Wrapped. Its status stays visible on Smart DJ. The switch is on the detail page. Keep Test recommendation sources after both provider groups and immediately before Provider statistics. Device checks remain pending for narrow screens, large text and rotation.
+Local Audio and Test recommendation sources use the same 64 dp Material toolbar, arrow, system Back behavior and 24 dp body inset as the library tools. Hide the main header and bottom navigation while either detail page is open. Back restores the original Smart DJ page and scroll position. The Local Audio row uses the same trailing chevron as Wrapped. Its status stays visible on Smart DJ. Use a single Local Audio page with the switch and a compact Music folders status row above scanning. Folder grants open in a dialog. Use the shared category controls for the statistics period, with 32 dp visible pills inside touch targets of at least 48 dp. Keep Test recommendation sources after both provider groups and immediately before Provider statistics. Device checks remain pending for narrow screens, large text and rotation.
 
 ### 3.0. Shared companion button contract (mandatory)
 

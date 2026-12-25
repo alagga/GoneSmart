@@ -75,6 +75,19 @@ internal object CompanionActionButtons {
             setTextColor(RED)
             strokeColor = ColorStateList.valueOf(0xA6FF5C68.toInt())
         }
+    // A compact visible chip inside a full-height touch target.
+    fun category(context: Context, text: String, selected: Boolean, onClick: () -> Unit) =
+        base(context, text, onClick).apply {
+            insetTop = dp(context, 8)
+            insetBottom = dp(context, 8)
+            setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
+            textSize = 13f
+            cornerRadius = dp(context, 16)
+            styleTab(this, selected)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+
     fun tab(context: Context, text: String, onClick: () -> Unit) =
         base(context, text, onClick).also { styleTab(it, false) }
     fun styleTab(button: MaterialButton, selected: Boolean) {

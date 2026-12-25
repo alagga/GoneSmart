@@ -5,6 +5,23 @@ import org.junit.Test
 import kotlin.math.*
 
 class AudioFeaturesTest {
+    @Test fun mp3FallbackRequiresThreeCompatibleFramesAndAllowsVbr() {
+        val bytes = ByteArray(2400)
+        fun frame(start: Int, bitrate: Int) {
+            bytes[start] = 0xff.toByte()
+            bytes[start + 1] = 0xfb.toByte()
+            bytes[start + 2] = bitrate.toByte()
+        }
+        assertNull(Mp3ExcerptWindow.firstFrame(byteArrayOf()))
+        frame(13, 0x90)
+        frame(13 + 417, 0xa2)
+        assertNull(Mp3ExcerptWindow.firstFrame(bytes))
+        frame(13 + 417 + 523, 0x90)
+        assertEquals(13, Mp3ExcerptWindow.firstFrame(bytes))
+        bytes[13 + 417 + 523 + 2] = 0x94.toByte()
+        assertNull(Mp3ExcerptWindow.firstFrame(bytes))
+    }
+
     @Test fun cleanupRequiresCompleteNonemptyCatalogAndMountedVolume() {
         val missing = "/storage/AB12-3456/Music/gone.mp3"
         val keep = "/storage/AB12-3456/Music/keep.mp3"

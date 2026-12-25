@@ -127,6 +127,16 @@ internal class ProviderHealth(data: JSONObject = JSONObject()) {
 
 internal object ProviderMonitor {
     private val preview = ThreadLocal<Boolean>()
+    private val oneShot = ThreadLocal<RecommendationProvider>()
+    fun consent() = if (testing()) oneShot.get() else null
+    fun permits(id: RecommendationProvider) = consent() == id
+    fun <T> withConsent(source: RecommendationProvider?, block: () -> T): T {
+        val previous = oneShot.get()
+        if (source == null) oneShot.remove() else oneShot.set(source)
+        return try { isolated(block) } finally {
+            if (previous == null) oneShot.remove() else oneShot.set(previous)
+        }
+    }
     fun testing() = preview.get() == true
     fun <T> isolated(block: () -> T): T {
         val previous = preview.get()

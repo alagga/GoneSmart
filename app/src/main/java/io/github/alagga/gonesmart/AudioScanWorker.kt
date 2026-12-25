@@ -258,16 +258,20 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
                     val descriptor = if (stamp != null) files.open(path) else null
                     if (descriptor == null || stamp == null) {
                         descriptor?.close()
-                        fail(song, "File missing or access denied")
+                        val folder = AudioTreePath.suggest(path)?.replaceFirst("primary:", "Phone:")?.replaceFirst(":", " / ")
+                        fail(song, "Cannot open file • check " + (folder ?: "music folder") + " and refresh GMMP")
                     } else {
+                        var problem = "Could not decode audio"
                         val clips = try {
-                            descriptor.use { AudioExcerpt.read(it.fileDescriptor) }
+                            descriptor.use { AudioExcerpt.read(it.fileDescriptor, path.endsWith(".mp3", true)) }
                         } catch (e: Exception) {
+                            problem = e.message?.takeIf { it == "No playable MP3 excerpt found" ||
+                                it == "No valid MP3 frames found in samples" } ?: "Could not decode audio • ${e.javaClass.simpleName}"
                             if (skipped < 3) Log.w("GoneSmart", "LOCAL AUDIO SCAN | decode=${e.javaClass.simpleName}")
                             emptyList()
                         }
                         if (isStopped) return Result.failure()
-                        if (clips.isEmpty()) fail(song, "Could not decode audio")
+                        if (clips.isEmpty()) fail(song, problem)
                         else if (stamp != files.stamp(path)) fail(song, "File changed during scan")
                         else {
                             val previousFailures = skipped

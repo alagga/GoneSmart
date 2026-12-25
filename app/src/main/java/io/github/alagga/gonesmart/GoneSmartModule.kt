@@ -362,13 +362,13 @@ class GoneSmartModule : XposedModule() {
         )
 
     private val listenBrainzClient =
-        ListenBrainzClient { options.listenBrainzProviderEnabled }
+        ListenBrainzClient { options.listenBrainzProviderEnabled || ProviderMonitor.permits(RecommendationProvider.LISTENBRAINZ) }
 
     private val lastFmClient =
         LastFmClient(
             apiKey =
                 BuildConfig.LASTFM_API_KEY,
-            permitted = { options.lastFmProviderEnabled }
+            permitted = { options.lastFmProviderEnabled || ProviderMonitor.permits(RecommendationProvider.LASTFM) }
         )
 
     private val artistCatalog =
@@ -553,7 +553,7 @@ class GoneSmartModule : XposedModule() {
         LocalPlaylistAffinityProvider()
 
     private val discoveryClient = DiscoveryClient(permitted = { id ->
-        RecommendationProviderPolicy.from(options).isEnabled(id)
+        RecommendationProviderPolicy.from(options).isEnabled(id) || ProviderMonitor.permits(id)
     })
     private val localDiscovery = LocalDiscovery()
     private val localLibraryAffinityProvider = LocalLibraryAffinityProvider()
@@ -8886,7 +8886,13 @@ class GoneSmartModule : XposedModule() {
             try {
                 val owner = trackMixAutoDj?.get()
                 if (owner == null) reply(listOf("Open the GMMP player first."))
-                else reply(ProviderMonitor.isolated { previewRanking(owner, intent) })
+                else {
+                    val once = RecommendationProvider.entries.firstOrNull {
+                        it.name == intent.getStringExtra("source") && it.name == intent.getStringExtra("allowOnce") &&
+                            RecommendationProviderRegistry.require(it).networkRequired
+                    }
+                    reply(ProviderMonitor.withConsent(once) { previewRanking(owner, intent) })
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "Similarity test failed: ${e.javaClass.simpleName}")
                 reply(listOf("Could not read recommendations. Refresh GMMP and retry."))
@@ -8905,7 +8911,7 @@ class GoneSmartModule : XposedModule() {
         val requested = if (single == null) base.enabledProviders.filter { it.name in allowed }.toSet() else setOf(single)
         val sources = requested.filterTo(mutableSetOf()) {
             !RecommendationProviderRegistry.require(it).networkRequired ||
-                (it.name in allowed && base.isEnabled(it) && ProviderMonitor.available(it))
+                (((it.name in allowed && base.isEnabled(it)) || ProviderMonitor.permits(it)) && ProviderMonitor.available(it))
         }
         if (sources.isEmpty()) return listOf(single?.let { ProviderMonitor.reason(it).takeIf { s -> s.isNotBlank() } }
             ?: "Source paused or disabled. Check Smart DJ settings in GMMP.")
@@ -8967,8 +8973,9 @@ class GoneSmartModule : XposedModule() {
 
     private fun submitProvider(work: () -> List<RawRecommendationContribution>): Future<List<RawRecommendationContribution>> {
         val test = ProviderMonitor.testing()
+        val consent = ProviderMonitor.consent()
         return providerExecutor.submit<List<RawRecommendationContribution>> {
-            if (test) ProviderMonitor.isolated(work) else work()
+            if (test) ProviderMonitor.withConsent(consent, work) else work()
         }
     }
 

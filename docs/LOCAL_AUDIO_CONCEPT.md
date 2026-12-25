@@ -2,11 +2,13 @@
 
 ## Running a device test
 
-Open GMMP and tap the Local Audio row in Smart DJ. The row shows readiness and a trailing chevron. On the detail page, Use Local Audio controls recommendations independently of model download and indexing. The Scan page shows Discogs-EffNet installation and index status. Folders lists suggested grants by volume and checks one sample for each saved grant. Confirm access in Android. Run Test 200 or Full scan. Auto-scan requests daily updates via WorkManager after model installation. GMMP must be running to answer the catalog request. Updates can be deferred by Android.
+Open GMMP and tap the Local Audio row in Smart DJ. The row shows readiness and a trailing chevron. On the detail page, Use Local Audio controls recommendations independently of model download and indexing. The single Local Audio page shows Discogs-EffNet installation and index status. Music folders opens a dialog with suggested grants by volume. Check one file per folder and up to five recent access failures before showing the green indicator. Direct access also counts. Confirm access in Android. Run Test 200 or Full scan. Auto-scan requests daily updates via WorkManager after model installation. GMMP must be running to answer the catalog request. Updates can be deferred by Android.
 
 Each complete nonempty GMMP catalog sync removes absent paths on mounted volumes from the private index and failure list. Incomplete catalogs and unavailable volumes are protected. Removed files must disappear from GMMP first. Storage pages are reused by SQLite. Only the explicit Delete operation removes the model.
 
-Smart DJ → Test recommendation sources loads the catalog and compares one song with the current source mix or a single source. The direct audio test uses cosine similarity. Other previews rank direct contributions after local matching, before queue-specific rescue and playback filters. Online sources require consent. Tests do not enqueue tracks, learn listening edges or train adaptive weights. Verify source switching, Back navigation, unavailable seeds and cooldowns. Test on a removable card both mounted and absent.
+Smart DJ → Test recommendation sources loads the catalog and compares one song with the current source mix or a single source. The direct audio test uses cosine similarity. Other previews rank direct contributions after local matching, before queue-specific rescue and playback filters. Disabled online sources require confirmation for each individual test. Cancel leaves the selection unchanged. This permission never enables an online provider in the regular mix. Tests do not enqueue tracks, learn listening edges or train adaptive weights. Verify source switching, Back navigation, unavailable seeds and cooldowns. Test on a removable card both mounted and absent.
+
+For MP3 files without usable excerpts, retry from verified MPEG Layer III frame boundaries in short regions without relying on the file seek table. Never modify the song.
 
 ## Implementation and limits
 
