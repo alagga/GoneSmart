@@ -5024,6 +5024,34 @@ class GoneSmartModule : XposedModule() {
         }
     }
 
+    // Restrict the optional notification to the unique manifest scanner service.
+    // Never intercept the Service base class or inspect per-file callbacks.
+    @Suppress("DEPRECATION")
+    private fun observeScannerEnd(base: Context) {
+        val service = base.packageManager.getPackageInfo(GMMP_PACKAGE,
+            android.content.pm.PackageManager.GET_SERVICES).services.orEmpty()
+            .singleOrNull { it.name.substringAfterLast('.') == "ScannerService" } ?: return
+        val type = base.classLoader.loadClass(service.name)
+        if (!android.app.Service::class.java.isAssignableFrom(type)) return
+        val destroy = type.getDeclaredMethod("onDestroy")
+        hook(destroy).intercept { chain ->
+            val result = chain.proceed()
+            tagAuditExecutor.execute {
+                runCatching {
+                    gmmpLibraryReader.clearCache()
+                    val token = remoteSettingsPreferences?.getString(DetailedMatchHistory.TOKEN_KEY, null)
+                    if (!token.isNullOrBlank()) {
+                        base.sendBroadcast(Intent(AudioLookup.IMPORT)
+                            .setClassName(BuildConfig.APPLICATION_ID, GoneSmartEventReceiver::class.java.name)
+                            .putExtra(DetailedMatchHistory.TOKEN_KEY, token))
+                    }
+                }.onFailure { Log.w(TAG, "LOCAL AUDIO | import notification unavailable") }
+            }
+            result
+        }
+        Log.i(TAG, "LOCAL AUDIO | GMMP scanner callback ready")
+    }
+
     private fun installGmmpApplicationContextHook() {
         val attach = Application::class.java.getDeclaredMethod(
             "attach", Context::class.java
@@ -5037,6 +5065,8 @@ class GoneSmartModule : XposedModule() {
                 // applicationContext can still be null at this lifecycle step.
                 gmmpAppContext = base
                 ensureWrappedRequestReceiver(base)
+                runCatching { observeScannerEnd(base) }
+                    .onFailure { Log.i(TAG, "LOCAL AUDIO | scanner callback unavailable") }
                 installTagWriteObservation(base)
                 Log.i(TAG, "GMMP APP CONTEXT | source=Application.attach" +
                     " | available=true")
@@ -7195,6 +7225,11 @@ class GoneSmartModule : XposedModule() {
             .map { it.track }
         val libraryMs = SystemClock.elapsedRealtime() - startedAt
         val result = trackMixPrePlayTargetResolver.resolve(roots, library)
+            ?: if (options.localAudioProviderEnabled && library.isNotEmpty()) {
+                // A just-imported song can be absent from an otherwise valid snapshot.
+                val fresh = gmmpLibraryReader.read(autoDjInstance, forceRefresh = true).map { it.track }
+                trackMixPrePlayTargetResolver.resolve(roots, fresh)
+            } else null
         Log.i(
             TAG,
             "SMART DJ TRACK MIX TARGET | library=${library.size} | " +

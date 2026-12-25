@@ -6,6 +6,14 @@ import android.content.Intent
 
 class GoneSmartEventReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == AudioLookup.IMPORT) {
+            if (GoneSmartSettingsRepository(context).acceptsDashboard(intent.getStringExtra(DetailedMatchHistory.TOKEN_KEY))
+                && AudioScanWorker.enabled(context)) {
+                android.util.Log.i("GoneSmart", "LOCAL AUDIO | GMMP import finished, scheduling missing songs")
+                AudioScanWorker.schedule(context.applicationContext, missing = true, automatic = true)
+            }
+            return
+        }
         if (intent.action == AudioLookup.ACTION) {
             AudioLookup.receive(context, intent, goAsync())
             return

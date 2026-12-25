@@ -7,6 +7,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import androidx.work.*
+import kotlin.concurrent.withLock
 import java.io.File
 import java.net.URL
 import java.security.MessageDigest
@@ -22,9 +23,9 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
             val p = prefs(app)
             if (size <= 0 || p.getInt("available", 1) == 0 && !p.getBoolean("auto", false)) return
             val now = System.currentTimeMillis()
-            val interval = if (size == p.getInt("seen", 0)) 86_400_000L else 900_000L
-            if (now - p.getLong("checked", 0) in 0 until interval) return
-            p.edit().putLong("checked", now).putInt("seen", size).apply()
+            if (!AudioScanPolicy.refreshDue(size, p.getInt("seen", 0), now - p.getLong("checked", 0))) return
+            if (now - p.getLong("attempted", 0) in 0L until 30_000L) return
+            p.edit().putLong("attempted", now).apply()
             val update = p.getBoolean("auto", false) && File(app.noBackupFilesDir, MODEL).exists()
             schedule(app, missing = true, automatic = true, catalogOnly = !update)
         }
@@ -47,7 +48,68 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
             WorkManager.getInstance(app).enqueueUniqueWork(JOB, if (continuation)
                 ExistingWorkPolicy.APPEND_OR_REPLACE else if (automatic || catalogOnly) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE, request)
         }
-        private val lock = Any()
+        private fun valid(file: File): Boolean {
+            if (file.length() != 18027718L) return false
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { input ->
+                val bytes = ByteArray(65536)
+                while (true) {
+                    val n = input.read(bytes)
+                    if (n < 0) break
+                    digest.update(bytes, 0, n)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) } == SHA
+        }
+
+        private val lock = java.util.concurrent.locks.ReentrantLock()
+        private val quick = java.util.concurrent.Executors.newSingleThreadExecutor()
+        @Volatile private var analyzing: String? = null
+
+        private fun thermal(app: Context) = if (Build.VERSION.SDK_INT >= 29)
+            app.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: 0 else 0
+
+        fun enabled(app: Context) = prefs(app).getBoolean("auto", false) && File(app.noBackupFilesDir, MODEL).isFile
+
+        // Never hold the ordered broadcast open during inference.
+        @Synchronized fun prioritize(app: Context, path: String, polling: Boolean): Boolean {
+            if (analyzing != null) return analyzing == path
+            if (!enabled(app) || AudioScanPolicy.pauseReason(thermal(app)) != null) return false
+            if (lock.isLocked) return true
+            if (polling) return false
+            analyzing = path
+            quick.execute {
+                try {
+                    if (!lock.tryLock()) return@execute
+                    try {
+                        val model = File(app.noBackupFilesDir, MODEL)
+                        if (!enabled(app) || !valid(model)) return@execute
+                        AudioIndex(app).use { db ->
+                            if (db.contains(path)) return@execute
+                            val files = AudioFileAccess(app)
+                            val stamp = files.stamp(path) ?: return@execute
+                            val clips = files.open(path)?.use {
+                                AudioExcerpt.read(it.fileDescriptor, path.endsWith(".mp3", true))
+                            } ?: return@execute
+                            val level = thermal(app)
+                            if (clips.isEmpty() || AudioScanPolicy.pauseReason(level) != null) return@execute
+                            val vector = AudioEncoder(model.absolutePath, AudioScanPolicy.threadCount(level)).use { it.encode(clips) }
+                            if (!enabled(app) || stamp != files.stamp(path)) return@execute
+                            db.save(path, stamp, vector, AudioScanPolicy.fingerprint(clips))
+                            db.writableDatabase.delete("failures", "path=?", arrayOf(path))
+                            val count = android.database.DatabaseUtils.queryNumEntries(db.readableDatabase, "vectors")
+                            prefs(app).edit().putInt("available", count.toInt()).apply()
+                            Log.i("GoneSmart", "LOCAL AUDIO | priority song indexed | total=$count")
+                        }
+                    } finally { lock.unlock() }
+                } catch (e: Exception) {
+                    Log.w("GoneSmart", "LOCAL AUDIO | priority failed | ${e.javaClass.simpleName}")
+                } catch (_: LinkageError) {
+                    Log.w("GoneSmart", "LOCAL AUDIO | runtime unavailable")
+                } finally { analyzing = null }
+            }
+            return true
+        }
     }
 
     private val app = applicationContext
@@ -63,9 +125,9 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
         if (!isStopped) state.edit().putString("status", text).apply()
     }
 
-    override fun doWork(): Result = synchronized(lock) {
+    override fun doWork(): Result = lock.withLock {
         try {
-            if (isStopped) return@synchronized Result.failure()
+            if (isStopped) return@withLock Result.failure()
             if (inputData.getBoolean("clear", false)) {
                 stage = "Removing audio analysis"
                 AudioIndex(app).use { it.writableDatabase.execSQL("DELETE FROM vectors")
@@ -77,19 +139,19 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
                 File(app.noBackupFilesDir, "audio-scan-paths").delete()
                 AudioMaintenance.configure(app, false)
                 state.edit().clear().apply()
-                return@synchronized Result.success()
+                return@withLock Result.success()
             }
             if (inputData.getBoolean("modelOnly", false)) {
                 obtainModel()
                 status("Discogs-EffNet ready")
-                return@synchronized Result.success()
+                return@withLock Result.success()
             }
             // A queued sample job from a previous build must never become a full scan.
             if (!inputData.getBoolean("full", false) && !inputData.getBoolean("catalog", false)) {
                 status("Sample scan retired • saved songs kept")
-                return@synchronized Result.success()
+                return@withLock Result.success()
             }
-            Log.i("GoneSmart", "LOCAL AUDIO SCAN | source=$source | missingOnly=$missing | attempt=$runAttemptCount")
+            Log.i("GoneSmart", "LOCAL AUDIO SCAN | source=$source | automatic=$automatic | missingOnly=$missing | attempt=$runAttemptCount")
             scan()
         } catch (e: Exception) {
             Log.w("GoneSmart", "LOCAL AUDIO | $stage | ${e.javaClass.simpleName}")
@@ -101,20 +163,6 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
             status("Audio runtime unavailable on this device")
             Result.failure()
         }
-    }
-
-    private fun valid(file: File): Boolean {
-        if (file.length() != 18027718L) return false
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().buffered().use { input ->
-            val bytes = ByteArray(65536)
-            while (true) {
-                val n = input.read(bytes)
-                if (n < 0) break
-                digest.update(bytes, 0, n)
-            }
-        }
-        return digest.digest().joinToString("") { "%02x".format(it) } == SHA
     }
 
     private fun obtainModel() {
@@ -162,7 +210,8 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
             if (songs.size == rows.size) AudioMaintenance.reconcile(app, songs)
             else Log.i("GoneSmart", "LOCAL AUDIO | incomplete catalog, cleanup deferred")
             AudioCatalog.save(app, scanId, songs)
-            state.edit().putString("catalog", scanId).apply()
+            state.edit().putString("catalog", scanId).putInt("seen", rows.size)
+                .putLong("checked", System.currentTimeMillis()).apply()
         }
         return songs
     }
@@ -184,7 +233,8 @@ class AudioScanWorker(context: Context, params: WorkerParameters) : Worker(conte
             if (Build.VERSION.SDK_INT >= 29) power?.currentThermalStatus.toString() else "unknown")
         pauseReason()?.let { return pause(it) }
         stage = "Reading music"
-        val all = gmmpSongs()
+        val catalog = gmmpSongs()
+        val all = if (automatic && missing) catalog.asReversed() else catalog
         stage = "Reading audio files"
         if (isStopped) return Result.failure()
         if (all.isEmpty()) { status("No local music found in $source"); return Result.failure() }
