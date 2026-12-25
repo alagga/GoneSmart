@@ -1,6 +1,12 @@
 package io.github.alagga.gonesmart
 
 internal object AudioScanPolicy {
+    fun priorityAllowed(auto: Boolean, preview: Boolean, inLibrary: Boolean, indexed: Boolean) =
+        auto && !preview && inLibrary && !indexed
+
+    fun refreshDue(size: Int, previous: Int, ageMs: Long): Boolean =
+        size > 0 && (ageMs < 0 || ageMs >= if (size == previous) 86_400_000L else 30_000L)
+
     // PowerManager status values, not temperatures. On older Android versions the caller uses 0.
     private const val SEVERE = 3
     private const val CRITICAL = 4

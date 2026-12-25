@@ -5,7 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.PriorityQueue
 
-/** Private database. Only the companion opens it. The model never runs during lookups. */
+/** Private database. Only the companion opens it. An indexed song needs no model inference. */
 internal class AudioIndex(context: Context) : SQLiteOpenHelper(context, "audio-effnet-v1.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE vectors(path TEXT PRIMARY KEY, stamp TEXT NOT NULL, v BLOB NOT NULL, norm REAL NOT NULL)")
@@ -15,6 +15,9 @@ internal class AudioIndex(context: Context) : SQLiteOpenHelper(context, "audio-e
         db.execSQL("ALTER TABLE vectors ADD COLUMN digest BLOB")
         db.execSQL("CREATE TABLE failures(path TEXT PRIMARY KEY, reason TEXT NOT NULL)")
     }
+
+    fun contains(path: String) =
+        readableDatabase.rawQuery("SELECT 1 FROM vectors WHERE path=?", arrayOf(path)).use { it.moveToFirst() }
 
     fun failures(): Map<String, String> = buildMap {
         readableDatabase.rawQuery("SELECT path,reason FROM failures", null).use {
