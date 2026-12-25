@@ -8,6 +8,38 @@ class TagReviewPolicyTest {
     private fun f(field: String, old: String, new: String?, confidence: TagAuditConfidence) =
         TagAuditFinding(field, old, new, "evidence", confidence)
 
+    @Test fun swipeOnlyIgnoresVisibleFieldsAndRestoresExactSelection() {
+        fun item(name:String)=TagReviewPolicy.Item(TagReviewPolicy.Key("1",name),
+            f(name,"Original",null,TagAuditConfidence.REVIEW),TagReviewPolicy.Category.REVIEW)
+        val a=item("Artist")
+        val keep=item("Title")
+        val other=item("Album")
+        val selected=mutableSetOf(a.key,other.key)
+        val ignored=mutableSetOf(TagReviewPolicy.Key("2","Genre"))
+        val before=ignored.toSet()
+        val undo=TagReviewPolicy.ignoreCard(listOf(a,keep),selected,ignored)
+        assertEquals(setOf(other.key),selected)
+        assertEquals(before+setOf(a.key,keep.key),ignored)
+        undo.undo(selected,ignored)
+        assertEquals(before,ignored)
+        assertEquals(setOf(a.key,other.key),selected)
+        assertFalse(keep.key in selected)
+    }
+
+    @Test fun onlyDeliberateLeftGesturesOnReviewCards() {
+        assertTrue(TagReviewPolicy.canIgnore(TagReviewPolicy.Category.AI_SOLVED))
+        assertTrue(TagReviewPolicy.canIgnore(TagReviewPolicy.Category.SELECTED))
+        assertFalse(TagReviewPolicy.canIgnore(TagReviewPolicy.Category.SOLVED))
+        assertFalse(TagReviewPolicy.canIgnore(TagReviewPolicy.Category.IGNORED))
+        assertFalse(TagReviewPolicy.leftDrag(25f,1f))
+        assertFalse(TagReviewPolicy.leftDrag(-10f,40f))
+        assertFalse(TagReviewPolicy.leftDrag(-30f,-28f))
+        assertTrue(TagReviewPolicy.leftDrag(-40f,-5f))
+        assertFalse(TagReviewPolicy.dismiss(-70f,300))
+        assertTrue(TagReviewPolicy.dismiss(-120f,300))
+        assertFalse(TagReviewPolicy.dismiss(200f,300))
+    }
+
     @Test fun mixedTrackClassifiedPerFieldAndUnrequestedExcluded() {
         val items = TagReviewPolicy.items(t, listOf(
             f("Title", t.title, "Song", TagAuditConfidence.CLEAR_TEXT),

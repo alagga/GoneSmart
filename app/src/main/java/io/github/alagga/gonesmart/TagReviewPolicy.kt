@@ -8,6 +8,26 @@ internal object TagReviewPolicy {
         OPTIONAL("Not requested"), SELECTED("Selected files"), IGNORED("Ignored"), TEST("Test copies"), SOLVED("Solved")
     }
     data class Key(val track: String, val field: String)
+    fun canIgnore(category:Category)=category!=Category.IGNORED && category!=Category.SOLVED && category!=Category.TEST
+
+    // Lock the direction after touch slop. A vertical scroll must never become a dismissal.
+    fun leftDrag(dx:Float,dy:Float)=dx<0 && -dx>kotlin.math.abs(dy)*1.5f
+    fun dismiss(dx:Float,width:Int)=width>0 && -dx>=width*0.34f
+
+    data class IgnoredCard(val keys:Set<Key>,val previousSelection:Set<Key>) {
+        fun undo(selected:MutableSet<Key>,ignored:MutableSet<Key>) {
+            for(key in keys) if(ignored.remove(key) && key in previousSelection) selected.add(key)
+        }
+    }
+
+    // Ignore only findings shown in the active filter. Keep AI notes and drafts for restoration.
+    fun ignoreCard(items:List<Item>,selected:MutableSet<Key>,ignored:MutableSet<Key>):IgnoredCard {
+        val keys=items.mapTo(linkedSetOf()) { it.key }.apply { removeAll(ignored) }
+        val previous=keys.filterTo(hashSetOf()) { selected.remove(it) }
+        ignored.addAll(keys)
+        return IgnoredCard(keys,previous)
+    }
+
     fun selectedFiles(keys:Collection<Key>)=keys.mapTo(hashSetOf()) { it.track }.size
 
     fun <T> fileCounts(rows:List<T>, categories:(T)->Set<Category>):MutableMap<Category,Int> {

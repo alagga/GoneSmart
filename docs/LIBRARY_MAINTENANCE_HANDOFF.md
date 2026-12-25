@@ -1,5 +1,9 @@
 # Music library maintenance — implementation contract and continuation handoff
 
+## 2026-12-26 · Swipe to ignore
+
+Keep horizontal gestures scoped to review results. Ignore visible field keys only, including AI keep decisions. Retain drafts and notes, clear affected selections, and restore the previous selection on Undo. Never route gestures to the writer. Keep vertical scrolling, checkbox taps, history and ignored rows independent. The import checkbox uses the Removable tags category label.
+
 ## 2026-12-25 · Automatic checks for new GMMP tracks
 
 Only explicit enablement arms the import worker after a baseline inventory. Integration shares the authenticated GMMP scanner completion event with Local Audio, independently of audio indexing. Keep one scanner callback. Worker inputs carry only a generation. Re-read the live catalogue, match both ID and path proof, inspect new MP3s and reuse localRow and reconcile. Skip ambiguous identities. Only Safe metadata and explicitly enabled Removable album or genre values may reach the verified writer. Recheck whole-field promotion rules at both ends. Reject mixed tokens, stacked tags, conflicting ID3v1 values, index mismatches, history conflicts, partial apply and external suggestions. Group deferred clears under Needs review in the new-import inbox. Preserve the previous no-removal setting for existing installations. Use the existing journal and compensation. New import review is separate from metadata and genre sessions. Merge concurrent arrivals when saving and count files once. Never infer that a missing database is an empty baseline. Device validation remains outstanding.
