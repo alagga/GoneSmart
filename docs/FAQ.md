@@ -14,7 +14,7 @@ Start with local sources. Local Playlist uses regular playlists, Local Library u
 
 Open GMMP and wait for the import to finish. In **Smart DJ → Local Audio**, download the model, grant access to the listed folders and scan your library. Audio analysis stays on your device.
 
-Enable **Auto-scan new songs** for daily checks. Local Audio requests can trigger another check when the library size changes, at most once every 15 minutes. Copying a file alone does not start a scan. Choose **Scan missing & retry** to check now. If a song keeps failing, check folder access and try playing the file in GMMP.
+Enable **Auto-scan new songs**. GoneSmart checks after a supported GMMP scan finishes and daily. With Local Audio enabled, starting a mix can analyze a new starting song on demand. Allow a few extra seconds. If the import is incomplete, finish it in GMMP and tap **Scan missing & retry**.
 
 ## How can I compare sources?
 

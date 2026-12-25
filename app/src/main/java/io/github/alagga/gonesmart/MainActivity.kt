@@ -821,7 +821,7 @@ class MainActivity : AppCompatActivity() {
                 })
                 add(list, 0)
             }
-            add(toggleCard("Auto-scan new songs", "Checks daily and during Local Audio requests. Open GMMP to make new songs available.", SwitchMaterial(app).apply {
+            add(toggleCard("Auto-scan new songs", "Checks after supported GMMP imports and daily. A new mix can analyze its starting song first.", SwitchMaterial(app).apply {
                 isChecked = prefs.getBoolean("auto", false)
                 setOnCheckedChangeListener { _, on ->
                     prefs.edit().putBoolean("auto", on).apply()
@@ -1169,7 +1169,22 @@ class MainActivity : AppCompatActivity() {
             add(SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LOCAL_AUDIO_ENABLED, "♫", "Local Audio", "Sound similarity, scans and SD card access.", COLOR_GREEN))
         }, custom))
         container.addView(verticalGap(16))
-        container.addView(sectionTitle("ONLINE · LOCAL FIRST"))
+        container.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(sectionTitle("ONLINE"), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(textView("Local sources recommended  ⓘ", 14f, COLOR_AMBER, bold = true).apply {
+                gravity = Gravity.CENTER
+                minHeight = dp(48)
+                setPadding(dp(8), 0, dp(8), 0)
+            })
+            contentDescription = "Online sources are optional. Why start with local sources?"
+            setOnClickListener {
+                CompanionDialogBuilder(this@MainActivity)
+                    .setTitle("Why start with local sources?")
+                    .setMessage("Smart DJ works offline. Online services receive song details and may suggest music you don’t own. Start with local sources and try an online source if you want more matches.")
+                    .setPositiveButton("OK", null).show()
+            }
+        })
         container.addView(settingGroup(listOf(
             SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LISTENBRAINZ_ENABLED, "L", "ListenBrainz", "Share artist, title and music IDs with ListenBrainz.", COLOR_ACCENT),
             SettingSpec(GoneSmartSettingsKeys.KEY_PROVIDER_LASTFM_ENABLED, "F", "Last.fm", "Share artist, title, tags and music IDs with Last.fm.", COLOR_ACCENT),
@@ -1708,7 +1723,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(verticalGap(12))
         container.addView(infoCard(
             title = "When are new songs scanned?",
-            body = "Open GMMP and let it finish importing. In Local Audio, allow the listed folders and download the model. Auto-scan checks daily and on Local Audio requests, with a delay between checks. For an immediate check, tap Scan missing & retry."
+            body = "Open GMMP and let it finish importing. In Local Audio, allow the listed folders and download the model. Auto-scan checks after supported GMMP imports and daily. Starting a mix can analyze a new song first. Allow a few extra seconds. For an immediate check, tap Scan missing & retry."
         ))
         container.addView(verticalGap(12))
         container.addView(infoCard(

@@ -5,6 +5,21 @@ import org.junit.Test
 import kotlin.math.*
 
 class AudioFeaturesTest {
+    @Test fun onlyConfirmedUnindexedLiveSeedsMayStartInference() {
+        for (mask in 0..15) {
+            assertEquals(mask == 5, AudioScanPolicy.priorityAllowed(mask and 1 != 0,
+                mask and 2 != 0, mask and 4 != 0, mask and 8 != 0))
+        }
+    }
+
+    @Test fun changedCatalogCanRefreshPromptly() {
+        assertFalse(AudioScanPolicy.refreshDue(0, 10, 99_000_000))
+        assertFalse(AudioScanPolicy.refreshDue(11, 10, 29_999))
+        assertTrue(AudioScanPolicy.refreshDue(11, 10, 30_000))
+        assertFalse(AudioScanPolicy.refreshDue(10, 10, 30_000))
+        assertTrue(AudioScanPolicy.refreshDue(10, 10, 86_400_000))
+    }
+
     @Test fun displayProgressNormalizesLegacySpacingAndPreservesLineBreaks() {
         val expected = "123 / 123 • 100%\n5 analyzed • 117 reused • 1 skipped"
         assertEquals(expected, AudioScanPolicy.displayProgress("123 / 123  •  100%\n5 analyzed   • 117 reused •  1 skipped"))

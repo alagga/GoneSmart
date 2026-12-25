@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 /** Explicit ordered transport works even when GMMP cannot resolve a companion provider. */
 internal object AudioLookup {
     const val ACTION = "io.github.alagga.gonesmart.AUDIO_NEIGHBORS"
+    const val IMPORT = "io.github.alagga.gonesmart.GMMP_IMPORT_FINISHED"
     private val reader by lazy { Executors.newSingleThreadExecutor() }
 
     fun receive(context: Context, intent: Intent, pending: BroadcastReceiver.PendingResult) {
@@ -27,8 +28,19 @@ internal object AudioLookup {
         reader.execute {
             try {
                 val started = System.nanoTime()
-                val results = AudioIndex(context).use { it.neighbors(seeds) }
                 val reply = Bundle()
+                val results = AudioIndex(context).use { db ->
+                    val first = seeds.firstOrNull()
+                    if (first != null && !intent.getBooleanExtra("finish", false) && AudioScanPolicy.priorityAllowed(
+                            AudioScanWorker.enabled(context), intent.getBooleanExtra("preview", false),
+                            intent.getBooleanExtra("verified", false), db.contains(first)) &&
+                        AudioScanWorker.prioritize(context.applicationContext, first, intent.getBooleanExtra("poll", false))) {
+                        reply.putBoolean("preparing", true)
+                        pending.setResultExtras(reply)
+                        return@execute
+                    }
+                    db.neighbors(seeds)
+                }
                 seeds.forEachIndexed { index, path ->
                     val rows = results[path].orEmpty()
                     reply.putStringArray("p$index", rows.map { it.path }.toTypedArray())
@@ -51,21 +63,43 @@ internal object AudioLookup {
         val intent = Intent(ACTION).setClassName(BuildConfig.APPLICATION_ID, GoneSmartEventReceiver::class.java.name)
             .putExtra(DetailedMatchHistory.TOKEN_KEY, token)
             .putExtra("preview", ProviderMonitor.testing())
+            .putExtra("verified", library.any { it.track.id == inputs.first().first.track.id &&
+                normalize(it.track.path.orEmpty()) == inputs.first().second })
             .putExtra("catalogSize", library.size)
             .putExtra("seeds", inputs.map { it.second }.toTypedArray())
-        val latch = CountDownLatch(1)
-        var response: Bundle? = null
-        context.sendOrderedBroadcast(intent, null, object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                response = getResultExtras(false)
-                latch.countDown()
+        val deadline = android.os.SystemClock.elapsedRealtime() + 16_000L
+        fun query(): Bundle? {
+            val left = deadline - android.os.SystemClock.elapsedRealtime()
+            if (left <= 0) return null
+            val latch = CountDownLatch(1)
+            var response: Bundle? = null
+            context.sendOrderedBroadcast(intent, null, object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    response = getResultExtras(false)
+                    latch.countDown()
+                }
+            }, Handler(Looper.getMainLooper()), 0, null, null)
+            if (!latch.await(minOf(left, 8_000L), TimeUnit.MILLISECONDS)) {
+                Log.w("GoneSmart", "LOCAL AUDIO | lookup deadline")
+                return null
             }
-        }, Handler(Looper.getMainLooper()), 0, null, null)
-        if (!latch.await(3000, TimeUnit.MILLISECONDS)) {
-            Log.w("GoneSmart", "LOCAL AUDIO | lookup deadline 3000 ms")
-            return emptyList()
+            return response
         }
-        val reply = response ?: return emptyList()
+        var reply = query() ?: return emptyList()
+        if (reply.getBoolean("preparing")) {
+            Log.i("GoneSmart", "LOCAL AUDIO | waiting for new seed | id=${inputs.first().first.track.id}")
+            intent.putExtra("poll", true)
+            while (reply.getBoolean("preparing")) {
+                if (deadline - android.os.SystemClock.elapsedRealtime() <= 4_000L) {
+                    Log.w("GoneSmart", "LOCAL AUDIO | priority wait ended, checking available seeds")
+                    intent.putExtra("finish", true)
+                    reply = query() ?: return emptyList()
+                    break
+                }
+                Thread.sleep(500)
+                reply = query() ?: return emptyList()
+            }
+        }
         if ((inputs.indices).all { reply.getStringArray("p$it").isNullOrEmpty() }) {
             Log.i("GoneSmart", "LOCAL AUDIO | seed unavailable or index empty")
             return emptyList()
