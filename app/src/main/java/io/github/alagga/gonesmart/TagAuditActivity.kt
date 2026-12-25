@@ -62,7 +62,7 @@ class TagAuditActivity : AppCompatActivity() {
             else "Automatic checks are off",15f,LibraryToolUi.TEXT,true))
         content.addView(skin.text("Write Safe changes to new MP3s after GMMP scans. Tracks needing review stay unchanged. Undo is available in history. Existing tracks are excluded when you enable this."))
         val clear=android.widget.CheckBox(this).apply {
-            text="Remove promotional album and genre tags"
+            text="Automatically apply “${TagReviewPolicy.Category.REMOVABLE.label}”"
             setTextColor(LibraryToolUi.TEXT)
             isChecked=TagImportStore.prefs(this@TagAuditActivity).getBoolean(TagImportStore.CLEAR,!on)
             if(on) setOnCheckedChangeListener { _,checked ->
@@ -70,7 +70,7 @@ class TagAuditActivity : AppCompatActivity() {
             }
         }
         content.addView(clear)
-        content.addView(skin.text("Only entire promotional values qualify, such as a download link. Conflicting values go to Needs review.",13f))
+        content.addView(skin.text("Only album and genre fields containing pure promotional text or links qualify. Conflicts go to Needs review.",13f))
         if(!inbox && count>0) content.addView(skin.button("Needs review ($count)",true) {
             dialog.dismiss()
             startActivity(android.content.Intent(this,TagAuditActivity::class.java).putExtra(TagImportStore.INBOX,true))
@@ -148,7 +148,9 @@ class TagAuditActivity : AppCompatActivity() {
     private lateinit var setup: ScrollView
     private lateinit var results: LinearLayout
     private var detail: ScrollView? = null
-    private lateinit var list: ListView
+    private lateinit var list: TagReviewList
+    private var ignoreNotice:com.google.android.material.snackbar.Snackbar?=null
+    private val saveIgnored=Runnable { if(!busy && !isDestroyed) checkpoint() }
     private lateinit var status: TextView
     private lateinit var summary: TextView
     private lateinit var selection: TextView
@@ -453,7 +455,12 @@ class TagAuditActivity : AppCompatActivity() {
         results.addView(selection)
         empty = skin.text("No findings in this category.")
         results.addView(empty)
-        list = ListView(this).apply {
+        list = TagReviewList(this).apply {
+            canSwipe={ position ->
+                !busy && results.visibility==View.VISIBLE && TagReviewPolicy.canIgnore(category) &&
+                    visible.getOrNull(position)?.items?.isNotEmpty()==true
+            }
+            ignore={ position -> ignoreVisibleCard(position) }
             skin.list(this)
             choiceMode = ListView.CHOICE_MODE_NONE
             setOnItemClickListener { _, _, position, _ ->
@@ -485,6 +492,8 @@ class TagAuditActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        onlineHandler.removeCallbacks(saveIgnored)
+        closeIgnoreNotice()
         if(!busy) checkpoint()
         super.onStop()
     }
@@ -553,12 +562,14 @@ class TagAuditActivity : AppCompatActivity() {
     }
 
     private fun showSetup() {
+        closeIgnoreNotice()
         removeDetail()
         results.visibility = View.GONE
         setup.visibility = View.VISIBLE
         toolbar.title = auditTitle
     }
     private fun showResults(next: TagReviewPolicy.Category = category) {
+        closeIgnoreNotice()
         removeDetail()
         category = next
         missingOnly = false
@@ -752,8 +763,48 @@ class TagAuditActivity : AppCompatActivity() {
                 showResults(categories[index])
             }.setNegativeButton("Cancel", null).show()
     }
+    private fun closeIgnoreNotice() {
+        ignoreNotice?.dismiss()
+        ignoreNotice=null
+        if(::list.isInitialized) list.resetSwipe()
+    }
+
+    private fun ignoreVisibleCard(position:Int) {
+        val row=visible.getOrNull(position) ?: return
+        if(busy || !TagReviewPolicy.canIgnore(category) || row.items.isEmpty()) return
+        closeIgnoreNotice()
+        val first=list.firstVisiblePosition
+        val top=(list.getChildAt(0)?.top ?: list.paddingTop)-list.paddingTop
+        val change=TagReviewPolicy.ignoreCard(row.items,selected,ignored)
+        fun redraw() {
+            render()
+            if(visible.isNotEmpty()) list.setSelectionFromTop(first.coerceIn(0,visible.lastIndex),top)
+            // Collapse successive gestures into one private snapshot on large libraries.
+            onlineHandler.removeCallbacks(saveIgnored)
+            onlineHandler.postDelayed(saveIgnored,750)
+        }
+        redraw()
+        val message=if(change.keys.size==1) "Ignored · "+change.keys.first().field
+            else "Ignored ${change.keys.size} findings"
+        val bar=com.google.android.material.snackbar.Snackbar.make(results,message,5500)
+            .setBackgroundTint(LibraryToolUi.SURFACE)
+            .setTextColor(LibraryToolUi.TEXT)
+            .setActionTextColor(LibraryToolUi.ACCENT)
+        if(writeActions.visibility==View.VISIBLE) bar.setAnchorView(writeActions)
+        ignoreNotice=bar
+        bar.setAction("Undo") {
+            if(ignoreNotice===bar && !busy) {
+                ignoreNotice=null
+                change.undo(selected,ignored)
+                redraw()
+            }
+        }
+        bar.show()
+    }
+
     private fun render() {
         if (!::list.isInitialized) return
+        list.resetSwipe()
         val totals = counts()
         summary.text = "${rows.size} tracks · ${totals[TagReviewPolicy.Category.SAFE] ?: 0} safe · ${totals[TagReviewPolicy.Category.REVIEW] ?: 0} to review"
         val solved = totals[TagReviewPolicy.Category.AI_SOLVED] ?: 0
@@ -806,7 +857,7 @@ class TagAuditActivity : AppCompatActivity() {
         selectVisible.contentDescription=if(clear) "Deselect all shown" else "Select all shown"
         androidx.appcompat.widget.TooltipCompat.setTooltipText(selectVisible,selectVisible.contentDescription)
         selection.text = "${visible.size} tracks shown" +
-            (if(visibleReadOnly>0) " · $visibleReadOnly read-only" else "")
+            (if(visibleReadOnly>0) " · $visibleReadOnly read-only" else if(visible.isNotEmpty() && TagReviewPolicy.canIgnore(category)) " · Swipe left to ignore" else "")
         writeActions.visibility=if(selected.isEmpty()) View.GONE else View.VISIBLE
         val fileCount=TagReviewPolicy.selectedFiles(selected)
         reviewSelected.text = "Selected ($fileCount)"
@@ -1338,6 +1389,7 @@ class TagAuditActivity : AppCompatActivity() {
     }
 
     private fun showDetails(row: ReviewRow) {
+        closeIgnoreNotice()
         rememberPosition()
         removeDetail()
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1377,8 +1429,8 @@ class TagAuditActivity : AppCompatActivity() {
                     if (!requested(item)) card.addView(skin.text("Not requested originally; select explicitly to include this tag."))
                     val actions=linkedMapOf<String,()->Unit>()
                     if(issue==null) actions["Edit value"]={ editValue(row,item) }
-                    if(!item.manualOnly) actions["Ignore finding"]={
-                        ignored.add(item.key); selected.remove(item.key); manual.remove(item.key); aiDrafts.remove(item.key)
+                    actions["Ignore finding"]={
+                        TagReviewPolicy.ignoreCard(listOf(item),selected,ignored)
                         refreshDetails(row)
                     }
                     if(issue==null && item.key.field in setOf("Genre","Remixer") && item.finding.before.isNotBlank())
