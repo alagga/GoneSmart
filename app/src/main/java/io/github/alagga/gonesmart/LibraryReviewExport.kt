@@ -84,7 +84,27 @@ internal object LibraryReviewExport {
         }, "GoneSmart-AiReviewExport").start()
     }
 
-    fun share(activity: AppCompatActivity, name: String, write: (java.io.Writer) -> Unit) {
+    fun share(activity: AppCompatActivity, name: String, write: (java.io.Writer) -> Unit) =
+        shareZip(activity,name) { zip,op ->
+            zip.putNextEntry(ZipEntry(name + ".jsonl"))
+            val writer=zip.writer(Charsets.UTF_8).buffered()
+            write(object:java.io.FilterWriter(writer) {
+                override fun write(str:String,off:Int,len:Int) {
+                    op.await()
+                    super.write(str,off,len)
+                }
+            })
+            op.await()
+            writer.flush()
+            zip.closeEntry()
+        }
+
+    fun shareLibrary(activity:AppCompatActivity,rows:List<TagReviewSession.Row>) =
+        shareZip(activity,"ai-library") { zip,op ->
+            TagLibraryAi.export(rows,zip) { n -> op.await(); op.progress("Export AI library",n,rows.size) }
+        }
+
+    private fun shareZip(activity:AppCompatActivity,name:String,writeZip:(ZipOutputStream,LibraryOperation)->Unit) {
         val app = activity.applicationContext
         val op=start(activity)
         Thread({
@@ -93,21 +113,11 @@ internal object LibraryReviewExport {
                 val dir = File(app.cacheDir, "diagnostics").apply { mkdirs() }
                 output = File(dir, "GoneSmart-" + name + "-" + System.currentTimeMillis() + ".zip")
                 // Keep only recent exports from these tools; never touch other diagnostics.
-                dir.listFiles()?.filter { it.name.startsWith("GoneSmart-tag-review-") || it.name.startsWith("GoneSmart-tag-failures-") ||
+                dir.listFiles()?.filter { it.name.startsWith("GoneSmart-ai-library-") || it.name.startsWith("GoneSmart-tag-review-") || it.name.startsWith("GoneSmart-tag-failures-") ||
                     it.name.startsWith("GoneSmart-date-review-") }?.sortedByDescending { it.lastModified() }
                     ?.drop(3)?.forEach { it.delete() }
                 ZipOutputStream(output.outputStream().buffered()).use { zip ->
-                    zip.putNextEntry(ZipEntry(name + ".jsonl"))
-                    val writer = zip.writer(Charsets.UTF_8).buffered()
-                    write(object:java.io.FilterWriter(writer) {
-                        override fun write(str:String,off:Int,len:Int) {
-                            op.await()
-                            super.write(str,off,len)
-                        }
-                    })
-                    op.await()
-                    writer.flush()
-                    zip.closeEntry()
+                    writeZip(zip,op)
                 }
                 val uri = FileProvider.getUriForFile(app, app.packageName + ".diagnostic-files", output)
                 val intent = Intent(Intent.ACTION_SEND).apply {

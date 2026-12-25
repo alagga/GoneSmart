@@ -1,5 +1,11 @@
 # Music library maintenance — implementation contract and continuation handoff
 
+## 2026-12-25 · External library check
+
+The ID3 MusicBrainz client and metadata job are retired. Ignore old worker input and cancel the old unique work and notification on metadata entry. Preserve Last.fm genre checks and unrelated recommendation sources. Historical MusicBrainz diagnostics below are archival.
+
+AI check separates Needs review v1 and library requests. Library responses use gonesmart.library.changes.v1. Bind suggestions to the track, path proof and eight scanned fields. Allow validated replacements only. Never accept selections or write commands from AI. Reject duplicate fields across the entire import. Limit to 12 MiB per JSON, 64 MiB total, 2048 files and 100000 suggestions. Do not send media, paths or private receipts. Supplement only unread remixer fields on explicit export. Preserve history, even for newly proposed changes on solved tracks.
+
 ## 2026-12-23 · Batch writer follow-up
 
 Reproduce legacy MP3 layouts with Mp3StreamTest synthetic fixtures. Only the leading ID3 tag is edited. Keep consecutive tags opaque and byte-exact inside the verified prefix. Validate sizes, footers, block count and the audio probe. Mixed v2.3 envelopes can carry NUL-padded v2.2 names. Preserve original envelopes for undo. Never normalize indexed paths. Reuse an open file for solved text checks and the parsed layout for remixer inspection under the same identity guard. New review findings retain priority.

@@ -9,18 +9,18 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Companion-private persistent queue/cache. No GMMP SQL and no raw file writes. */
-internal class GenreAuditStore private constructor(context: Context, metadata: Boolean) :
-    SQLiteOpenHelper(context.applicationContext, if (metadata) "metadata_audit.db" else "genre_audit.db", null, 2) {
+internal class GenreAuditStore private constructor(context: Context) :
+    SQLiteOpenHelper(context.applicationContext, "genre_audit.db", null, 2) {
     companion object {
-        private val instances = mutableMapOf<Boolean,GenreAuditStore>()
-        @Synchronized fun get(context: Context, metadata: Boolean = false): GenreAuditStore =
-            instances.getOrPut(metadata) { GenreAuditStore(context,metadata) }
+        private var instance:GenreAuditStore?=null
+        @Synchronized fun get(context:Context):GenreAuditStore =
+            instance ?: GenreAuditStore(context).also { instance=it }
         private const val TTL = 30L * 24 * 60 * 60 * 1000
     }
     data class Query(val artist: String, val title: String) {
         val key get() = GenreOnlinePolicy.queryKey(artist, title)
     }
-    data class Cached(val tags: List<LastFmGenreTag>, val status: String, val metadata: MetadataOnlinePolicy.Evidence? = null)
+    data class Cached(val tags: List<LastFmGenreTag>, val status: String)
     data class State(val token: String, val mode: String, val status: String, val error: String,
                      val total: Int, val done: Int, val blocked: Int) {
         fun summary() = mode + " · " + done + " / " + total + " checked · " +
@@ -108,7 +108,7 @@ internal class GenreAuditStore private constructor(context: Context, metadata: B
     @Synchronized fun finish(token: String, status: String, error: String = "") {
         writableDatabase.update("state",cv("status" to status,"error" to error),"id=1 AND token=? AND status='RUNNING'",arrayOf(token))
     }
-    @Synchronized fun complete(token: String, query: Query, result: LastFmGenreAuditResult, metadata: MetadataOnlinePolicy.Evidence? = null): Boolean {
+    @Synchronized fun complete(token: String, query: Query, result: LastFmGenreAuditResult): Boolean {
         if (!active(token)) return false
         val tags = JSONArray()
         result.tags.take(100).forEach { tags.put(JSONObject().put("name",it.name).put("count",it.count)) }
@@ -116,42 +116,21 @@ internal class GenreAuditStore private constructor(context: Context, metadata: B
         db.beginTransaction()
         try {
             db.insertWithOnConflict("cache",null,cv("qkey" to query.key,"tags" to tags.toString(),
-                "status" to result.status,"time" to System.currentTimeMillis().toString(),"metadata" to encodeMetadata(metadata)),SQLiteDatabase.CONFLICT_REPLACE)
+                "status" to result.status,"time" to System.currentTimeMillis().toString(),"metadata" to ""),SQLiteDatabase.CONFLICT_REPLACE)
             db.update("queue",cv("done" to "1"),"qkey=?",arrayOf(query.key))
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
         return true
     }
-    private fun encodeMetadata(e: MetadataOnlinePolicy.Evidence?): String {
-        if (e == null) return ""
-        val releases = JSONArray()
-        e.releases.forEach { releases.put(JSONObject().put("title",it.title).put("artist",it.artist).put("year",it.year ?: JSONObject.NULL)) }
-        return JSONObject().put("title",e.title).put("artists",JSONArray(e.artists))
-            .put("remixers",JSONArray(e.remixers)).put("composers",JSONArray(e.composers))
-            .put("releases",releases).put("complete",e.completeReleases).toString()
-    }
-    private fun decodeMetadata(raw: String): MetadataOnlinePolicy.Evidence? {
-        if (raw.isBlank()) return null
-        return runCatching {
-            val obj = JSONObject(raw)
-            fun list(key: String) = obj.optJSONArray(key)?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }.orEmpty()
-            val rel = obj.optJSONArray("releases")
-            val releases = if (rel == null) emptyList() else (0 until rel.length()).mapNotNull { i ->
-                rel.optJSONObject(i)?.let { MetadataOnlinePolicy.Release(it.optString("title"),it.optString("artist"),
-                    it.optInt("year",0).takeIf { y -> y > 0 }) }
-            }
-            MetadataOnlinePolicy.Evidence(obj.optString("title"),list("artists"),list("remixers"),list("composers"),releases,obj.optBoolean("complete"))
-        }.getOrNull()
-    }
     @Synchronized fun cache(): Map<String,Cached> {
         val result = mutableMapOf<String,Cached>()
-        readableDatabase.rawQuery("SELECT qkey,tags,status,metadata FROM cache WHERE time>=?",arrayOf((System.currentTimeMillis()-TTL).toString())).use { c ->
+        readableDatabase.rawQuery("SELECT qkey,tags,status FROM cache WHERE time>=?",arrayOf((System.currentTimeMillis()-TTL).toString())).use { c ->
             while(c.moveToNext()) {
                 val arr = JSONArray(c.getString(1))
                 val tags = (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let {
                     LastFmGenreTag(it.optString("name"),it.optInt("count"))
                 } }
-                result[c.getString(0)] = Cached(tags,c.getString(2),decodeMetadata(c.getString(3)))
+                result[c.getString(0)] = Cached(tags,c.getString(2))
             }
         }
         return result
