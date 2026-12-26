@@ -19,7 +19,7 @@ class TagImportPolicyTest {
         assertEquals(mapOf("Genre" to "House"),TagImportPolicy.automatic(mixed,true))
         for(value in listOf("", "Unknown private style")) {
             val uncertain=TagScanCheck.genreRow(t.copy(genre=value))
-            assertEquals(TagReviewPolicy.Category.REVIEW,TagImportPolicy.actionable(uncertain).single().category)
+            assertEquals(TagReviewPolicy.Category.MISSING,TagImportPolicy.actionable(uncertain).single().category)
             assertTrue(TagImportPolicy.automatic(uncertain.copy(findings=uncertain.findings+safe),true).isEmpty())
             assertEquals(mapOf("Artist" to "Artist; Guest"),TagImportPolicy.automatic(uncertain.copy(findings=listOf(safe))))
         }

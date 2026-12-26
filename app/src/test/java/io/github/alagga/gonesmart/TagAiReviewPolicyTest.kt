@@ -43,6 +43,35 @@ class TagAiReviewPolicyTest {
         }
     }
 
+    @Test fun genreFiltersStaySeparateWhileCompactExchangeIncludesBoth() {
+        fun genre(t:TagAuditTrack,proposal:String?):TagAiReviewPolicy.Case {
+            val finding=TagAuditFinding("Genre",t.genre,proposal,"Check genre",TagAuditConfidence.REVIEW)
+            val field=TagReviewPolicy.items(t,listOf(finding),setOf("Genre")).single { it.key.field=="Genre" }
+            return TagAiReviewPolicy.Case(t,field)
+        }
+        val missing=genre(track,null)
+        val unknown=genre(track.copy(key="other",genre="Local style"),null)
+        val suggestion=genre(track.copy(key="proposed",genre="old"),"House")
+        assertEquals(TagReviewPolicy.Category.MISSING,missing.item.category)
+        assertEquals(TagReviewPolicy.Category.MISSING,unknown.item.category)
+        assertEquals(TagReviewPolicy.Category.REVIEW,suggestion.item.category)
+        val cases=listOf(missing,unknown,suggestion)
+        assertEquals(cases,TagAiReviewPolicy.exportCases(cases,emptySet()))
+        assertEquals(listOf(missing,suggestion),TagAiReviewPolicy.exportCases(cases,
+            setOf(missing.item.key,suggestion.item.key)))
+        val old=TagAiReviewPolicy.Case(track,missing.item.copy(category=TagReviewPolicy.Category.REVIEW))
+        assertEquals(old.id,missing.id)
+        val drafts=TagAiReviewPolicy.resolve(cases,listOf(
+            TagAiReviewPolicy.Decision(old.id,"replace","House","Evidence"),
+            TagAiReviewPolicy.Decision(unknown.id,"uncertain",null,"No evidence"),
+            TagAiReviewPolicy.Decision(suggestion.id,"keep",null,"Already correct"))).drafts.associateBy { it.key }
+        assertEquals(TagReviewPolicy.Category.MISSING,drafts.getValue(unknown.item.key).category)
+        assertTrue(TagAiReviewPolicy.eligible(unknown.item,drafts[unknown.item.key]))
+        assertEquals("House",drafts.getValue(missing.item.key).value)
+        assertFalse(TagAiReviewPolicy.eligible(missing.item,drafts[missing.item.key]))
+        assertEquals(TagReviewPolicy.Category.AI_SOLVED,drafts.getValue(suggestion.item.key).category)
+    }
+
     @Test fun selectionOnlyNarrowsNeedsReview() {
         val other = TagAiReviewPolicy.Case(track, item.copy(key = item.key.copy(field = "Title")))
         val missing = TagAiReviewPolicy.Case(track, item.copy(key = item.key.copy(field = "Album"),
