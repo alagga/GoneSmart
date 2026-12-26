@@ -265,6 +265,7 @@ internal class TagLibraryActions(
                 if(command!="library-apply") return
                 val elapsed=android.os.SystemClock.elapsedRealtime()-start
                 val info=JSONObject().put("startedAt",startedAt).put("state",state).put("total",work.size)
+                    .put("unattempted",work.size-attempted)
                     .put("attempted",attempted).put("completed",completed).put("partial",partialCount)
                     .put("current",currentCount).put("elapsedMs",elapsed)
                 saved=TagBatchReport.save(activity,info,failures)
@@ -362,7 +363,8 @@ internal class TagLibraryActions(
                     timedProgress(label,start,i+1,work.size)
                 } catch(e:Exception) {
                     stopped=true
-                    issue(w,"stopped",e.message ?: "Check Undo history")
+                    android.util.Log.w("GoneSmart","TagLibrary | stopped position=$attempted/${work.size} type="+e.javaClass.simpleName)
+                    issue(w,"stopped","File $attempted of ${work.size} · "+(e.message ?: "Check Undo history"))
                     break
                 }
             }
@@ -372,7 +374,8 @@ internal class TagLibraryActions(
                 "Recovery completed · Original restored and verified"
             else "$label · $completed of ${work.size} completed in ${elapsed/1000}.${elapsed/100%10} s" +
                 (if(currentCount>0) " · $currentCount already up to date" else "") +
-                (if(partialCount>0) " · $partialCount partial" else "")
+                (if(partialCount>0) " · $partialCount partial" else "") +
+                (if(attempted<work.size) " · ${work.size-attempted} not attempted" else "")
             post {
                 panel.end(summary+if(failures.isEmpty()) "" else " · ${failures.size} issues")
                 finish(summary,changed)
