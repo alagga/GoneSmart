@@ -1,5 +1,9 @@
 # ID3 Tag Checker — live GMMP review milestone
 
+## Shared genre index (2026-12-26)
+
+On 434c4de a resumed batch skipped one pending entry, completed one and stopped on the third. The native index passed both times. The old combined rollback guard cannot distinguish a changed peer from a file mismatch. Log these independently and keep either failure pending. For Genre writes resolve existing shared GMMP names via read-only SQLite NOCASE lookup before staging, preserve exact TCON spelling separately, reject ambiguous relations and check undo spelling. Never rename a shared genre for a single file or waive peer verification. Old pending entries require Check interrupted change in Undo history. No confirmation of the original device cause yet.
+
 ## Batch failures (2026-12-26)
 
 A file-level preparation failure such as a truncated MP3 can be skipped. After staging starts, advancing requires a confirmed untouched file with a closed receipt or a completed rollback including file, GMMP, peer and history checks. No automatic replay of ambiguous writes. Cancel, communication loss and unconfirmed recovery stop the run. Review reports → Export last write issues includes attempted and unattempted counts. For a stopped run inspect Undo history first, resolve any Interrupted entry, then review Selected files. Completed edits are removed from selection.

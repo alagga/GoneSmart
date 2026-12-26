@@ -1,5 +1,9 @@
 # Music library maintenance — implementation contract and continuation handoff
 
+## Shared genre index (2026-12-26)
+
+On 434c4de a resumed batch skipped one pending entry, completed one and stopped on the third. The native index passed both times. The old combined rollback guard cannot distinguish a changed peer from a file mismatch. Log these independently and keep either failure pending. For Genre writes resolve existing shared GMMP names via read-only SQLite NOCASE lookup before staging, preserve exact TCON spelling separately, reject ambiguous relations and check undo spelling. Never rename a shared genre for a single file or waive peer verification. Old pending entries require Check interrupted change in Undo history. No confirmation of the original device cause yet.
+
 ## Current workflow (2026-12-26)
 
 This supersedes historical Last.fm genre previews and combined automatic removal settings below. Genre scans skip artist and recording evidence and remixer prefetch. Old queued jobs are inert. Genre-only ZIP requests use gonesmart.genre.request.v1 and expect gonesmart.genre.changes.v1. Compact review includes unknown genres. Import checks share one transaction per song with separate opt-in inventories and inboxes. Genre automation must be enabled separately even if ID3 was already enabled. Review UI follows the shared English companion labels, dialog, swipe, history and Help patterns. Check both checker counts, dark theme and long labels on device when available. Diagnostics use existing scan metrics and aggregate import counts.

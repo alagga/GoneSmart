@@ -34,6 +34,16 @@ internal class TagLibraryHost(
         r.getJSONArray("stats").let { a -> List(a.length()) { a.getLong(it) } },
         r.getLong("album"),r.getLong("year"),r.getString("art"))
 
+    private fun indexedGenres(value:String)=TagGenreIndex.resolve(value) { sql ->
+        GmmpReadOnlySql.query(owner,sql) { c ->
+            val names=mutableListOf<String>()
+            while(c.moveToNext()) names.add(c.getString(0))
+            names
+        }
+    }
+
+    private class RecoveryConflict(message:String):IllegalStateException(message)
+
     private fun target(song:Long):File {
         require(song>0)
         val path=GmmpReadOnlySql.query(owner,"SELECT track_uri FROM tracks WHERE track_placeholder=0 AND song_id=$song") { c ->
@@ -199,6 +209,7 @@ internal class TagLibraryHost(
         val remaining:Set<String>
         val step:Int
         val stamp:Long
+        var sharedGenre=false
         var returnTo:Index?=null
         var undoHash:String?=null
         var restoredHash:String?=null
@@ -278,7 +289,15 @@ internal class TagLibraryHost(
             fields=TagApplyPolicy.allowedFields(requested,blocked)
             if(fields.isEmpty()) return "skipped:"+blocked.joinToString(" · ") { it+" · "+excluded.getString(it) }
             val replacements=edit.replacements.filterKeys { it in fields }
-            values=indexed.mapIndexed { i,name -> replacements[name] ?: before.values[i] }
+            values=indexed.mapIndexed { i,name ->
+                val requestedValue=replacements[name] ?: return@mapIndexed before.values[i]
+                if(name!="Genre") return@mapIndexed requestedValue
+                val existing=indexedGenres(requestedValue)
+                sharedGenre=existing!=requestedValue
+                check(!sharedGenre || portable==null) { "Genre spelling in GMMP changed since backup" }
+                if(sharedGenre) log("preserving shared GMMP genre spelling")
+                existing
+            }
             clock.mark("album")
             rawOriginal=JSONObject()
             for(f in fields) {
@@ -329,6 +348,7 @@ internal class TagLibraryHost(
             if(portable==null && Host.matches(before.values,values) && after.unchangedTags()) {
                 val current=Host.index(owner,file)
                 check(file.lastModified()==initialStamp && current.id==song && Host.matches(current.values,values))
+                if(sharedGenre) return "skipped:MP3 already correct. GMMP uses shared genre spelling."
                 return result("current")
             }
             source=op
@@ -337,6 +357,11 @@ internal class TagLibraryHost(
             stamp=initialStamp
         }
         val names=keys(fields)
+        if("genre" in names) {
+            val position=indexed.indexOf("Genre")
+            if(undo) check(indexedGenres(values[position])==values[position]) { "Shared genre changed since edit" }
+            check(indexedGenres(before.values[position])==before.values[position]) { "Original genre cannot be restored safely" }
+        }
         if(names.isNotEmpty()) {
             jobs.preflight(song,Host.workerValues(values,names))
             jobs.preflight(song,Host.workerValues(before.values,names))
@@ -352,7 +377,10 @@ internal class TagLibraryHost(
             if(remaining.isEmpty()) check(candidateHash==restoredHash) { "Cannot reconstruct original file exactly" }
         }
         clock.mark("sha")
-        if(direct && hash==candidateHash && Host.matches(before.values,values)) return result("current")
+        if(direct && hash==candidateHash && Host.matches(before.values,values)) {
+            if(sharedGenre) return "skipped:MP3 already correct. GMMP uses shared genre spelling."
+            return result("current")
+        }
         val peers=Host.peerHash(owner,before)
         val r=JSONObject().put("version",1).put("op",op).put("batch",batch).put("source",source).put("step",step)
             .put("time",System.currentTimeMillis()).put("state","pending").put("song",song).put("path",file.path)
@@ -452,7 +480,7 @@ internal class TagLibraryHost(
             }
             clock.mark("verify")
         } catch(e:Exception) {
-            log("write stopped: "+e.javaClass.simpleName)
+            log("write stopped: "+diagnostic(e))
             if(!started) {
                 finish(root,r,"reverted")
                 phase(Phase.UNTOUCHED)
@@ -460,6 +488,7 @@ internal class TagLibraryHost(
             }
             try { rollback(root,r,file) } catch(failure:Exception) {
                 log("rollback pending "+diagnostic(failure))
+                if(failure is RecoveryConflict) throw failure
                 error("Verification incomplete. Check Undo history before retrying.")
             }
             // rollback only returns after byte, index, peer and receipt checks.
@@ -474,7 +503,7 @@ internal class TagLibraryHost(
         clock.mark("finish")
         if(command!="library-apply" || clock.slow() || song%100L==0L) log("$command "+clock.summary()+" bytes="+file.length()+
             " scope="+(if(regional) "regions-v1" else "legacy")+" tagBytes="+(after.outputRegion.prefix+after.outputRegion.tail))
-        return result(if(verifiedArtist!=null) "verified-case" else "verified")
+        return result(if(verifiedArtist!=null || sharedGenre) "verified-case" else "verified")
     }
 
     private fun rawValues(s:Mp3Stream,fields:Set<String>) = JSONObject().apply {
@@ -556,11 +585,18 @@ internal class TagLibraryHost(
         Mp3Stream.open(file)
         if(!Host.matches(current.values,before.values) || current.albumId!=before.albumId) {
             check(submitted && names.isNotEmpty())
+            if("genre" in names) {
+                val genre=before.values[indexed.indexOf("Genre")]
+                check(indexedGenres(genre)==genre) { "Shared genre changed. Undo needs review." }
+            }
             jobs.update(j,Host.workerValues(before.values,names),"undo",::log)
         }
         native.refresh(file)
         check(Host.awaitIndex(owner,j,before,before.values,true,::log))
-        check(Host.peerHash(owner,before)==r.getString("peers") && (original?.hash(file) ?: Mp3Stream.hash(file))==j.originalHash)
+        val fileMatches=(original?.hash(file) ?: Mp3Stream.hash(file))==j.originalHash
+        val peersMatch=Host.peerHash(owner,before)==r.getString("peers")
+        log("rollback verified index=true file=$fileMatches peers=$peersMatch")
+        TagGenreIndex.recoveryProblem(fileMatches,peersMatch)?.let { throw RecoveryConflict(it) }
         finish(root,r,"reverted")
         return null
     }
