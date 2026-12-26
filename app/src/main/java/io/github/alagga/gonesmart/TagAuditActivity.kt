@@ -451,6 +451,7 @@ class TagAuditActivity : AppCompatActivity() {
             setOnItemClickListener { _, _, position, _ ->
                 visible.getOrNull(position)?.let { row ->
                     if(row.solved!=null) libraryActions.fileHistory(row.solved) { allTags(row.track) }
+                    else if(category==TagReviewPolicy.Category.CLEAN) allTags(row.track)
                     else showDetails(row)
                 }
             }
@@ -669,11 +670,15 @@ class TagAuditActivity : AppCompatActivity() {
         else if(category==TagReviewPolicy.Category.TEST) false
         else activeCategory(item) == category
 
+    private fun noGenreIssues(row:Row)=genreMode && !inbox &&
+        TagReviewPolicy.noGenreIssues(row,manual.keys,aiDrafts.keys,ignored,selected)
+
     private fun counts(): Map<TagReviewPolicy.Category, Int> {
         val seen=java.util.EnumSet.noneOf(TagReviewPolicy.Category::class.java)
         val counts=TagReviewPolicy.fileCounts(rows) { row ->
             seen.clear()
             if(TagApplyPolicy.unsupportedFormat(row.track)) seen.add(TagReviewPolicy.Category.IGNORED)
+            else if(noGenreIssues(row)) seen.add(TagReviewPolicy.Category.CLEAN)
             else row.items.mapNotNullTo(seen,::activeCategory)
             seen
         }
@@ -682,7 +687,7 @@ class TagAuditActivity : AppCompatActivity() {
         return counts
     }
     private fun categoryColor(c: TagReviewPolicy.Category): Int = when (c) {
-        TagReviewPolicy.Category.SOLVED, TagReviewPolicy.Category.SAFE -> 0xFF4CC96A.toInt()
+        TagReviewPolicy.Category.CLEAN, TagReviewPolicy.Category.SOLVED, TagReviewPolicy.Category.SAFE -> 0xFF4CC96A.toInt()
         TagReviewPolicy.Category.AI_SOLVED -> LibraryToolUi.ACCENT
         TagReviewPolicy.Category.REVIEW -> 0xFFFFC857.toInt()
         TagReviewPolicy.Category.REMOVABLE -> LibraryToolUi.ACCENT
@@ -701,13 +706,15 @@ class TagAuditActivity : AppCompatActivity() {
         TagReviewPolicy.Category.IGNORED -> "⊘"
         TagReviewPolicy.Category.TEST -> "♪"
         TagReviewPolicy.Category.SOLVED -> "✓"
+        TagReviewPolicy.Category.CLEAN -> "✓"
     }
     private fun styledCategory(c: TagReviewPolicy.Category, suffix: String = ""): CharSequence =
         skin.reviewLabel(categorySymbol(c), c.label, categoryColor(c), suffix)
 
     private fun chooseCategory() {
         val categories = TagReviewPolicy.Category.values().filter {
-            it != TagReviewPolicy.Category.TEST && (!genreMode || it != TagReviewPolicy.Category.OPTIONAL) && (!inbox || it != TagReviewPolicy.Category.AI_SOLVED) && (!inbox || (it!=TagReviewPolicy.Category.SAFE && it!=TagReviewPolicy.Category.REMOVABLE))
+            it != TagReviewPolicy.Category.TEST && (it != TagReviewPolicy.Category.CLEAN || (genreMode && !inbox)) &&
+                (!genreMode || it != TagReviewPolicy.Category.OPTIONAL) && (!inbox || it != TagReviewPolicy.Category.AI_SOLVED) && (!inbox || (it!=TagReviewPolicy.Category.SAFE && it!=TagReviewPolicy.Category.REMOVABLE))
         }
         val totals = counts()
         CompanionDialogBuilder(this).setTitle("Filter tags")
@@ -770,9 +777,12 @@ class TagAuditActivity : AppCompatActivity() {
         }
         if(category==TagReviewPolicy.Category.IGNORED) summary.text="Manually ignored findings and unsupported formats"
         if(category==TagReviewPolicy.Category.SOLVED) summary.text="Tap a file for changes and undo"
-        if (solved > 0) summary.append(" · $solved AI solved")
+        if(category==TagReviewPolicy.Category.CLEAN) summary.text="No genre issues found. Tap a track to edit its genre."
+        else if (solved > 0) summary.append(" · $solved AI solved")
         categoryButton.text = styledCategory(category, " (" + (totals[category] ?: 0) + ")  ▾")
-        visible = if(category==TagReviewPolicy.Category.SOLVED)
+        visible = if(category==TagReviewPolicy.Category.CLEAN)
+            rows.mapNotNull { if(noGenreIssues(it)) ReviewRow(it.track,emptyList()) else null }
+        else if(category==TagReviewPolicy.Category.SOLVED)
             rows.filter { it.written.isNotEmpty() && !TagApplyPolicy.unsupportedFormat(it.track) }.map { ReviewRow(it.track,emptyList(),it) }
         else rows.mapNotNull { row ->
             if(TagApplyPolicy.unsupportedFormat(row.track)) {
@@ -783,7 +793,8 @@ class TagAuditActivity : AppCompatActivity() {
             if (items.isEmpty()) null else ReviewRow(row.track, items)
         }
         visibleReadOnly=visible.count { it.track.key in readOnly }
-        val hasSelection = category != TagReviewPolicy.Category.IGNORED && category != TagReviewPolicy.Category.SOLVED
+        val hasSelection = TagReviewPolicy.canIgnore(category)
+        selectVisible.visibility=if(category==TagReviewPolicy.Category.CLEAN) View.GONE else View.VISIBLE
         list.adapter = skin.rows(visible,
             selected = if (hasSelection) { row: ReviewRow ->
                 val eligible = row.items.filter(::selectable)
@@ -797,7 +808,8 @@ class TagAuditActivity : AppCompatActivity() {
         ) { row -> compactReview(row) }
         empty.visibility = if (visible.isEmpty()) View.VISIBLE else View.GONE
         empty.text = when (category) {
-            TagReviewPolicy.Category.SOLVED -> "Updated and already correct tags appear here."
+            TagReviewPolicy.Category.CLEAN -> "No other tracks passed the local genre check without findings."
+            TagReviewPolicy.Category.SOLVED -> "Verified edits and confirmed selections appear here."
             TagReviewPolicy.Category.REMOVABLE -> "No clearly promotional " + (if (genreMode) "genre" else "album") + " values to remove."
             TagReviewPolicy.Category.AI_SOLVED -> "Open AI check to export tags and import suggestions."
             TagReviewPolicy.Category.MISSING -> "All requested fields have values or suggestions."
@@ -832,6 +844,12 @@ class TagAuditActivity : AppCompatActivity() {
         val text = android.text.SpannableStringBuilder()
         text.append(row.track.artist.ifBlank { "Unknown artist" }).append(" — ")
             .append(row.track.title.ifBlank { row.track.filename })
+        if(category==TagReviewPolicy.Category.CLEAN) {
+            val start=text.length
+            text.append("\n✓ ").append(row.track.genre)
+            text.setSpan(android.text.style.ForegroundColorSpan(categoryColor(TagReviewPolicy.Category.CLEAN)),
+                start,text.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         row.solved?.let { solved ->
             val start=text.length
             val label=if(solved.alreadyCurrent==solved.written) "Already up to date" else "Verified"
@@ -1486,7 +1504,8 @@ class TagAuditActivity : AppCompatActivity() {
             Log.i("GoneSmart", "TagAudit | review counts=" + totals)
             if ((totals[category] ?: 0) == 0) {
                 category = listOf(TagReviewPolicy.Category.SAFE, TagReviewPolicy.Category.REVIEW,
-                    TagReviewPolicy.Category.REMOVABLE, TagReviewPolicy.Category.MISSING, TagReviewPolicy.Category.OPTIONAL)
+                    TagReviewPolicy.Category.REMOVABLE, TagReviewPolicy.Category.MISSING, TagReviewPolicy.Category.OPTIONAL,
+                    TagReviewPolicy.Category.CLEAN)
                     .firstOrNull { (totals[it] ?: 0) > 0 } ?: category
             }
             showResults()

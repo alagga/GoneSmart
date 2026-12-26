@@ -1,5 +1,9 @@
 # Music library maintenance — implementation contract and continuation handoff
 
+## Genre results without findings
+
+No issues (CLEAN) is a derived full-library Genre Checker filter. Use the same predicate for counts and rows. Show the current indexed genre and open Edit genre on tap. Exclude unsupported formats, findings, drafts, selections, ignored and solved tracks. No synthetic change, bulk selection, swipe, inbox entry or compact AI case. The full AI ZIP still covers all tracks.
+
 ## Local genre evidence (2026-12-26)
 
 A plausible label needs no vocabulary match. Preserve unlisted styles in semicolon lists. Continue checking placeholders, malformed text, promotional values, explicit aliases and duplicates. Build a read-only reference of separate styles once from the GMMP scan. Ambiguous splits supported by that reference require manual review, never automatic replacement. Both new-import paths use the same evidence. The compact exchange includes findings only. Full ZIP still includes clean tracks. A new scan refreshes saved findings.
