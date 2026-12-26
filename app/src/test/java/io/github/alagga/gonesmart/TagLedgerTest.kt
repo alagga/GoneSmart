@@ -234,6 +234,38 @@ class TagLedgerTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun retryRequiresConsistentFileAndIndexAndTreatsChangedPeersSeparately() {
+        for(fileBefore in listOf(true,false)) for(indexBefore in listOf(true,false)) {
+            val decision=TagRetryPolicy.decide(fileBefore,indexBefore,!fileBefore,!indexBefore,true,true,false)
+            if(fileBefore!=indexBefore) assertNull(decision)
+            else assertEquals(if(fileBefore) "reverted" else "verified",decision!!.state)
+        }
+        assertNull(TagRetryPolicy.decide(false,false,false,false,true,true,true))
+        assertEquals("archived",TagRetryPolicy.decide(true,true,false,false,false,true,false)!!.state)
+        assertNull(TagRetryPolicy.decide(true,true,false,false,false,false,false))
+        assertNull(TagRetryPolicy.decide(false,false,true,true,false,true,false))
+        assertEquals("archived",TagRetryPolicy.decide(false,false,true,true,false,true,true)!!.state)
+        assertNull(TagRetryPolicy.decide(true,false,false,true,false,true,true))
+    }
+
+    @Test fun archiveRetainsInterruptedReceiptWithoutClaimingRollbackOrUndo() {
+        val dir=java.nio.file.Files.createTempDirectory("archive").toFile()
+        try {
+            val r=record()
+            val original=TagLedger.encode(r)
+            TagLedger.save(dir,original)
+            TagLedger.save(dir,TagLedger.encode(r.put("state","archived")))
+            val archived=TagLedger.read(dir,r.getString("op"))
+            assertArrayEquals(original,TagLedger.encode(TagLedger.pendingImage(archived)))
+            val change=TagFileHistory.changes(listOf(archived)).single()
+            assertFalse(change.pending)
+            assertFalse(change.available)
+            assertEquals(TagFileHistory.Status.ARCHIVED,change.status)
+            assertTrue(runCatching { TagLedger.save(dir,original) }.isFailure)
+            assertTrue(runCatching { TagLedger.decode(TagLedger.encode(r.put("step",1))) }.isFailure)
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun interruptedFirstAndRollbackDistinctFromUndo() {
         val pending=record()
         val reverted=record().put("state","reverted").put("batch",pending.getString("batch"))

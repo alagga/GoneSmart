@@ -321,6 +321,14 @@ internal class TagLibraryActions(
                     }
                     val current=command=="library-apply" && state=="current"
                     val nativeCase=command=="library-apply" && state=="verified-case"
+                    if(command=="library-recover" && state=="archived") {
+                        post {
+                            panel.end("History updated")
+                            finish("History updated",emptySet())
+                            info("Already archived","Current file kept. Reopen Undo history.")
+                        }
+                        return@operation
+                    }
                     check(current || nativeCase || state=="verified" || state=="reverted")
                     if(current) {
                         currentCount++
@@ -451,6 +459,7 @@ internal class TagLibraryActions(
                             setPadding(skin.dp(12),skin.dp(8),skin.dp(12),skin.dp(10))
                         }
                         val kind=when {
+                            event.getString("state")=="archived" -> "Archived · album changed"
                             event.getString("state")=="pending" -> "Interrupted"
                             event.getString("state")=="reverted" -> "Rolled back"
                             event.getInt("step")>0 -> "Restored"
@@ -498,6 +507,7 @@ internal class TagLibraryActions(
     private fun badge(status:Status,count:Int?=null):CharSequence {
         val n=count?.let { "$it " }.orEmpty()
         return when(status) {
+            Status.ARCHIVED -> historyUi.reviewLabel("·",n+"Archived",amber)
             Status.INTERRUPTED -> historyUi.reviewLabel("! ",n+"Interrupted",red)
             Status.ROLLED_BACK -> historyUi.reviewLabel("↶",n+"Rolled back",amber)
             Status.AVAILABLE -> historyUi.reviewLabel("✓",if(count==null) "Can undo" else n+"available",green)
@@ -567,6 +577,30 @@ internal class TagLibraryActions(
         builder.show()
     }
 
+    private fun acceptCurrent(r:JSONObject) {
+        fun request(action:String)=JSONObject().put("op",r.getString("op")).put("song",r.getLong("song"))
+            .put("receipt",TagTestTransaction.hash(TagLedger.encode(TagLedger.pendingImage(r))))
+            .put("accept",action)
+        task("Checking current tags…",{ call("library-recover",request("preview")) }) { reply ->
+            if(!reply.startsWith("{")) {
+                info("History updated","This attempt is already closed. Reopen Undo history.")
+                return@task
+            }
+            val preview=JSONObject(reply)
+            dialog("Accept current state?")
+                .setMessage(r.getString("filename")+"\n\n"+preview.getString("message")+
+                    "\n\nKeep these values and close the interruption. The backup stays in history. No music files will be written.")
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Accept") { _,_ ->
+                    task("Checking tags again…",{
+                        val state=call("library-recover",request(preview.getString("token")))
+                        check(state in setOf("verified","reverted","archived"))
+                        state
+                    }) { info("History updated","Current tags kept. Scan again to refresh the review.") }
+                }.show()
+        }
+    }
+
     private fun details(h:History,back:(()->Unit)?=null) {
         val names=h.base.namesOf("fields").toList()
         val title=SpannableStringBuilder().append(badge(h.status))
@@ -577,8 +611,9 @@ internal class TagLibraryActions(
         if(h.pending) {
             val r=h.last
             val changes=r.namesOf("fields").joinToString("\n\n") { it+" · "+TagFileHistory.difference(r,it) }
+            if(r.getInt("step")==0) builder.setNeutralButton("Accept current state") { _,_-> acceptCurrent(r) }
             builder.setMessage(header+"\n\nAttempted changes\n"+changes+
-                "\n\nCheck this file and restore its previous state if unfinished. A verified change will be kept.")
+                "\n\nSet tags checks the current state when you retry. Recover restores the previous state if unfinished.")
                 .setPositiveButton("Recover") { _,_->
                     val request=JSONObject().put("op",r.getString("op")).put("song",r.getLong("song"))
                     execute("library-recover",listOf(Work(h.label,request,receipt=r)))
@@ -587,7 +622,11 @@ internal class TagLibraryActions(
         }
         fun difference(f:String)=f+"\n"+TagFileHistory.difference(h.base,f)
         if(!h.available) {
-            val note=if(h.status==Status.ROLLED_BACK) "Attempt rolled back. No action needed." else "Original tags restored."
+            val note=when(h.status) {
+                Status.ARCHIVED -> "Current file kept. Other album entries changed. Attempted edits are shown below for reference."
+                Status.ROLLED_BACK -> "Attempt rolled back. No action needed."
+                else -> "Original tags restored."
+            }
             builder.setMessage(header+"\n\n"+note+"\n\n"+names.joinToString("\n\n",transform=::difference)).show()
             return
         }

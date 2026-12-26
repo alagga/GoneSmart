@@ -57,6 +57,7 @@ internal object TagPortableRestore {
         require(rows.none { it.getString("state")=="pending" })
         val verified=rows.filter { it.getString("state")=="verified" }
         val time=verified.maxOf { it.getLong("time") }
+        require(rows.none { it.getString("state")=="archived" && it.getLong("time")>=time })
         val last=verified.single { it.getLong("time")==time }
         val path=last.getString("path")
         val digest=TagTestTransaction.hash(path.toByteArray())
