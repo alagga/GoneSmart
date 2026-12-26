@@ -962,7 +962,7 @@ class TagAuditActivity : AppCompatActivity() {
             skin.button("Import answers") { dialog.dismiss(); libraryResponse.launch(arrayOf("*/*")) }
         ))
         content.addView(skin.text("\n$aiScope",16f,LibraryToolUi.TEXT,true))
-        content.addView(skin.text("Export selected items from this section, or all eligible items if none are selected."))
+        content.addView(skin.text("Share all eligible findings in one JSON file, or select a subset first."))
         content.addView(skin.buttonRow(
             skin.button("Export JSON") { dialog.dismiss(); exportAiReview() },
             skin.button("Import JSON") { dialog.dismiss(); pickAiResponse() }
@@ -1044,10 +1044,9 @@ class TagAuditActivity : AppCompatActivity() {
         val eligible = aiCases()
         val cases = TagAiReviewPolicy.exportCases(eligible, selected)
         val scope = if (cases.size == eligible.size) "All eligible findings" else "Selected findings"
-        if (cases.isEmpty() || cases.size > TagAiReviewPolicy.MAX_CASES) {
+        if (cases.isEmpty()) {
             CompanionDialogBuilder(this).setTitle("Choose review findings")
-                .setMessage(if (cases.isEmpty()) "No unresolved findings in $aiScope are available for AI export."
-                    else "Select at most " + TagAiReviewPolicy.MAX_CASES + " review findings for one AI export.")
+                .setMessage("No unresolved findings in $aiScope are available for AI export.")
                 .setPositiveButton("OK", null).show()
             return
         }
@@ -1055,7 +1054,7 @@ class TagAuditActivity : AppCompatActivity() {
             .setMessage("$scope from $aiScope only. Other categories and manual drafts are excluded. The JSON includes a prompt, filenames and relevant tags. Share only with a trusted service. Import its response here to review the results in AI solved.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Export") { _, _ ->
-                LibraryReviewExport.shareAiReview(this) { TagAiReviewJson.encode(cases) }
+                LibraryReviewExport.shareAiReview(this,cases)
             }.show()
     }
 
@@ -1066,10 +1065,12 @@ class TagAuditActivity : AppCompatActivity() {
         val op=panel.begin("Import AI review",genreMode) { cancelWork() }
         task = worker.submit {
             try {
-                val decisions = contentResolver.openInputStream(uri)?.use(TagAiReviewJson::decode)
-                    ?: error("Unable to read response")
-                op.await()
-                val result = TagAiReviewPolicy.resolve(cases, decisions)
+                val result = checkNotNull(contentResolver.openInputStream(uri)).use { input ->
+                    TagAiReviewJson.read(input,cases) { stage,n,total ->
+                        op.await()
+                        op.progress(stage,n,total)
+                    }
+                }
                 op.await()
                 post(token) {
                     panel.end("Review loaded")
@@ -1101,7 +1102,7 @@ class TagAuditActivity : AppCompatActivity() {
                     report("AI review import rejected")
                     finishWork()
                     CompanionDialogBuilder(this).setTitle("Import failed")
-                        .setMessage("Use the response JSON specified in the export prompt. Duplicate cases, oversized or malformed files are rejected.")
+                        .setMessage("Use the response JSON specified in the export prompt. Duplicate cases, oversized individual answers or malformed JSON are rejected.")
                         .setPositiveButton("OK", null).show()
                 }
             }

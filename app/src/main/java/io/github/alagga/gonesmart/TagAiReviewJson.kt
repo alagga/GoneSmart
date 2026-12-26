@@ -1,8 +1,13 @@
 package io.github.alagga.gonesmart
 
-import org.json.JSONArray
-import org.json.JSONObject
+import com.google.gson.Strictness
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import com.google.gson.stream.JsonWriter
 import java.io.InputStream
+import java.io.InputStreamReader
+import java.io.Reader
+import java.io.Writer
 
 internal object TagAiReviewJson {
     private val prompt = """
@@ -12,50 +17,99 @@ internal object TagAiReviewJson {
         The current values are GMMP index values, not verified raw frames; Remixer may be unknown. If the current value is correct, return keep. If evidence is insufficient, return uncertain. Never propose empty values, deletions or unrelated changes.
         Return only one UTF-8 JSON object, no Markdown fences, with schema "gonesmart.ai-review.response.v1" and a decisions array. Each decision has exactly case (copy the case ID verbatim), action ("replace", "keep", or "uncertain"), value (non-empty replacement string for replace, JSON null otherwise), and reason (concise evidence and source if available). Include each case at most once. Do not return any other fields.
     """.trimIndent()
-    fun encode(cases: List<TagAiReviewPolicy.Case>): String {
-        require(cases.isNotEmpty() && cases.size <= TagAiReviewPolicy.MAX_CASES)
-        val output = JSONObject().put("schema", TagAiReviewPolicy.REQUEST_SCHEMA).put("instructions", prompt)
-        val data = JSONArray()
-        cases.forEach { case ->
-            val t = case.track
-            val f = case.item.finding
-            data.put(JSONObject().put("case", case.id).put("field", case.item.key.field)
-                .put("current", f.before).put("proposal", f.proposed ?: JSONObject.NULL)
-                .put("reason", f.reason).put("filename", t.filename)
-                .put("title", t.title).put("artist", t.artist).put("album", t.album)
-                .put("albumArtist", t.albumArtist).put("composer", t.composer).put("genre", t.genre)
-                .put("year", if (t.yearIndexed && t.year > 0) t.year else JSONObject.NULL))
+    fun write(cases:List<TagAiReviewPolicy.Case>,output:Writer,progress:(Int)->Unit={}) {
+        require(cases.isNotEmpty())
+        val json=JsonWriter(output)
+        json.beginObject().name("schema").value(TagAiReviewPolicy.REQUEST_SCHEMA)
+            .name("instructions").value(prompt).name("cases").beginArray()
+        cases.forEachIndexed { index,case ->
+            if(index%128==0) progress(index)
+            val t=case.track
+            val f=case.item.finding
+            json.beginObject().name("case").value(case.id).name("field").value(case.item.key.field)
+                .name("current").value(f.before).name("proposal").value(f.proposed)
+                .name("reason").value(f.reason).name("filename").value(t.filename)
+                .name("title").value(t.title).name("artist").value(t.artist).name("album").value(t.album)
+                .name("albumArtist").value(t.albumArtist).name("composer").value(t.composer)
+                .name("genre").value(t.genre).name("year")
+            if(t.yearIndexed && t.year>0) json.value(t.year.toLong()) else json.nullValue()
+            json.endObject()
         }
-        return output.put("cases", data).toString(2).also {
-            require(it.toByteArray(Charsets.UTF_8).size <= TagAiReviewPolicy.MAX_BYTES)
-        }
+        json.endArray().endObject().flush()
+        progress(cases.size)
     }
 
-    /** Bounded read, strict shape, no path/file references accepted. */
-    fun decode(input: InputStream): List<TagAiReviewPolicy.Decision> {
-        val bytes = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        while (true) {
-            val n = input.read(buffer)
-            if (n < 0) break
-            require(bytes.size() + n <= TagAiReviewPolicy.MAX_BYTES)
-            bytes.write(buffer, 0, n)
+    // Limit a single decision (including escaped strings), not the file.
+    // JsonReader can read ahead by one buffer. Reset only after a complete row.
+    private class Window(private val source:Reader):Reader() {
+        private var remaining=65536
+        fun resetWindow() { remaining=65536 }
+        override fun read(dst:CharArray,offset:Int,length:Int):Int {
+            require(remaining>0) { "Oversized decision" }
+            val n=source.read(dst,offset,minOf(length,remaining))
+            if(n>0) remaining-=n
+            return n
         }
-        val text = bytes.toByteArray().toString(Charsets.UTF_8)
-        val tokener = org.json.JSONTokener(text)
-        val obj = tokener.nextValue() as? JSONObject ?: error("Expected JSON object")
-        require(tokener.nextClean() == '\u0000')
-        require(obj.keys().asSequence().toSet() == setOf("schema", "decisions"))
-        require(obj.get("schema") == TagAiReviewPolicy.RESPONSE_SCHEMA)
-        val array = obj.getJSONArray("decisions")
-        require(array.length() <= TagAiReviewPolicy.MAX_CASES)
-        return (0 until array.length()).map { i ->
-            val row = array.getJSONObject(i)
-            require(row.keys().asSequence().toSet() == setOf("case", "action", "value", "reason"))
-            val value = row.get("value")
-            require(value === JSONObject.NULL || value is String)
-            TagAiReviewPolicy.Decision(row.get("case") as String, row.get("action") as String,
-                value as? String, row.get("reason") as String)
-        }
+        override fun close()=source.close()
     }
+
+    private fun JsonReader.stringValue():String {
+        require(peek()==JsonToken.STRING)
+        return nextString()
+    }
+
+    private fun decision(json:JsonReader):TagAiReviewPolicy.Decision {
+        var id:String?=null
+        var action:String?=null
+        var reason:String?=null
+        var value:String?=null
+        var hasValue=false
+        json.beginObject()
+        while(json.hasNext()) when(json.nextName()) {
+            "case" -> { require(id==null); id=json.stringValue().also { require(it.length<=128) } }
+            "action" -> { require(action==null); action=json.stringValue() }
+            "reason" -> { require(reason==null); reason=json.stringValue() }
+            "value" -> {
+                require(!hasValue)
+                hasValue=true
+                if(json.peek()==JsonToken.NULL) json.nextNull() else value=json.stringValue()
+            }
+            else -> error("Unexpected decision field")
+        }
+        json.endObject()
+        require(hasValue)
+        return TagAiReviewPolicy.Decision(requireNotNull(id),requireNotNull(action),value,requireNotNull(reason))
+    }
+
+    fun read(input:InputStream,cases:List<TagAiReviewPolicy.Case>,progress:(String,Int,Int)->Unit={_,_,_->}) =
+        TagAiReviewPolicy.resolveStream(cases,{ progress("Matching cases",it,cases.size) }) { accept ->
+            val window=Window(InputStreamReader(input,Charsets.UTF_8.newDecoder()))
+            val json=JsonReader(window).apply { strictness=Strictness.STRICT }
+            var schema=false
+            var decisions=false
+            var count=0
+            json.beginObject()
+            while(json.hasNext()) when(json.nextName()) {
+                "schema" -> {
+                    require(!schema && json.stringValue()==TagAiReviewPolicy.RESPONSE_SCHEMA)
+                    schema=true
+                }
+                "decisions" -> {
+                    require(!decisions)
+                    decisions=true
+                    json.beginArray()
+                    while(json.hasNext()) {
+                        if(count%128==0) progress("Reading decisions",count,0)
+                        accept(decision(json))
+                        window.resetWindow()
+                        count++
+                    }
+                    json.endArray()
+                }
+                else -> error("Unexpected response field")
+            }
+            json.endObject()
+            require(schema && decisions && json.peek()==JsonToken.END_DOCUMENT)
+            progress("Reading decisions",count,count)
+        }
 }
