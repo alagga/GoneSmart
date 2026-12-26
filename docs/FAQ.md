@@ -211,7 +211,7 @@ SoundCloud is a strong candidate for investigation in the 0.6 timeframe because 
 
 ## ID3 Tag Checker and Genre Checker
 
-**Does a scan edit files?** No. Both checks run locally. ID3 reviews metadata and Genre Checker focuses on genre. Safe changes are deterministic corrections. Needs review shows proposed corrections. No suggestion lists missing or unfamiliar genres with no proposed replacement. Removable tags flags promotional values. Selected counts files once. Swipe left to ignore the displayed findings and use Undo to restore them. Tap Set tags to write selected edits. Open Solved for verified history and file-level undo.
+**Does a scan edit files?** No. Both checks run locally. ID3 reviews metadata and Genre Checker focuses on genre. Safe changes are deterministic corrections. Needs review shows proposed corrections. No suggestion lists missing, placeholder or unusable genre values. Plausible custom genres are kept. Separately listed genres in your GMMP library can help identify possible splits for manual review. Removable tags flags promotional values. Selected counts files once. Swipe left to ignore the displayed findings and use Undo to restore them. Tap Set tags to write selected edits. Open Solved for verified history and file-level undo.
 
 **How do I use AI check?** Export the full scan as a ZIP or use JSON for Needs review. In Genre Checker this also includes No suggestion. Select eligible entries in either list to narrow the export. Share only with a trusted service. The export contains filenames and metadata, not audio. Import the response in the same checker and scan. Review AI solved before selecting changes. A keep decision leaves the file alone.
 

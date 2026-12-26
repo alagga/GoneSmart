@@ -106,7 +106,74 @@ internal object TagAuditGenrePolicy {
         it.isNotBlank() && !isMissing(it) && !isPromo(it) && !it.contains("://") && !it.contains("www.",true)
     }
 
-    fun inspect(track: TagAuditTrack): TagAuditFinding? {
+    private val placeholder=Regex("""(?i)^(?:unknown|unverified|unbekannt|unspecified|undefined|untagged|no genre|no style|n/a|n\.a\.|null|various|miscellaneous)(?:\s+(?:[\p{L}]+\s+)*(?:genre|style))?$""")
+    private val noise=Regex("""(?i)(?:\bspe+edy\s*edm\b|\bfree\s*download\b|\bupload(?:ed)?\s+by\b|\bofficial (?:video|audio)\b|[\p{L}\d.-]+\.(?:com|net|org|biz|ru|de|fm|info)\b|(?:^|\s)@|\b\d+\s*kbps\b|\.(?:mp3|flac|m4a)$)""")
+    private val shape=Regex("""[\p{L}\p{M}\p{N} &+.#'’!()‐–—/-]+""")
+
+    // This is a plausibility check, not an assertion about the musical style.
+    private fun plausible(value:String):Boolean {
+        if(value.length !in 1..96 || value.none(Char::isLetter) || isMissing(value) ||
+            placeholder.matches(value) || isPromo(value) || MetadataTextRules.linkMarker.containsMatchIn(value) ||
+            noise.containsMatchIn(value) || !shape.matches(value)) return false
+        if(value.first() in "&/-" || value.last() in "&/-" || "//" in value || "&&" in value) return false
+        var depth=0
+        for(ch in value) {
+            if(ch=='(') depth++
+            if(ch==')' && --depth<0) return false
+        }
+        return depth==0
+    }
+
+    // Built once per GMMP snapshot. A compound never proves its own components.
+    fun libraryStyles(tracks:List<TagAuditTrack>):Set<String> {
+        val styles=hashSetOf<String>()
+        for(t in tracks) for(part in t.genre.split(';')) {
+            val value=part.trim()
+            if(value.length in 1..96 && '/' !in value && ',' !in value)
+                styles.add(MetadataTextRules.key(value))
+        }
+        return styles
+    }
+
+    private fun inspectOpenList(raw:String,styles:Set<String>):TagAuditFinding? {
+        val normalized=mutableListOf<String>()
+        var review=false
+        fun unsure()=TagAuditFinding("Genre",raw,null,
+            "Missing, promotional or malformed genre text. Check the original value.",TagAuditConfidence.REVIEW)
+        for(part in raw.split(';')) {
+            val value=part.trim()
+            if(value.isBlank()) continue
+            if(isPromo(value) || isMissing(value) || placeholder.matches(value)) return unsure()
+            val known=tokens(value)
+            if(known!=null) {
+                normalized.addAll(known)
+                continue
+            }
+            if(',' in value || '/' in value) {
+                val pieces=value.split(',', '/').map(String::trim)
+                val separate=pieces.size in 2..12 && pieces.all { piece ->
+                    atom(piece)!=null || (plausible(piece) && MetadataTextRules.key(piece) in styles)
+                }
+                if(separate) {
+                    normalized.addAll(pieces)
+                    review=true
+                    continue
+                }
+                if(pieces.any { !plausible(it) } || ',' in value) return unsure()
+            }
+            if(!plausible(value)) return unsure()
+            normalized.add(value)
+        }
+        if(normalized.isEmpty()) return unsure()
+        val proposed=normalized.distinctBy(MetadataTextRules::key).joinToString("; ")
+        if(MetadataTextRules.same(raw,proposed)) return null
+        return if(review) TagAuditFinding("Genre",raw,proposed,
+            "These styles also occur separately. Check the split.",TagAuditConfidence.REVIEW)
+        else TagAuditFinding("Genre",raw,proposed,
+            "Normalize separators, known spellings and duplicates. Keep other styles.",TagAuditConfidence.CLEAR_TEXT)
+    }
+
+    fun inspect(track: TagAuditTrack, styles:Set<String> = emptySet()): TagAuditFinding? {
         val raw = track.genre
         if (isMissing(raw))
             return TagAuditFinding("Genre", raw, null, "Missing or non-specific genre", TagAuditConfidence.REVIEW)
@@ -128,10 +195,7 @@ internal object TagAuditGenrePolicy {
                 tokens(remaining.joinToString("; ")) else null
             if (cleaned != null) return TagAuditFinding("Genre", raw, cleaned.joinToString("; "),
                 "Remove explicit non-genre or promotional tokens; preserve recognized styles", TagAuditConfidence.CLEAR_TEXT)
-            val reason = if (isPromo(raw))
-                "Possible promotional genre value; find actual genre"
-            else "Unrecognized genre or mixed genre text; preserve until verified"
-            return TagAuditFinding("Genre", raw, null, reason, TagAuditConfidence.REVIEW)
+            return inspectOpenList(raw,styles)
         }
         val proposed = parsed.joinToString("; ")
         if (MetadataTextRules.same(raw, proposed)) return null

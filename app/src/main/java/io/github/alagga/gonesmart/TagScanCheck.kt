@@ -231,7 +231,7 @@ internal object TagScanCheck {
         }
     }
 
-    fun genreRow(track:TagAuditTrack)=Row(track,listOfNotNull(TagAuditGenrePolicy.inspect(track)),null)
+    fun genreRow(track:TagAuditTrack,styles:Set<String> = emptySet())=Row(track,listOfNotNull(TagAuditGenrePolicy.inspect(track,styles)),null)
 
     fun localRow(track:TagAuditTrack,artists:TagAuditArtistEvidence,recordings:TagAuditRecordingEvidence):Row {
         val local=TagAuditImportPolicy.inspect(track,artists)
@@ -259,6 +259,7 @@ internal object TagScanCheck {
                     emptyMap()
                 }
             }
+            val styles=if(genresOnly) TagAuditGenrePolicy.libraryStyles(tracks) else emptySet()
             val artists=if(genresOnly) null else TagAuditArtistEvidence(tracks)
             val recordings=groups?.get()
             val proofs=saved.get().let { all -> if(genresOnly) all.filterValues { "Genre" in it.fields } else all }
@@ -353,7 +354,7 @@ internal object TagScanCheck {
                 pool.submit<List<Row>> {
                     chunk.map { track ->
                         if(Thread.currentThread().isInterrupted) throw InterruptedException()
-                        if(genresOnly) genreRow(track) else localRow(track,checkNotNull(artists),checkNotNull(recordings))
+                        if(genresOnly) genreRow(track,styles) else localRow(track,checkNotNull(artists),checkNotNull(recordings))
                     }
                 }
             }

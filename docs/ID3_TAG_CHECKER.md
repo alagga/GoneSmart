@@ -1,5 +1,9 @@
 # ID3 Tag Checker — live GMMP review milestone
 
+## Local genre evidence (2026-12-26)
+
+A plausible label needs no vocabulary match. Preserve unlisted styles in semicolon lists. Continue checking placeholders, malformed text, promotional values, explicit aliases and duplicates. Build a read-only reference of separate styles once from the GMMP scan. Ambiguous splits supported by that reference require manual review, never automatic replacement. Both new-import paths use the same evidence. The compact exchange includes findings only. Full ZIP still includes clean tracks. A new scan refreshes saved findings.
+
 ## Genre filters and compact AI exchange (2026-12-26)
 
 Needs review and No suggestion are separate genre filters. Both feed the same compact AI review, including selected subsets. Preserve the v1 case identity for older exports. An uncertain genre stays in No suggestion and can be exported again. Missing genres still hold automatic edits and count in the new-import inbox. The ID3 metadata filter and full library ZIP are unchanged.

@@ -52,6 +52,7 @@ class TagImportWorker(context:Context,params:WorkerParameters):Worker(context,pa
                 return Result.success()
             }
             status(g,"Checking "+fresh.size+" new MP3s")
+            val styles=if(genreIds.isEmpty()) emptySet() else TagAuditGenrePolicy.libraryStyles(tracks)
             val artists=if(metadata.isEmpty()) null else TagAuditArtistEvidence(tracks)
             val recordings=if(metadata.isEmpty()) null else TagAuditRecordingEvidence(tracks)
             val batch=UUID.randomUUID().toString()
@@ -76,10 +77,14 @@ class TagImportWorker(context:Context,params:WorkerParameters):Worker(context,pa
                     val data=reply.getJSONObject(i)
                     check(data.getLong("song").toString()==t.key)
                     val raw=if(data.has("value")) data.getString("value") else null
-                    val inspected=if(t.key in metadata) TagScanCheck.reconcile(
+                    val base=if(t.key in metadata) TagScanCheck.reconcile(
                         TagScanCheck.localRow(t,checkNotNull(artists),checkNotNull(recordings)),
                         raw,data.optBoolean("legacy"),emptySet())
-                    else TagScanCheck.genreRow(t.copy(rawRemixer=raw))
+                    else TagScanCheck.genreRow(t.copy(rawRemixer=raw),styles)
+                    val inspected=if(t.key in metadata && t.key in genreIds)
+                        base.copy(findings=base.findings.filterNot { it.field=="Genre" }+
+                            listOfNotNull(TagAuditGenrePolicy.inspect(t,styles)))
+                    else base
                     // One verified transaction per song even when both checkers are enabled.
                     val row=inspected.copy(findings=inspected.findings.filter { f ->
                         val genre=f.field=="Genre"
