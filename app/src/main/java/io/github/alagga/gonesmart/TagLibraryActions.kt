@@ -353,7 +353,11 @@ internal class TagLibraryActions(
                         } else applied[edit.id.toString()]=if(nativeCase) {
                             val receipt=TagLedger.read(root,w.payload.getString("op"))
                             check(receipt.getLong("song")==edit.id && receipt.getString("state")=="verified")
-                            accepted+("Artist" to receipt.getString("verifiedArtist"))
+                            accepted.toMutableMap().apply {
+                                if(receipt.has("verifiedArtist")) put("Artist",receipt.getString("verifiedArtist"))
+                                if("Genre" in accepted) put("Genre",receipt.getJSONArray("after")
+                                    .getString(TagApplyPolicy.indexedFields.indexOf("Genre")))
+                            }
                         } else accepted
                     }
                     if(command=="library-recover" && state=="reverted") {
