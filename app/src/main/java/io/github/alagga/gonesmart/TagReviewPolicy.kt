@@ -68,7 +68,7 @@ internal object TagReviewPolicy {
             val category = when {
                 field !in fields -> Category.OPTIONAL
                 proposal.remove -> Category.REMOVABLE
-                proposal.proposed.isNullOrBlank() -> if (field == "Genre") Category.REVIEW else Category.MISSING
+                proposal.proposed.isNullOrBlank() -> Category.MISSING
                 proposal.confidence == TagAuditConfidence.CLEAR_TEXT && !conflict -> Category.SAFE
                 else -> Category.REVIEW
             }

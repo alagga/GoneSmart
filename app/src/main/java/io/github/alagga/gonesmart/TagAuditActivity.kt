@@ -71,7 +71,7 @@ class TagAuditActivity : AppCompatActivity() {
         }
         content.addView(clear)
         content.addView(skin.text("Only pure promotional text or links in the ${if(genreMode) "genre" else "album"} field qualify. Conflicts go to Needs review.",13f))
-        if(!inbox && count>0) content.addView(skin.button("Needs review ($count)",true) {
+        if(!inbox && count>0) content.addView(skin.button(if(genreMode) "Review new tracks ($count)" else "Needs review ($count)",true) {
             dialog.dismiss()
             startActivity(android.content.Intent(this,TagAuditActivity::class.java).putExtra("genres_only",genreMode).putExtra(TagImportStore.INBOX,true))
         })
@@ -228,7 +228,10 @@ class TagAuditActivity : AppCompatActivity() {
         lastPosition=data.position; lastOffset=data.offset
         setBusy(false)
         status.text="Saved review · ${rows.size} tracks. Scan again for library changes."
-        showResults(if(genreMode && data.category==TagReviewPolicy.Category.MISSING) TagReviewPolicy.Category.REVIEW else data.category)
+        showResults(if(genreMode && data.category==TagReviewPolicy.Category.REVIEW &&
+            rows.none { row -> row.items.any { activeCategory(it)==TagReviewPolicy.Category.REVIEW } } &&
+            rows.any { row -> row.items.any { activeCategory(it)==TagReviewPolicy.Category.MISSING } })
+            TagReviewPolicy.Category.MISSING else data.category)
         list.setSelectionFromTop(data.position,data.offset)
     }
     private fun resumeSaved() {
@@ -704,7 +707,7 @@ class TagAuditActivity : AppCompatActivity() {
 
     private fun chooseCategory() {
         val categories = TagReviewPolicy.Category.values().filter {
-            it != TagReviewPolicy.Category.TEST && (!genreMode || it !in setOf(TagReviewPolicy.Category.OPTIONAL,TagReviewPolicy.Category.MISSING)) && (!inbox || it != TagReviewPolicy.Category.AI_SOLVED) && (!inbox || (it!=TagReviewPolicy.Category.SAFE && it!=TagReviewPolicy.Category.REMOVABLE))
+            it != TagReviewPolicy.Category.TEST && (!genreMode || it != TagReviewPolicy.Category.OPTIONAL) && (!inbox || it != TagReviewPolicy.Category.AI_SOLVED) && (!inbox || (it!=TagReviewPolicy.Category.SAFE && it!=TagReviewPolicy.Category.REMOVABLE))
         }
         val totals = counts()
         CompanionDialogBuilder(this).setTitle("Filter tags")
@@ -760,6 +763,11 @@ class TagAuditActivity : AppCompatActivity() {
         summary.text = "${rows.size} tracks · ${totals[TagReviewPolicy.Category.SAFE] ?: 0} safe · ${totals[TagReviewPolicy.Category.REVIEW] ?: 0} to review"
         val solved = totals[TagReviewPolicy.Category.AI_SOLVED] ?: 0
         if(inbox) summary.text="${totals[TagReviewPolicy.Category.REVIEW] ?: 0} new tracks to review · Apply or ignore each suggestion"
+        if(genreMode) {
+            val missing=totals[TagReviewPolicy.Category.MISSING] ?: 0
+            if(inbox) summary.text="${totals[TagReviewPolicy.Category.REVIEW] ?: 0} to review · $missing without a suggestion"
+            else if(missing>0) summary.append(" · $missing without a suggestion")
+        }
         if(category==TagReviewPolicy.Category.IGNORED) summary.text="Manually ignored findings and unsupported formats"
         if(category==TagReviewPolicy.Category.SOLVED) summary.text="Tap a file for changes and undo"
         if (solved > 0) summary.append(" · $solved AI solved")
@@ -919,6 +927,8 @@ class TagAuditActivity : AppCompatActivity() {
         }
     }
 
+    private val aiScope get()=if(genreMode) "Needs review + No suggestion" else "Needs review"
+
     private fun aiCheck() {
         if(busy || rows.isEmpty() || inbox) return
         val content=LinearLayout(this).apply {
@@ -933,8 +943,8 @@ class TagAuditActivity : AppCompatActivity() {
             skin.button("Export ZIP",true) { dialog.dismiss(); confirmLibraryExport() },
             skin.button("Import answers") { dialog.dismiss(); libraryResponse.launch(arrayOf("*/*")) }
         ))
-        content.addView(skin.text("\nNeeds review",16f,LibraryToolUi.TEXT,true))
-        content.addView(skin.text("Export selected Needs review items, or all unresolved items if none are selected."))
+        content.addView(skin.text("\n$aiScope",16f,LibraryToolUi.TEXT,true))
+        content.addView(skin.text("Export selected items from this section, or all eligible items if none are selected."))
         content.addView(skin.buttonRow(
             skin.button("Export JSON") { dialog.dismiss(); exportAiReview() },
             skin.button("Import JSON") { dialog.dismiss(); pickAiResponse() }
@@ -1018,13 +1028,13 @@ class TagAuditActivity : AppCompatActivity() {
         val scope = if (cases.size == eligible.size) "All eligible findings" else "Selected findings"
         if (cases.isEmpty() || cases.size > TagAiReviewPolicy.MAX_CASES) {
             CompanionDialogBuilder(this).setTitle("Choose review findings")
-                .setMessage(if (cases.isEmpty()) "No unresolved Needs review findings are available for AI export."
+                .setMessage(if (cases.isEmpty()) "No unresolved findings in $aiScope are available for AI export."
                     else "Select at most " + TagAiReviewPolicy.MAX_CASES + " review findings for one AI export.")
                 .setPositiveButton("OK", null).show()
             return
         }
-        CompanionDialogBuilder(this).setTitle("Export ${cases.size} from Needs review?")
-            .setMessage("$scope from Needs review only. Other categories and manual drafts are excluded. The JSON includes a prompt, filenames and relevant tags. Share only with a trusted service. Import its response here to review the results in AI solved.")
+        CompanionDialogBuilder(this).setTitle("Export ${cases.size} from $aiScope?")
+            .setMessage("$scope from $aiScope only. Other categories and manual drafts are excluded. The JSON includes a prompt, filenames and relevant tags. Share only with a trusted service. Import its response here to review the results in AI solved.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Export") { _, _ ->
                 LibraryReviewExport.shareAiReview(this) { TagAiReviewJson.encode(cases) }
@@ -1053,11 +1063,15 @@ class TagAuditActivity : AppCompatActivity() {
                     val replacements = result.drafts.count { it.value != null }
                     val solved = result.drafts.count { it.solved }
                     val summary = "$solved AI solved ($replacements replacements, ${solved - replacements} keep). " +
-                        "${result.drafts.size - solved} uncertain findings remain in Needs review. ${result.rejected} unmatched or invalid."
+                        "${result.drafts.size - solved} uncertain findings remain in ${if(genreMode) "No suggestion" else "Needs review"}. ${result.rejected} unmatched or invalid."
                     report("AI review imported: " + summary)
                     status.text = summary
                     finishWork()
-                    showResults(if (solved > 0) TagReviewPolicy.Category.AI_SOLVED else TagReviewPolicy.Category.REVIEW)
+                    if(result.drafts.isNotEmpty()) showResults(when {
+                        solved > 0 -> TagReviewPolicy.Category.AI_SOLVED
+                        genreMode -> TagReviewPolicy.Category.MISSING
+                        else -> TagReviewPolicy.Category.REVIEW
+                    })
                     CompanionDialogBuilder(this).setTitle("AI review imported")
                         .setMessage(summary + " No tags were selected or written. Review the suggestions before choosing changes.")
                         .setPositiveButton("OK", null).show()
@@ -1107,8 +1121,8 @@ class TagAuditActivity : AppCompatActivity() {
                             val category = when {
                                 TagApplyPolicy.unsupportedFormat(row.track) || item.key in ignoredKeys -> "IGNORED"
                                 !mode && item.key.field !in fields -> "OPTIONAL"
-                                notes[item.key]?.solved == true -> TagReviewPolicy.Category.AI_SOLVED.name
-                                item.key in drafts || item.key in notes -> "REVIEW"
+                                item.key in notes -> notes.getValue(item.key).category.name
+                                item.key in drafts -> "REVIEW"
                                 else -> item.category.name
                             }
                             line(org.json.JSONObject().put("id", row.track.key)

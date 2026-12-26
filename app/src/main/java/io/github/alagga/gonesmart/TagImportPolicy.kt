@@ -32,7 +32,7 @@ internal object TagImportPolicy {
     }
 
     fun actionable(r:Row)=r.items.filter { !it.manualOnly && (it.key.field!="Genre" || r.findings.any { f -> f.field=="Genre" }) &&
-        (it.category==Category.REMOVABLE ||
+        (it.category==Category.REMOVABLE || TagAiReviewPolicy.missingGenre(it) ||
             it.key.field in fields && it.category in setOf(Category.REVIEW,Category.SAFE)) }
     fun automatic(r:Row,clearPromotions:Boolean=false):Map<String,String> {
         if(TagApplyPolicy.readOnlyReason(r.track)!=null || r.track.rawRemixer==null) return emptyMap()
