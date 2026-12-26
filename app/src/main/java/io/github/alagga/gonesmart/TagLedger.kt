@@ -62,7 +62,9 @@ internal object TagLedger {
         val afterRegion=region(record,true)
         if(record.has("rangeHash") || record.has("ranges")) require(beforeRegion==afterRegion)
         listOf("op","source","batch").forEach { id(record.getString(it)) }
-        require(record.getString("state") in setOf("pending","verified","reverted"))
+        require(record.getString("state") in setOf("pending","verified","reverted","archived"))
+        if(record.getString("state")=="archived")
+            require(record.getInt("step")==0 && record.getString("source")==record.getString("op"))
         require(record.getLong("song")>0 && record.getString("filename").length in 1..512)
         val fields=record.namesOf("fields")
         require(fields.isNotEmpty())

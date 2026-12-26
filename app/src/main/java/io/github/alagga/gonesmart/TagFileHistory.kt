@@ -7,13 +7,14 @@ import org.json.JSONObject
 /** Read-only projection of the companion's checked receipts. A display row
  * alone never authorizes undo. The host verifies the source and revision. */
 internal object TagFileHistory {
-    enum class Status { INTERRUPTED, ROLLED_BACK, AVAILABLE, RESTORED }
+    enum class Status { INTERRUPTED, ROLLED_BACK, AVAILABLE, RESTORED, ARCHIVED }
     data class Change(val base:JSONObject,val last:JSONObject,val events:List<JSONObject>) {
         val fields get()=last.namesOf("remaining")
         val pending get()=last.getString("state")=="pending"
         val available get()=last.getString("state")=="verified" && fields.isNotEmpty()
         val status get()=when {
             pending -> Status.INTERRUPTED
+            base.getString("state")=="archived" -> Status.ARCHIVED
             base.getString("state")=="reverted" -> Status.ROLLED_BACK
             available -> Status.AVAILABLE
             else -> Status.RESTORED

@@ -181,12 +181,43 @@ internal class TagLibraryHost(
             if(r.getString("state")=="pending") {
                 checkQueue(song,file)
                 check(pending.size==1) { "Multiple interrupted edits. Check backups." }
+                if(request.has("accept")) {
+                    val snapshot=interruptedSnapshot(r,file,before,true)
+                    val accept=request.getString("accept")
+                    if(accept=="preview") return snapshot.preview
+                    check(accept==snapshot.token) { "Tags changed since preview. Check again." }
+                    finish(root,r,snapshot.outcome.state)
+                    return snapshot.outcome.state
+                }
                 rollback(root,r,file,request)?.let { return it }
             }
             else publish(TagLedger.encode(r))
             return r.getString("state")
         }
-        check(pending.isEmpty()) { "Interrupted change. Open Undo history and recover it first." }
+        if(pending.isNotEmpty()) {
+            check(command=="library-apply" && !automatic && request.optBoolean("direct") &&
+                !request.has("restore") && !request.has("proof") && !request.has("checks") &&
+                !request.has("quickPreview") && pending.size==1) { "Check interrupted change in Undo history." }
+            check(!TagLedger.file(root,op).exists())
+            val edit=TagApplyJson.decode(request.getString("edit"),false).single()
+            check(edit.id==song && edit.filename==file.name &&
+                edit.digest==TagTestTransaction.hash(file.path.toByteArray())) { "Track changed. Scan again." }
+            val r=pending.single()
+            checkQueue(song,file)
+            val snapshot=interruptedSnapshot(r,file,before,false)
+            val done=snapshot.outcome==TagRetryPolicy.Outcome.APPLIED &&
+                edit.replacements.keys==r.namesOf("fields") && edit.replacements.all { (field,value) ->
+                    val i=indexed.indexOf(field)
+                    val indexedValue=if(i<0) value else before.values[i]
+                    indexedValue==value && r.getJSONObject("rawAfter").optString(field,"")==value
+                }
+            check(done || Host.matches(before.values,edit.indexed)) { "Indexed values changed. Scan again." }
+            finish(root,r,snapshot.outcome.state)
+            log("previous attempt closed="+snapshot.outcome.name+" alreadyCurrent="+done)
+            if(done) return "current"
+            // The new operation still performs every normal preflight and takes its own
+            // backup and peer snapshot. Never replay a previous payload.
+        }
         check(!TagLedger.file(root,op).exists()) { "Already processed. Check Undo history." }
         val initialStamp=file.lastModified()
         clock.mark("index")
@@ -527,6 +558,62 @@ internal class TagLibraryHost(
         publish(bytes)
         if(r.has("rangeHash") || r.has("ranges")) File(File(root,TagLedger.id(r.getString("op"))),"ranges.bin").delete()
         log("journal=$state")
+    }
+
+    private data class InterruptedSnapshot(val outcome:TagRetryPolicy.Outcome,val token:String,val preview:String)
+
+    private fun interruptedSnapshot(r:JSONObject,file:File,live:Index,explicit:Boolean):InterruptedSnapshot {
+        check(r.getInt("step")==0 && r.getString("source")==r.getString("op") &&
+            r.getString("path")==file.path && r.getLong("song")==live.id &&
+            r.getString("filename")==file.name && r.getString("state")=="pending") {
+            "Interrupted undo or changed identity. Use Recover in Undo history."
+        }
+        val j=journal(TagLedger.root(context).resolve(live.id.toString()),r,file)
+        check(j.dir.isDirectory) { "Missing transaction folder. Check Undo history." }
+        jobs.waitOutstanding(j,::log)
+        val original=baseline(r)
+        Host.verifyStats(j,original,live,::log)
+        val stamp=file.lastModified()
+        val mp3=Mp3Stream.open(file)
+        val region=TagLedger.region(r,false)
+        val hash=if(region==null) Mp3Stream.hash(file) else mp3.sourceRegion.hash(file)
+        val fields=r.namesOf("fields")
+        val fileBefore=hash==j.originalHash && (region==null || region==mp3.sourceRegion)
+        val fileAfter=hash==j.candidateHash && (region==null || TagLedger.region(r,true)==mp3.sourceRegion)
+        val albumSame=live.albumId==original.albumId && live.albumYear==original.albumYear && live.albumArt==original.albumArt
+        val peers=Host.peerHash(owner,original)
+        val outcome=TagRetryPolicy.decide(fileBefore,albumSame && Host.matches(live.values,original.values),
+            fileAfter,albumSame && Host.matches(live.values,r.values("after")),
+            peers==r.getString("peers"),fields==setOf("Genre"),explicit)
+            ?: error("File or index differs from the saved states. Use Recover in Undo history.")
+        if(outcome==TagRetryPolicy.Outcome.APPLIED) {
+            check(stamp==j.timestamp) { "File timestamp changed. Check Undo history." }
+            restoreBytes(mp3,r) // validate that the recorded undo still reconstructs the original
+        }
+        val current=Host.index(owner,file)
+        Host.verifyStats(j,original,current,::log)
+        check(current.copy(stats=live.stats)==live && Host.peerHash(owner,original)==peers &&
+            file.lastModified()==stamp && (if(region==null) Mp3Stream.hash(file) else mp3.sourceRegion.hash(file))==hash) {
+            "Track or album changed while checking. Retry."
+        }
+        if(!explicit) return InterruptedSnapshot(outcome,"","")
+        val token=TagTestTransaction.hash(JSONArray(listOf(r.getString("op"),hash,stamp,peers,
+            JSONArray(live.values),outcome.name)).toString().toByteArray())
+        val description=fields.joinToString("\n\n") { field ->
+            val old=r.getJSONObject("rawBefore").optString(field,"").ifBlank { "(empty)" }
+            val raw=mp3.display(TagUndoPatch.frames.getValue(field)).ifBlank { "(empty)" }
+            val index=indexed.indexOf(field)
+            val gmmp=if(index<0) "" else "\nGMMP · "+live.values[index].ifBlank { "(empty)" }
+            "$field\nOriginal MP3 · $old\nCurrent MP3 · $raw$gmmp"
+        }
+        val note=when(outcome) {
+            TagRetryPolicy.Outcome.ORIGINAL -> "Original state verified."
+            TagRetryPolicy.Outcome.APPLIED -> "Previous edit verified. Undo will be available."
+            TagRetryPolicy.Outcome.ARCHIVE -> "Other album entries differ. This attempt will be archived without an undo action."
+        }
+        val preview=JSONObject().put("token",token).put("message",description+"\n\n"+note).toString()
+        check(preview.length<=4096) { "Values too long to compare safely. Use Recover." }
+        return InterruptedSnapshot(outcome,token,preview)
     }
 
     private fun rollback(root:File,r:JSONObject,file:File,recovery:JSONObject?=null):String? {
