@@ -1,6 +1,7 @@
 package io.github.alagga.gonesmart
 
 import android.content.Context
+import io.github.alagga.gonesmart.TagBatchFailure.Phase
 import android.util.Log
 import io.github.alagga.gonesmart.TagLedger.namesOf
 import io.github.alagga.gonesmart.TagWriteTestHost as Host
@@ -122,20 +123,18 @@ internal class TagLibraryHost(
     private class IndexMismatch(message:String):IllegalStateException(message)
 
     fun run(command:String,raw:String):String {
-        var staging=false
+        var phase=Phase.PREPARING
         return try {
-            process(command,raw) { staging=true }
+            process(command,raw) { phase=it }
         } catch(e:Exception) {
-            log("$command failure="+diagnostic(e)+" staging="+staging)
-            // Exceptions escaping staging (including unconfirmed recovery) stop the batch.
-            if(command!="library-apply" || staging ||
-                (e !is IllegalArgumentException && e !is IllegalStateException)) throw e
-            "skipped:"+(e.message?.take(180)?.takeUnless { it=="Failed requirement." || it=="Check failed." }
-                ?: "Tag validation failed · "+diagnostic(e))
+            val detail=diagnostic(e)
+            val reply=TagBatchFailure.reply(command,phase,e,detail)
+            log("$command failure=$detail phase=$phase continuing="+(reply!=null))
+            reply ?: throw e
         }
     }
 
-    private fun process(command:String,raw:String,beginStaging:()->Unit):String {
+    private fun process(command:String,raw:String,phase:(Phase)->Unit):String {
         val clock=Timing()
         val request=JSONObject(raw)
         if(command=="library-inspect") return TagScanCheck.inspect(context,owner,request)
@@ -371,7 +370,7 @@ internal class TagLibraryHost(
             after.sourceRegion.audioBytes,after.sourceRegion.tail.toLong())))
         val inputRegion=TagLedger.region(r,false)
         val outputRegion=TagLedger.region(r,true)
-        beginStaging()
+        phase(Phase.STAGING)
         val j=journal(root,r,file)
         check(j.dir.mkdirs()) { "Cannot create local backup" }
         val ranges=if(hash!=candidateHash && absentFromQueue(song,file)) {
@@ -456,17 +455,17 @@ internal class TagLibraryHost(
             log("write stopped: "+e.javaClass.simpleName)
             if(!started) {
                 finish(root,r,"reverted")
+                phase(Phase.UNTOUCHED)
                 throw e
             }
             try { rollback(root,r,file) } catch(failure:Exception) {
                 log("rollback pending "+diagnostic(failure))
                 error("Verification incomplete. Check Undo history before retrying.")
             }
-            if(command=="library-apply" && e is IndexMismatch) {
-                log("batch continuing after verified rollback")
-                return "rolled-back:"+e.message+". Original restored and verified."
-            }
-            error("Change failed. Original file and index verified after rollback.")
+            // rollback only returns after byte, index, peer and receipt checks.
+            if(command!="library-apply") error("Change failed. Original file and index verified after rollback.")
+            phase(Phase.RESTORED)
+            throw e
         } finally { probe.close() }
         verifiedArtist?.let { r.put("verifiedArtist",it) }
         if(scanIdentity!=null && TagLedger.encode(r).size+128<TagLedger.LIMIT) r.put("scanIdentity",scanIdentity)

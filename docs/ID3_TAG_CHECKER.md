@@ -1,5 +1,9 @@
 # ID3 Tag Checker — live GMMP review milestone
 
+## Batch failures (2026-12-26)
+
+A file-level preparation failure such as a truncated MP3 can be skipped. After staging starts, advancing requires a confirmed untouched file with a closed receipt or a completed rollback including file, GMMP, peer and history checks. No automatic replay of ambiguous writes. Cancel, communication loss and unconfirmed recovery stop the run. Review reports → Export last write issues includes attempted and unattempted counts. For a stopped run inspect Undo history first, resolve any Interrupted entry, then review Selected files. Completed edits are removed from selection.
+
 ## Current workflow (2026-12-26)
 
 This supersedes historical Last.fm genre previews and combined automatic removal settings below. Genre scans skip artist and recording evidence and remixer prefetch. Old queued jobs are inert. Genre-only ZIP requests use gonesmart.genre.request.v1 and expect gonesmart.genre.changes.v1. Compact review includes unknown genres. Import checks share one transaction per song with separate opt-in inventories and inboxes. Genre automation must be enabled separately even if ID3 was already enabled. Review UI follows the shared English companion labels, dialog, swipe, history and Help patterns. Check both checker counts, dark theme and long labels on device when available. Diagnostics use existing scan metrics and aggregate import counts.
