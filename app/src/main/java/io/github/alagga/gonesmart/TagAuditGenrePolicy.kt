@@ -97,9 +97,13 @@ internal object TagAuditGenrePolicy {
     fun isMissing(value: String) = MetadataTextRules.missing(value) || key(value) in generic
     fun isRemovable(value: String): Boolean {
         val raw = value.trim()
-        if (isPromo(raw)) return true
+        if (';' !in raw && ',' !in raw && isPromo(raw)) return true
         val parts = raw.split(Regex("""\s*[;,]\s*""")).filter(String::isNotBlank)
         return parts.isNotEmpty() && parts.any(::isPromo) && parts.all { isPromo(it) || isMissing(it) }
+    }
+
+    fun validAiValue(value:String)=value.length in 1..4096 && value.split(';',',').all {
+        it.isNotBlank() && !isMissing(it) && !isPromo(it) && !it.contains("://") && !it.contains("www.",true)
     }
 
     fun inspect(track: TagAuditTrack): TagAuditFinding? {

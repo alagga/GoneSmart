@@ -110,7 +110,6 @@
 
         <!-- GMMP 4.2.1 may not resolve companion providers; explicit
              one-way fallback with bounded ordered-broadcast acknowledgments. -->
-        <receiver android:name=".OnlineCheckControl" android:exported="false" />
         <receiver
             android:name=".TagAuditResultReceiver"
             android:exported="true" />

@@ -21,6 +21,25 @@ class TagLibraryAiTest {
             parts.forEachIndexed { i,b -> zip.putNextEntry(ZipEntry("$i.json")); zip.write(b); zip.closeEntry() }
         }
     }.toByteArray()
+    @Test fun genreExchangeLimitsContextAndAcceptsOnlyGenreDrafts() {
+        val out=ByteArrayOutputStream()
+        ZipOutputStream(out).use { TagLibraryAi.export(listOf(row),it,true) {} }
+        ZipInputStream(out.toByteArray().inputStream()).use {
+            assertNotNull(it.nextEntry)
+            val root=JSONObject(String(it.readBytes()))
+            assertEquals("gonesmart.genre.request.v1",root.getString("schema"))
+            assertFalse(root.getJSONArray("tracks").getJSONObject(0).getJSONObject("tags").has("Remixer"))
+        }
+        val payload=response(change(),change("Genre","House"))
+        assertTrue(runCatching { TagLibraryAi.read(payload.inputStream(),session,true) }.isFailure)
+        val json=JSONObject(String(payload)).put("schema",TagLibraryAi.GENRE_RESPONSE)
+        val result=TagLibraryAi.read(json.toString().byteInputStream(),session,true)
+        assertEquals(1,result.skipped)
+        assertEquals("Genre",result.snapshot.ai.keys.single().field)
+        assertTrue(result.snapshot.selected.isEmpty())
+        assertFalse(TagAuditGenrePolicy.validAiValue("House; www.example.com"))
+    }
+
     @Test fun exportAllBeyondFindingsLimitWithoutPaths() {
         val out=ByteArrayOutputStream()
         val rows=List(2001) { row.copy(track=t.copy(key=(it+1).toString())) }

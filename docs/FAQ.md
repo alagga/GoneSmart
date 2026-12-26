@@ -231,3 +231,11 @@ It is a playful estimate based on your most-played eligible five-year release er
 
 No Wrapped data is sent to recommendation providers or a GoneSmart cloud service. Snapshots are kept in private app storage, though Android-managed backups/device transfers may include them. Sharing a card sends the selected image to the destination you choose. The Binder fallback authenticates caller UID independently of Android's broadcast sender APIs; see [the feature documentation](GMMP_WRAPPED.md).
 
+
+## ID3 Tag Checker and Genre Checker
+
+**Does a scan edit files?** No. Both checks run locally. ID3 reviews metadata and Genre Checker focuses on genre. Safe changes are deterministic corrections. Needs review includes missing and unfamiliar styles. Removable tags flags promotional values. Selected counts files once. Swipe left to ignore the displayed findings and use Undo to restore them. Tap Set tags to write selected edits. Open Solved for verified history and file-level undo.
+
+**How do I use AI check?** Export the full scan as a ZIP or use JSON for Needs review. Share only with a trusted service. The export contains filenames and metadata, not audio. Import the response in the same checker and scan. Review AI solved before selecting changes. A keep decision leaves the file alone.
+
+**Can I check only new music?** Enable New imports in each checker you want to use. The initial list excludes existing music. After a GMMP scan, new writable MP3s qualify for Safe changes. Automatically apply “Removable tags” also allows clearing promotional album text in ID3 or promotional genres in Genre Checker. A doubtful change holds the file for review. The counts on the two cards open separate lists. Use Check for new imports now if a scan event was missed.

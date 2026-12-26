@@ -5,7 +5,7 @@ import io.github.alagga.gonesmart.TagReviewSession.Row
 import io.github.alagga.gonesmart.TagReviewSession.Snapshot
 
 internal object TagImportPolicy {
-    val fields=TagApplyPolicy.fields.filterNot { it=="Genre" }.toSet()
+    val fields=TagApplyPolicy.fields.toSet()
 
     // Both identifiers must be new. A re-index can change an ID, a move can change a path.
     fun fresh(tracks:List<TagAuditTrack>,ids:Set<String>,paths:Set<String>):List<TagAuditTrack> {
@@ -26,7 +26,12 @@ internal object TagImportPolicy {
         }
     }
 
-    fun actionable(r:Row)=r.items.filter { !it.manualOnly &&
+    fun safeGenre(before:String,value:String):Boolean {
+        val proposal=TagAuditGenrePolicy.inspect(TagAuditTrack("","","","","",before)) ?: return false
+        return !proposal.remove && proposal.confidence==TagAuditConfidence.CLEAR_TEXT && proposal.proposed==value
+    }
+
+    fun actionable(r:Row)=r.items.filter { !it.manualOnly && (it.key.field!="Genre" || r.findings.any { f -> f.field=="Genre" }) &&
         (it.category==Category.REMOVABLE ||
             it.key.field in fields && it.category in setOf(Category.REVIEW,Category.SAFE)) }
     fun automatic(r:Row,clearPromotions:Boolean=false):Map<String,String> {
@@ -42,7 +47,8 @@ internal object TagImportPolicy {
                 }
                 if(!clearPromotions || !f.remove || f.proposed!="" || f.before!=current ||
                     !removable(item.key.field,current)) return emptyMap()
-            } else if(item.category!=Category.SAFE || f.remove || f.proposed.isNullOrBlank() ||
+            } else if(item.key.field=="Genre" && !safeGenre(r.track.genre,f.proposed.orEmpty())) return emptyMap()
+            else if(item.category!=Category.SAFE || f.remove || f.proposed.isNullOrBlank() ||
                 f.confidence!=TagAuditConfidence.CLEAR_TEXT) return emptyMap()
         }
         return items.associate { it.key.field to checkNotNull(it.finding.proposed) }

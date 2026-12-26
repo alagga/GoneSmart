@@ -99,9 +99,9 @@ internal object LibraryReviewExport {
             zip.closeEntry()
         }
 
-    fun shareLibrary(activity:AppCompatActivity,rows:List<TagReviewSession.Row>) =
-        shareZip(activity,"ai-library") { zip,op ->
-            TagLibraryAi.export(rows,zip) { n -> op.await(); op.progress("Export AI library",n,rows.size) }
+    fun shareLibrary(activity:AppCompatActivity,rows:List<TagReviewSession.Row>,genreOnly:Boolean=false) =
+        shareZip(activity,if(genreOnly) "ai-genres" else "ai-library") { zip,op ->
+            TagLibraryAi.export(rows,zip,genreOnly) { n -> op.await(); op.progress("Export AI library",n,rows.size) }
         }
 
     private fun shareZip(activity:AppCompatActivity,name:String,writeZip:(ZipOutputStream,LibraryOperation)->Unit) {

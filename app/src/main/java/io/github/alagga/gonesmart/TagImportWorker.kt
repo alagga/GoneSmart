@@ -13,19 +13,26 @@ class TagImportWorker(context:Context,params:WorkerParameters):Worker(context,pa
     companion object {
         private const val NAME="gonesmart_new_mp3s"
         fun schedule(c:Context,delay:Long=8) {
-            val g=TagImportStore.generation(c) ?: return
+            val g=TagImportStore.generation(c).orEmpty()
+            val genres=TagImportStore.generation(c,true).orEmpty()
+            if(g.isEmpty() && genres.isEmpty()) return
             val request=OneTimeWorkRequest.Builder(TagImportWorker::class.java)
-                .setInputData(workDataOf("generation" to g)).setInitialDelay(delay,TimeUnit.SECONDS)
+                .setInputData(workDataOf("generation" to g,"genres" to genres)).setInitialDelay(delay,TimeUnit.SECONDS)
                 .setBackoffCriteria(BackoffPolicy.LINEAR,15,TimeUnit.SECONDS).build()
             WorkManager.getInstance(c).enqueueUniqueWork(NAME,ExistingWorkPolicy.APPEND_OR_REPLACE,request)
         }
     }
 
     private val app get()=applicationContext
-    private fun active(g:String)=!isStopped && TagImportStore.generation(app)==g
+    private val genres get()=inputData.getString("genres").orEmpty()
+    private fun active(g:String)=!isStopped && TagImportStore.generation(app).orEmpty()==g &&
+        TagImportStore.generation(app,true).orEmpty()==genres
     private fun idle()=LibraryOperation.jobs.isEmpty()
     private fun status(g:String,line:String) {
-        if(active(g)) TagImportStore.prefs(app).edit().putString(TagImportStore.STATUS,line).apply()
+        if(active(g)) for(mode in listOf(false,true)) {
+            if(TagImportStore.generation(app,mode)!=null)
+                TagImportStore.prefs(app,mode).edit().putString(TagImportStore.STATUS,line).apply()
+        }
         android.util.Log.i("GoneSmart","TagImport | "+line)
     }
 
@@ -35,14 +42,18 @@ class TagImportWorker(context:Context,params:WorkerParameters):Worker(context,pa
         try {
             if(!idle()) return Result.retry()
             val tracks=TagAuditLiveLibrary.request(app)
-            val fresh=TagImportStore.pending(app,g,tracks)
+            fun pending(epoch:String,genre:Boolean)=if(epoch.isEmpty()) emptySet<String>()
+                else TagImportStore.pending(app,epoch,tracks,genre).mapTo(hashSetOf()) { it.key }
+            val metadata=pending(g,false)
+            val genreIds=pending(genres,true)
+            val fresh=tracks.filter { it.key in metadata || it.key in genreIds }
             if(fresh.isEmpty()) {
                 status(g,"Watching for new MP3s")
                 return Result.success()
             }
             status(g,"Checking "+fresh.size+" new MP3s")
-            val artists=TagAuditArtistEvidence(tracks)
-            val recordings=TagAuditRecordingEvidence(tracks)
+            val artists=if(metadata.isEmpty()) null else TagAuditArtistEvidence(tracks)
+            val recordings=if(metadata.isEmpty()) null else TagAuditRecordingEvidence(tracks)
             val batch=UUID.randomUUID().toString()
             var written=0
             var reviews=0
@@ -65,21 +76,32 @@ class TagImportWorker(context:Context,params:WorkerParameters):Worker(context,pa
                     val data=reply.getJSONObject(i)
                     check(data.getLong("song").toString()==t.key)
                     val raw=if(data.has("value")) data.getString("value") else null
-                    val inspected=TagScanCheck.reconcile(TagScanCheck.localRow(t,artists,recordings),
+                    val inspected=if(t.key in metadata) TagScanCheck.reconcile(
+                        TagScanCheck.localRow(t,checkNotNull(artists),checkNotNull(recordings)),
                         raw,data.optBoolean("legacy"),emptySet())
-                    val clear=TagImportStore.clearPromotions(app)
-                    val row=if(!clear && inspected.findings.any { it.remove })
-                        inspected.copy(findings=inspected.findings.filterNot { it.remove }) else inspected
+                    else TagScanCheck.genreRow(t.copy(rawRemixer=raw))
+                    // One verified transaction per song even when both checkers are enabled.
+                    val row=inspected.copy(findings=inspected.findings.filter { f ->
+                        val genre=f.field=="Genre"
+                        (if(genre) t.key in genreIds else t.key in metadata) &&
+                            (!f.remove || TagImportStore.clearPromotions(app,genre))
+                    })
                     val actionable=TagImportPolicy.actionable(row)
                     if(actionable.isNotEmpty()) {
-                        val changes=TagImportPolicy.automatic(row,clear)
-                        if(changes.isNotEmpty() && active(g) && applyAutomatic(row,changes,batch)) written++
+                        val changes=TagImportPolicy.automatic(row,true)
+                        if(!active(g)) return Result.success()
+                        if(changes.isNotEmpty() && applyAutomatic(row,changes,batch)) written++
                         else {
-                            TagImportStore.enqueue(app,row)
+                            for(mode in actionable.map { it.key.field=="Genre" }.distinct()) {
+                                TagImportStore.enqueue(app,row.copy(findings=row.findings.filter {
+                                    (it.field=="Genre")==mode
+                                }),mode)
+                            }
                             reviews++
                         }
                     }
-                    TagImportStore.mark(app,g,t)
+                    if(t.key in metadata) TagImportStore.mark(app,g,t)
+                    if(t.key in genreIds) TagImportStore.mark(app,genres,t,true)
                 }
             }
             status(g,"${fresh.size} checked · $written updated · $reviews for review")

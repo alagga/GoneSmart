@@ -11,6 +11,20 @@ class TagImportPolicyTest {
     private val review=TagAuditFinding("Title","Title","Better title","Check",TagAuditConfidence.REVIEW)
     private val row=Row(t,listOf(safe),null)
 
+    @Test fun genreNormalizationRequiresExactLocalEvidence() {
+        val duplicate=TagScanCheck.genreRow(t.copy(genre="House; House"))
+        assertEquals(mapOf("Genre" to "House"),TagImportPolicy.automatic(duplicate))
+        assertFalse(TagImportPolicy.safeGenre("House; House","Pop"))
+        val mixed=TagScanCheck.genreRow(t.copy(genre="www.example.com;House"))
+        assertEquals(mapOf("Genre" to "House"),TagImportPolicy.automatic(mixed,true))
+        for(value in listOf("", "Unknown private style")) {
+            val uncertain=TagScanCheck.genreRow(t.copy(genre=value))
+            assertEquals(TagReviewPolicy.Category.REVIEW,TagImportPolicy.actionable(uncertain).single().category)
+            assertTrue(TagImportPolicy.automatic(uncertain.copy(findings=uncertain.findings+safe),true).isEmpty())
+            assertEquals(mapOf("Artist" to "Artist; Guest"),TagImportPolicy.automatic(uncertain.copy(findings=listOf(safe))))
+        }
+    }
+
     @Test fun onlyNewUniqueMp3PathsAndIds() {
         val known=t.copy(key="6",testWriteProof="old")
         val ids=setOf(known.key)
