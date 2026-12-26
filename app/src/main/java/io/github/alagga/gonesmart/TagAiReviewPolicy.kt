@@ -54,6 +54,7 @@ internal object TagAiReviewPolicy {
                 "replace" -> {
                     val value = decision.value?.let { TagReviewPolicy.manualValue(case.item.key.field, it) }
                         ?.takeIf { it != case.item.finding.before && it.none { ch -> ch.isISOControl() } } ?: return@mapNotNull null
+                    if(case.item.key.field=="Genre" && !TagAuditGenrePolicy.validAiValue(value)) return@mapNotNull null
                     Draft(case.item.key, value, "AI suggestion: " + note, solved = true)
                 }
                 "keep", "uncertain" -> {

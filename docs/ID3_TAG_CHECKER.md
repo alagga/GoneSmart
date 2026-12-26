@@ -1,5 +1,10 @@
 # ID3 Tag Checker — live GMMP review milestone
 
+## Current workflow (2026-12-26)
+
+This supersedes historical Last.fm genre previews and combined automatic removal settings below. Genre scans skip artist and recording evidence and remixer prefetch. Old queued jobs are inert. Genre-only ZIP requests use gonesmart.genre.request.v1 and expect gonesmart.genre.changes.v1. Compact review includes unknown genres. Import checks share one transaction per song with separate opt-in inventories and inboxes. Genre automation must be enabled separately even if ID3 was already enabled. Review UI follows the shared English companion labels, dialog, swipe, history and Help patterns. Check both checker counts, dark theme and long labels on device when available. Diagnostics use existing scan metrics and aggregate import counts.
+
+
 ## Swipe to ignore
 
 Swipe a result card left to ignore the findings shown on it. The Undo action restores them and their original selection. Other fields, AI notes and drafts are preserved. No file is written. Solved history and Ignored are excluded.

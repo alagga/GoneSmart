@@ -254,7 +254,8 @@ internal class TagLibraryHost(
                     if(value.isEmpty()) {
                         val index=indexed.indexOf(field)
                         index>=0 && TagImportPolicy.removable(field,before.values[index])
-                    } else field in TagImportPolicy.fields && value.isNotBlank()
+                    } else if(field=="Genre") TagImportPolicy.safeGenre(before.values[indexed.indexOf(field)],value)
+                    else field in TagImportPolicy.fields && value.isNotBlank()
                 }) { "Review automatic tag selection" }
                 check(old.display("TPE4")==request.getString("remixerBefore")) { "Remixer changed since import" }
             }

@@ -1,5 +1,10 @@
 # Music library maintenance — implementation contract and continuation handoff
 
+## Current workflow (2026-12-26)
+
+This supersedes historical Last.fm genre previews and combined automatic removal settings below. Genre scans skip artist and recording evidence and remixer prefetch. Old queued jobs are inert. Genre-only ZIP requests use gonesmart.genre.request.v1 and expect gonesmart.genre.changes.v1. Compact review includes unknown genres. Import checks share one transaction per song with separate opt-in inventories and inboxes. Genre automation must be enabled separately even if ID3 was already enabled. Review UI follows the shared English companion labels, dialog, swipe, history and Help patterns. Check both checker counts, dark theme and long labels on device when available. Diagnostics use existing scan metrics and aggregate import counts.
+
+
 ## 2026-12-26 · Swipe to ignore
 
 Keep horizontal gestures scoped to review results. Ignore visible field keys only, including AI keep decisions. Retain drafts and notes, clear affected selections, and restore the previous selection on Undo. Never route gestures to the writer. Keep vertical scrolling, checkbox taps, history and ignored rows independent. The import checkbox uses the Removable tags category label.

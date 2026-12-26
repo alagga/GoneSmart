@@ -33,14 +33,14 @@ class TagAuditActivity : AppCompatActivity() {
     private var busy = false
     private lateinit var panel:LibraryPanel
     private val pendingScan get()=getSharedPreferences("library-resume",MODE_PRIVATE)
-    private val inbox by lazy { !genreMode && intent.getBooleanExtra(TagImportStore.INBOX,false) }
+    private val inbox by lazy { intent.getBooleanExtra(TagImportStore.INBOX,false) }
     private var openedImports=emptySet<String>()
     private var importsMenu:android.view.MenuItem?=null
     private var autoButton:MaterialButton?=null
     private val importsListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,_ -> refreshImports() }
     private fun refreshImports() {
-        val n=TagImportStore.count(this)
-        val state=if(TagImportStore.generation(this)==null) "Off" else "On"
+        val n=TagImportStore.count(this,genreMode)
+        val state=if(TagImportStore.generation(this,genreMode)==null) "Off" else "On"
         importsMenu?.title="New imports · $state"+if(n>0) " · $n to review" else ""
         autoButton?.apply {
             text=if(n==0) "New imports · $state" else "New imports · $n to review"
@@ -50,30 +50,30 @@ class TagAuditActivity : AppCompatActivity() {
     }
     private fun importsDialog() {
         if(busy) return
-        val on=TagImportStore.generation(this)!=null
-        val count=TagImportStore.count(this)
+        val on=TagImportStore.generation(this,genreMode)!=null
+        val count=TagImportStore.count(this,genreMode)
         val content=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(skin.dp(20),skin.dp(6),skin.dp(20),skin.dp(8))
         }
         val dialog=CompanionDialogBuilder(this).setTitle("New imports")
             .setView(ScrollView(this).apply { addView(content) }).setNegativeButton("Close",null).create()
-        content.addView(skin.text(if(on) TagImportStore.prefs(this).getString(TagImportStore.STATUS,null).orEmpty()
+        content.addView(skin.text(if(on) TagImportStore.prefs(this,genreMode).getString(TagImportStore.STATUS,null).orEmpty()
             else "Automatic checks are off",15f,LibraryToolUi.TEXT,true))
-        content.addView(skin.text("Write Safe changes to new MP3s after GMMP scans. Tracks needing review stay unchanged. Undo is available in history. Existing tracks are excluded when you enable this."))
+        content.addView(skin.text((if(genreMode) "Check genres only. " else "Check metadata except genres. ")+"Write Safe changes to new MP3s after GMMP scans. Tracks needing review stay unchanged. Undo is available in history. Existing tracks are excluded when you enable this."))
         val clear=android.widget.CheckBox(this).apply {
             text="Automatically apply “${TagReviewPolicy.Category.REMOVABLE.label}”"
             setTextColor(LibraryToolUi.TEXT)
-            isChecked=TagImportStore.prefs(this@TagAuditActivity).getBoolean(TagImportStore.CLEAR,!on)
+            isChecked=TagImportStore.prefs(this@TagAuditActivity,genreMode).getBoolean(TagImportStore.CLEAR,!on)
             if(on) setOnCheckedChangeListener { _,checked ->
-                TagImportStore.prefs(this@TagAuditActivity).edit().putBoolean(TagImportStore.CLEAR,checked).apply()
+                TagImportStore.prefs(this@TagAuditActivity,genreMode).edit().putBoolean(TagImportStore.CLEAR,checked).apply()
             }
         }
         content.addView(clear)
-        content.addView(skin.text("Only album and genre fields containing pure promotional text or links qualify. Conflicts go to Needs review.",13f))
+        content.addView(skin.text("Only pure promotional text or links in the ${if(genreMode) "genre" else "album"} field qualify. Conflicts go to Needs review.",13f))
         if(!inbox && count>0) content.addView(skin.button("Needs review ($count)",true) {
             dialog.dismiss()
-            startActivity(android.content.Intent(this,TagAuditActivity::class.java).putExtra(TagImportStore.INBOX,true))
+            startActivity(android.content.Intent(this,TagAuditActivity::class.java).putExtra("genres_only",genreMode).putExtra(TagImportStore.INBOX,true))
         })
         if(on) content.addView(skin.button("Check for new imports now") {
             dialog.dismiss()
@@ -82,22 +82,24 @@ class TagAuditActivity : AppCompatActivity() {
         })
         content.addView(skin.button(if(on) "Turn off" else "Enable automatic writes",!on) {
             dialog.dismiss()
-            if(on) TagImportStore.disable(applicationContext) else enableImports(clear.isChecked)
+            if(on) TagImportStore.disable(applicationContext,genreMode) else enableImports(clear.isChecked)
         })
         dialog.show()
     }
     private fun enableImports(clearPromotions:Boolean) {
         val token=begin("Recording existing tracks…")
         requestProgressPermission()
-        val op=panel.begin("Set up new imports",false) { cancelWork() }
+        val op=panel.begin("Set up new imports",genreMode) { cancelWork() }
         task=worker.submit {
             val result=runCatching {
                 val tracks=TagAuditLiveLibrary.request(applicationContext) { label,n,total ->
                     op.progress(label,n,total)
                 }
                 op.await()
-                TagImportStore.enable(applicationContext,tracks,clearPromotions)
-                GoneSmartSettingsRepository(applicationContext).setString(TagImportStore.TOKEN,checkNotNull(TagImportStore.generation(applicationContext)))
+                TagImportStore.enable(applicationContext,tracks,clearPromotions,genreMode)
+                val signal=checkNotNull(TagImportStore.generation(applicationContext,genreMode))
+                TagImportStore.prefs(applicationContext).edit().putString(TagImportStore.TOKEN,signal).apply()
+                GoneSmartSettingsRepository(applicationContext).setString(TagImportStore.TOKEN,signal)
                 tracks.size
             }
             post(token) {
@@ -130,10 +132,7 @@ class TagAuditActivity : AppCompatActivity() {
     private val manual = mutableMapOf<TagReviewPolicy.Key, String>()
     private val aiDrafts = mutableMapOf<TagReviewPolicy.Key, TagAiReviewPolicy.Draft>()
     private var genreBaseRows = emptyList<Row>()
-    private val genreStore by lazy { GenreAuditStore.get(applicationContext) }
     private val auditTitle get() = if (genreMode) "Genre Checker" else "ID3 Tag Checker"
-    private val onlineTitle get() = if (genreMode) "Online genre check" else "AI check"
-    private val providerName get() = if (genreMode) "Last.fm" else "AI check"
     private val lookupOutcomes = mutableMapOf<String, String>()
     private var category = TagReviewPolicy.Category.SAFE
     private var genreMode = false
@@ -157,7 +156,7 @@ class TagAuditActivity : AppCompatActivity() {
     private lateinit var empty: TextView
     private lateinit var scan: MaterialButton
     private lateinit var genreScan: MaterialButton
-    private lateinit var onlineControl: MaterialButton
+    private lateinit var aiButton: MaterialButton
     private lateinit var fieldButton: MaterialButton
     private lateinit var openResults: MaterialButton
     private lateinit var categoryButton: MaterialButton
@@ -168,23 +167,10 @@ class TagAuditActivity : AppCompatActivity() {
     private lateinit var genres: MaterialButton
     private lateinit var cancel: MaterialButton
     private lateinit var progress: LinearProgressIndicator
-    private lateinit var onlineSetupStatus: TextView
-    private lateinit var onlineResultsStatus: TextView
-    private lateinit var onlineSetupProgress: LinearProgressIndicator
-    private lateinit var onlineResultsProgress: LinearProgressIndicator
-    private val onlineHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val onlinePoll = object : Runnable {
-        override fun run() {
-            if (isFinishing || isDestroyed) return
-            if (!busy) updateOnlineStatus()
-            onlineHandler.postDelayed(this,2000)
-        }
-    }
+    private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val notificationPermission = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted && genreMode) OnlineAuditNotification.update(applicationContext,false)
-    }
+    ) { }
 
     private val savedReview by lazy {
         java.io.File(noBackupFilesDir,if(genreMode) "genre-review-v1.bin" else "metadata-review-v1.bin")
@@ -209,7 +195,7 @@ class TagAuditActivity : AppCompatActivity() {
             val opened=openedImports
             val app=applicationContext
             saves.execute {
-                runCatching { TagImportStore.save(app,data,opened) }.onFailure {
+                runCatching { TagImportStore.save(app,data,opened,genreMode) }.onFailure {
                     android.util.Log.w("GoneSmart","TagImport | could not save review")
                 }
             }
@@ -226,7 +212,11 @@ class TagAuditActivity : AppCompatActivity() {
             } }
         }
     }
-    private fun restore(data:TagReviewSession.Snapshot) {
+    private fun restore(saved:TagReviewSession.Snapshot) {
+        val data=if(genreMode && saved.outcomes.isNotEmpty()) {
+            val local=saved.base.map { TagScanCheck.genreRow(it.track).copy(written=it.written.intersect(setOf("Genre"))) }
+            saved.copy(rows=local,base=local,selected=emptySet(),outcomes=emptyMap(),summary="",category=TagReviewPolicy.Category.REVIEW)
+        } else saved
         rows=data.rows; genreBaseRows=data.base; chosenFields=data.chosen
         selected.clear(); selected.addAll(data.selected.filterNot { it.track in readOnly })
         manual.clear(); manual.putAll(data.manual)
@@ -237,15 +227,15 @@ class TagAuditActivity : AppCompatActivity() {
         lastPosition=data.position; lastOffset=data.offset
         setBusy(false)
         status.text="Saved review · ${rows.size} tracks. Scan again for library changes."
-        showResults(data.category)
+        showResults(if(genreMode && data.category==TagReviewPolicy.Category.MISSING) TagReviewPolicy.Category.REVIEW else data.category)
         list.setSelectionFromTop(data.position,data.offset)
     }
-    private fun resumeSaved(online:Boolean) {
+    private fun resumeSaved() {
         val token=begin("Opening saved review…")
         cancel.visibility=View.GONE
         val file=savedReview
         saves.execute {
-            val result=runCatching { if(inbox) TagImportStore.load(applicationContext) else if(file.exists()) TagReviewSession.load(file) else null }
+            val result=runCatching { if(inbox) TagImportStore.load(applicationContext,genreMode) else if(file.exists()) TagReviewSession.load(file) else null }
             post(token) {
                 val data=result.getOrNull()
                 if(data!=null) {
@@ -255,7 +245,6 @@ class TagAuditActivity : AppCompatActivity() {
                     setBusy(false)
                     status.text=if(result.isFailure) "Saved review unavailable. Start a fresh scan." else "Ready to scan"
                 }
-                if(online) lookupGenres()
             }
         }
     }
@@ -293,7 +282,7 @@ class TagAuditActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         genreMode = intent.getBooleanExtra("genres_only",false)
-        if(!genreMode) GenreAuditWorker.retireMetadata(applicationContext)
+        GenreAuditWorker.retire(applicationContext)
         screen = skin.root(auditTitle) { navigateBack() }
         toolbar = screen.getChildAt(0) as MaterialToolbar
         toolbar.menu.clear()
@@ -302,7 +291,7 @@ class TagAuditActivity : AppCompatActivity() {
         val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scanOptions=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         controls.addView(scanOptions)
-        scanOptions.addView(skin.text(if(genreMode) "Genres" else "Local scan", 22f, LibraryToolUi.TEXT, true))
+        scanOptions.addView(skin.text("Local scan", 22f, LibraryToolUi.TEXT, true))
         scanOptions.addView(skin.text("Scan the current library and review suggestions before applying changes."))
         fieldButton = skin.button("Tag fields") { chooseFields() }
         scanOptions.addView(fieldButton)
@@ -313,18 +302,14 @@ class TagAuditActivity : AppCompatActivity() {
         scanOptions.addView(genreScan)
         scan.visibility = if (genreMode) View.GONE else View.VISIBLE
         genreScan.visibility = if (genreMode) View.VISIBLE else View.GONE
-        onlineControl = skin.button(onlineTitle) { lookupGenres() }
-        controls.addView(onlineControl)
-        if(!genreMode && !inbox) {
+        aiButton = skin.button("AI check") { aiCheck() }
+        controls.addView(aiButton)
+        if(!inbox) {
             val imports=skin.button("New imports") { importsDialog() }
             controls.addView(imports)
             autoButton=imports
         }
         if(inbox) scanOptions.visibility=View.GONE 
-        onlineSetupStatus = skin.text(size=13f)
-        controls.addView(onlineSetupStatus)
-        onlineSetupProgress = skin.progress()
-        controls.addView(onlineSetupProgress)
         status = skin.text("Ready to scan", 14f, LibraryToolUi.TEXT, true)
         controls.addView(status)
         progress = skin.progress()
@@ -397,7 +382,7 @@ class TagAuditActivity : AppCompatActivity() {
             setBusy(false)
             if(rows.isNotEmpty()) showResults()
         })
-        if(!genreMode) importsMenu=toolbar.menu.add("New imports").setOnMenuItemClickListener { importsDialog(); true }
+        importsMenu=toolbar.menu.add("New imports").setOnMenuItemClickListener { importsDialog(); true }
         toolbar.menu.add("Undo history").setOnMenuItemClickListener { libraryActions.history(); true }
         toolbar.menu.add("Tag backups").setOnMenuItemClickListener { libraryActions.archive(); true }
         if(!inbox) toolbar.menu.add("Review reports").setOnMenuItemClickListener {
@@ -408,7 +393,7 @@ class TagAuditActivity : AppCompatActivity() {
                 }.show()
             true
         }
-        scanHint=skin.text(if(genreMode) "Optional · Compare results with Last.fm after scanning." else "After scanning, use AI check to review the entire library or only uncertain tags.")
+        scanHint=skin.text(if(genreMode) "Normalize known genres and duplicates locally. Use AI check for missing or unfamiliar genres." else "After scanning, use AI check to review the entire library or only uncertain tags.")
         if(!inbox) controls.addView(scanHint)
         setup = ScrollView(this).apply { isFillViewport = false; addView(controls) }
         body.addView(setup, LinearLayout.LayoutParams(-1, -1))
@@ -439,18 +424,14 @@ class TagAuditActivity : AppCompatActivity() {
         reviewSelected = skin.button("Selected") { showResults(TagReviewPolicy.Category.SELECTED) }
         setTags = skin.button("Set tags", primary = true) { prepareSetTags() }
         writeActions=skin.buttonRow(reviewSelected,setTags)
-        genres = skin.button(if(inbox) "Full library" else providerName) {
+        genres = skin.button(if(inbox) "Full library" else "AI check") {
             if(inbox) {
                 startActivity(android.content.Intent(this,TagAuditActivity::class.java)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                    .putExtra("genres_only",genreMode))
                 finish()
-            } else lookupGenres()
+            } else aiCheck()
         }
         results.addView(skin.buttonRow(skin.button("Find track") { findTrack() },genres))
-        onlineResultsStatus = skin.text(size=13f)
-        results.addView(onlineResultsStatus)
-        onlineResultsProgress = skin.progress()
-        results.addView(onlineResultsProgress)
         selection = skin.text(size = 12f)
         results.addView(selection)
         empty = skin.text("No findings in this category.")
@@ -480,19 +461,17 @@ class TagAuditActivity : AppCompatActivity() {
         setContentView(screen)
         setBusy(false)
         updateFields()
-        updateOnlineStatus()
-        val online=genreMode && intent.getBooleanExtra("open_online_status",false)
-        intent.removeExtra("open_online_status")
+        updateAiButton()
         val interrupted=pendingScan.getStringSet(pendingKey,null)
-        if(!inbox && interrupted!=null && !online && LibraryOperation.jobs.isEmpty()) {
+        if(!inbox && interrupted!=null && LibraryOperation.jobs.isEmpty()) {
             chosenFields=interrupted.intersect(METADATA.toSet())
             updateFields()
             startScan(genreMode)
-        } else resumeSaved(online)
+        } else resumeSaved()
     }
 
     override fun onStop() {
-        onlineHandler.removeCallbacks(saveIgnored)
+        uiHandler.removeCallbacks(saveIgnored)
         closeIgnoreNotice()
         if(!busy) checkpoint()
         super.onStop()
@@ -500,50 +479,23 @@ class TagAuditActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        TagImportStore.prefs(this).registerOnSharedPreferenceChangeListener(importsListener)
+        TagImportStore.prefs(this,genreMode).registerOnSharedPreferenceChangeListener(importsListener)
         refreshImports()
-        onlineHandler.removeCallbacks(onlinePoll)
-        if(genreMode) onlineHandler.post(onlinePoll)
         // Refresh after returning from Android notification settings as well.
-        if (genreMode && !busy) OnlineAuditNotification.update(applicationContext,false,activeOnly=true)
     }
     override fun onPause() {
-        onlineHandler.removeCallbacks(onlinePoll)
-        TagImportStore.prefs(this).unregisterOnSharedPreferenceChangeListener(importsListener)
+        TagImportStore.prefs(this,genreMode).unregisterOnSharedPreferenceChangeListener(importsListener)
         super.onPause()
     }
-    private fun updateOnlineStatus() {
-        if(!genreMode) {
-            onlineControl.visibility=if(inbox || rows.isEmpty()) View.GONE else View.VISIBLE
-            for(view in listOf(onlineSetupStatus,onlineResultsStatus,onlineSetupProgress,onlineResultsProgress)) view.visibility=View.GONE
-            return
-        }
-        val state = runCatching { genreStore.state() }.getOrNull()
-        val active = !busy && OnlineAuditStatusPolicy.showInline(state?.status)
-        val message = if (active) state?.let { providerName+" · "+it.summary() }.orEmpty() else ""
-        onlineSetupStatus.text = message
-        onlineResultsStatus.text = message
-        for (view in listOf(onlineSetupStatus,onlineResultsStatus))
-            view.visibility = if (active) View.VISIBLE else View.GONE
-        for (bar in listOf(onlineSetupProgress,onlineResultsProgress)) {
-            if (active && state != null && OnlineAuditStatusPolicy.showBar(state.status,state.total)) skin.progress(bar,state.done,state.total)
-            else bar.visibility = View.GONE
-        }
-        onlineControl.visibility = if (genreBaseRows.isNotEmpty() || state!=null) View.VISIBLE else View.GONE
-        val label=when(state?.status) {
-            "RUNNING" -> "Progress"
-            "PAUSED","FAILED" -> "Resume"
-            "COMPLETE" -> "Results"
-            else -> "Check online"
-        }
-        onlineControl.text="$providerName · $label"
-        genres.text=if(state==null) providerName else "$providerName · $label"
+    private fun updateAiButton() {
+        aiButton.visibility=if(inbox || rows.isEmpty()) View.GONE else View.VISIBLE
     }
+
     private fun requestProgressPermission() {
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        } else if(genreMode) OnlineAuditNotification.update(applicationContext,false)
+        }
     }
 
     private fun navigateBack() {
@@ -575,7 +527,7 @@ class TagAuditActivity : AppCompatActivity() {
         missingOnly = false
         setup.visibility = View.GONE
         results.visibility = View.VISIBLE
-        toolbar.title = if(inbox) "New imports" else if (genreMode) "Genre review" else "Metadata review"
+        toolbar.title = if(inbox) (if(genreMode) "New genres" else "New imports") else if (genreMode) "Genre review" else "Metadata review"
         render()
     }
 
@@ -609,7 +561,7 @@ class TagAuditActivity : AppCompatActivity() {
         genreMode = genresOnly
         genreLookupSummary = ""
 
-        category = if (genresOnly) TagReviewPolicy.Category.MISSING else TagReviewPolicy.Category.SAFE
+        category = TagReviewPolicy.Category.SAFE
         val token = begin("Reading current GMMP library…")
         requestProgressPermission()
         pendingScan.edit().putStringSet(pendingKey,chosenFields.toSet()).apply()
@@ -636,8 +588,6 @@ class TagAuditActivity : AppCompatActivity() {
                         skin.progress(progress,count,tracks.size)
                     }
                 },inspection) { metrics -> Log.i("GoneSmart","TagAudit | revision="+BuildConfig.GIT_REVISION+" | readMs="+readMs+" "+metrics) }
-                // Keep the first view a pure local audit; online evidence is
-                // applied only on an explicit refresh/start after that scan.
                 post(token) {
                     selected.clear(); manual.clear(); ignored.clear(); aiDrafts.clear(); lookupOutcomes.clear()
                     lastPosition=0; lastOffset=0
@@ -753,7 +703,7 @@ class TagAuditActivity : AppCompatActivity() {
 
     private fun chooseCategory() {
         val categories = TagReviewPolicy.Category.values().filter {
-            it != TagReviewPolicy.Category.TEST && ((!genreMode && !inbox) || it != TagReviewPolicy.Category.AI_SOLVED) && (!inbox || (it!=TagReviewPolicy.Category.SAFE && it!=TagReviewPolicy.Category.REMOVABLE))
+            it != TagReviewPolicy.Category.TEST && (!genreMode || it !in setOf(TagReviewPolicy.Category.OPTIONAL,TagReviewPolicy.Category.MISSING)) && (!inbox || it != TagReviewPolicy.Category.AI_SOLVED) && (!inbox || (it!=TagReviewPolicy.Category.SAFE && it!=TagReviewPolicy.Category.REMOVABLE))
         }
         val totals = counts()
         CompanionDialogBuilder(this).setTitle("Filter tags")
@@ -780,8 +730,8 @@ class TagAuditActivity : AppCompatActivity() {
             render()
             if(visible.isNotEmpty()) list.setSelectionFromTop(first.coerceIn(0,visible.lastIndex),top)
             // Collapse successive gestures into one private snapshot on large libraries.
-            onlineHandler.removeCallbacks(saveIgnored)
-            onlineHandler.postDelayed(saveIgnored,750)
+            uiHandler.removeCallbacks(saveIgnored)
+            uiHandler.postDelayed(saveIgnored,750)
         }
         redraw()
         val message=if(change.keys.size==1) "Ignored · "+change.keys.first().field
@@ -931,15 +881,15 @@ class TagAuditActivity : AppCompatActivity() {
     }
 
     private val libraryResponse=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-        if(uri!=null && !genreMode && !busy && rows.isNotEmpty()) {
+        if(uri!=null && !inbox && !busy && rows.isNotEmpty()) {
             val data=snapshot()
             val token=begin("Matching AI suggestions…")
             requestProgressPermission()
-            val op=panel.begin("Import AI library",false) { cancelWork() }
+            val op=panel.begin("Import AI library",genreMode) { cancelWork() }
             task=worker.submit {
                 val result=runCatching {
                     checkNotNull(contentResolver.openInputStream(uri)).use { input ->
-                        TagLibraryAi.read(input,data) { n ->
+                        TagLibraryAi.read(input,data,genreMode) { n ->
                             op.await()
                             if(n>0) op.progress("Matching suggestions",n,0)
                         }
@@ -970,7 +920,7 @@ class TagAuditActivity : AppCompatActivity() {
     }
 
     private fun aiCheck() {
-        if(busy || rows.isEmpty() || genreMode) return
+        if(busy || rows.isEmpty() || inbox) return
         val content=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setPadding(skin.dp(20),skin.dp(4),skin.dp(20),skin.dp(8))
@@ -978,13 +928,13 @@ class TagAuditActivity : AppCompatActivity() {
         val dialog=CompanionDialogBuilder(this).setTitle("AI check")
             .setView(ScrollView(this).apply { addView(content) }).setNegativeButton("Close",null).create()
         content.addView(skin.text("Entire library · ${rows.size} tracks",16f,LibraryToolUi.TEXT,true))
-        content.addView(skin.text("All eight fields, including genre, remixer and solved tracks. Each JSON in the ZIP contains instructions and up to 100 tracks."))
+        content.addView(skin.text(if(genreMode) "Review genres only. Each JSON in the ZIP contains instructions and up to 100 tracks." else "All eight fields, including genre, remixer and solved tracks. Each JSON in the ZIP contains instructions and up to 100 tracks."))
         content.addView(skin.buttonRow(
             skin.button("Export ZIP",true) { dialog.dismiss(); confirmLibraryExport() },
             skin.button("Import answers") { dialog.dismiss(); libraryResponse.launch(arrayOf("*/*")) }
         ))
         content.addView(skin.text("\nNeeds review",16f,LibraryToolUi.TEXT,true))
-        content.addView(skin.text("Use the compact JSON for selected or unresolved findings only."))
+        content.addView(skin.text("Export selected Needs review items, or all unresolved items if none are selected."))
         content.addView(skin.buttonRow(
             skin.button("Export JSON") { dialog.dismiss(); exportAiReview() },
             skin.button("Import JSON") { dialog.dismiss(); pickAiResponse() }
@@ -994,13 +944,13 @@ class TagAuditActivity : AppCompatActivity() {
     }
 
     private fun confirmLibraryExport() {
-        val missing=rows.filter { it.track.rawRemixer==null && it.track.key !in readOnly }
+        val missing=if(genreMode) emptyList() else rows.filter { it.track.rawRemixer==null && it.track.key !in readOnly }
         val extra=if(missing.isEmpty()) "" else "Read ${missing.size} remaining remixer tags first. This may take a while. "
         CompanionDialogBuilder(this).setTitle("Export all ${rows.size} tracks?")
             .setMessage(extra+"Share filenames and current metadata from this scan, including ${readOnly.size} read-only tracks. No audio or folder paths are included. Import answers into this review before starting a new scan.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Export") { _,_ ->
-                if(missing.isEmpty()) LibraryReviewExport.shareLibrary(this,rows)
+                if(missing.isEmpty()) LibraryReviewExport.shareLibrary(this,rows,genreMode)
                 else completeLibraryExport(missing)
             }.show()
     }
@@ -1042,11 +992,11 @@ class TagAuditActivity : AppCompatActivity() {
                 restore(data.copy(rows=updated,base=updated))
                 checkpoint()
                 val left=missing.size-found.size
-                if(left==0) LibraryReviewExport.shareLibrary(this,rows)
+                if(left==0) LibraryReviewExport.shareLibrary(this,rows,genreMode)
                 else CompanionDialogBuilder(this).setTitle("Incomplete remixer data")
                     .setMessage("$left remixer fields unavailable. Export all tracks with these fields marked unavailable, or retry later.")
                     .setNegativeButton("Close",null)
-                    .setPositiveButton("Export") { _,_ -> LibraryReviewExport.shareLibrary(this,rows) }.show()
+                    .setPositiveButton("Export") { _,_ -> LibraryReviewExport.shareLibrary(this,rows,genreMode) }.show()
             }
         }
     }
@@ -1132,10 +1082,9 @@ class TagAuditActivity : AppCompatActivity() {
         val ignoredKeys = ignored.toSet()
         val drafts = manual.toMap()
         val notes = aiDrafts.toMap()
-        val fields = chosenFields.toSet()
+        val fields = if(genreMode) setOf("Genre") else chosenFields.toSet()
         val mode = genreMode
         val outcomes = lookupOutcomes.toMap()
-        val onlineState = if(genreMode) runCatching { genreStore.state() }.getOrNull() else null
         CompanionDialogBuilder(this).setTitle("Export complete review?")
             .setMessage("Includes local filenames, artist/title and all reviewed tag values, selections and reasons. Only share with people you trust.")
             .setNegativeButton("Cancel", null)
@@ -1145,7 +1094,6 @@ class TagAuditActivity : AppCompatActivity() {
                     line(org.json.JSONObject().put("revision", BuildConfig.GIT_REVISION)
                         .put("tracks", snapshot.size).put("genreMode", mode)
                         .put("solvedFiles",snapshot.count { it.written.isNotEmpty() && !TagApplyPolicy.unsupportedFormat(it.track) })
-                        .put("onlineProvider",if(genreMode) providerName else org.json.JSONObject.NULL).put("onlineState",onlineState?.summary() ?: org.json.JSONObject.NULL)
                         .put("requested", org.json.JSONArray(fields.toList())))
                     for (row in snapshot) {
                         if (row.items.none { mode == (it.key.field == "Genre") } && row.track.key in outcomes) {
@@ -1174,7 +1122,7 @@ class TagAuditActivity : AppCompatActivity() {
                                 .put("aiReviewNote", notes[item.key]?.note ?: org.json.JSONObject.NULL)
                                 .put("remove", item.finding.remove && item.key !in drafts)
                                 .put("reason", item.finding.reason).put("category", category)
-                                .put("lookup", outcomes[row.track.key] ?: if (row.canLookup) "not searched" else "blocked by artist/title uncertainty")
+                                .put("lookup", if(mode) "local" else outcomes[row.track.key] ?: if (row.canLookup) "not searched" else "blocked by artist/title uncertainty")
                                 .put("lookupArtist", row.query?.artist ?: org.json.JSONObject.NULL)
                                 .put("lookupTitle", row.query?.title ?: org.json.JSONObject.NULL)
                                 .put("lookupEvidence", row.query?.evidence ?: org.json.JSONObject.NULL)
@@ -1256,7 +1204,7 @@ class TagAuditActivity : AppCompatActivity() {
     private fun editTags(track:TagAuditTrack,items:List<TagReviewPolicy.Item>) {
         if(detail==null) rememberPosition()
         removeDetail()
-        toolbar.title="All tags"
+        toolbar.title=if(genreMode) "Edit genre" else "All tags"
         val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         content.addView(skin.text(track.filename,16f,LibraryToolUi.TEXT,true))
         content.addView(skin.text(track.folder,12f))
@@ -1396,9 +1344,7 @@ class TagAuditActivity : AppCompatActivity() {
         content.addView(skin.text(row.track.artist.ifBlank { "Unknown artist" } + " — " +
             row.track.title.ifBlank { row.track.filename }, 18f, LibraryToolUi.TEXT, true))
         content.addView(skin.text(row.track.filename+"\n"+row.track.folder, 12f))
-        if(!genreMode) {
-            content.addView(skin.button("All tags") { allTags(row.track) })
-        }
+        content.addView(skin.button(if(genreMode) "Edit genre" else "All tags") { allTags(row.track) })
         val issue=TagApplyPolicy.readOnlyReason(row.track)
         if(issue==null) {
             content.addView(skin.button("File history") {
@@ -1501,212 +1447,6 @@ class TagAuditActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun applyOnline(base: List<Row>, cache: Map<String, GenreAuditStore.Cached>): Pair<List<Row>, Map<String,String>> {
-        val outcomes = mutableMapOf<String,String>()
-        val combined = base.map { row ->
-            val query = row.query
-            val result = query?.let { cache[GenreOnlinePolicy.queryKey(it.artist,it.title)] }
-            if (result == null) row else {
-                val suggestions = listOfNotNull(GenreOnlinePolicy.suggestion(row.track,result.tags))
-                outcomes[row.track.key] = when {
-                    suggestions.isNotEmpty() -> "suggestion"
-                    result.status != "matched" -> result.status
-                    genreMode && TagAuditGenrePolicy.providerGenres(result.tags).isEmpty() -> "no recognized positive genre tags"
-                    else -> "no material change suggested"
-                }
-                val fields = suggestions.map { it.field }.toSet()
-                if (suggestions.isEmpty()) row else row.copy(findings = row.findings.filterNot { it.field in fields } + suggestions)
-            }
-        }
-        return combined to outcomes
-    }
-
-    private fun lookupGenres() {
-        if (busy) return
-        if(!genreMode) { aiCheck(); return }
-        if(genreStore.state()==null) { chooseOnlineMode(); return }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(skin.dp(20),skin.dp(8),skin.dp(20),skin.dp(8))
-        }
-        val stateText = skin.text(size = 14f, color = LibraryToolUi.TEXT, bold = true)
-        val bar = skin.progress()
-        content.addView(stateText)
-        content.addView(bar)
-        content.addView(skin.text("Checks continue in the background. Load results to update your review. Your files stay unchanged."))
-        val dialog = CompanionDialogBuilder(this).setTitle(providerName).setView(ScrollView(this).apply { addView(content) })
-            .setNegativeButton("Close",null).create()
-        val newCheck = skin.button("Start new check",primary = true) { dialog.dismiss(); chooseOnlineMode() }
-        fun control(command:String) {
-            val current=genreStore.state() ?: return
-            GenreAuditWorker.control(applicationContext,false,current.token,command)
-            if(command=="Resume") requestProgressPermission()
-            updateOnlineStatus()
-            dialog.dismiss()
-        }
-        val pause = skin.button("Pause") { control("Pause") }
-        val resume = skin.button("Resume",primary=true) { control("Resume") }
-        val refresh = skin.button("Load results") {
-            dialog.dismiss()
-            if (genreBaseRows.isNotEmpty()) refreshOnline() else confirmScan(genreMode)
-        }
-        content.addView(refresh)
-        content.addView(pause)
-        content.addView(resume)
-        content.addView(newCheck)
-        val discard = CompanionActionButtons.destructive(this,"Cancel check") {
-            val current=genreStore.state() ?: return@destructive
-            CompanionDialogBuilder(this).setTitle("Cancel online check?")
-                .setMessage("Remove the remaining queue and progress. Completed lookups stay cached. Your review and files are unchanged.")
-                .setNegativeButton("Keep check",null)
-                .setPositiveButton("Cancel check") { _,_ ->
-                    GenreAuditWorker.control(applicationContext,false,current.token,"Cancel")
-                    updateOnlineStatus()
-                    dialog.dismiss()
-                }.show()
-        }
-        content.addView(discard)
-        val enableNotifications = skin.button("Enable progress notifications") {
-            if (android.os.Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
-                shouldShowRequestPermissionRationale(android.Manifest.permission.POST_NOTIFICATIONS)) requestProgressPermission()
-            else startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName))
-        }
-        content.addView(enableNotifications)
-        val handler = android.os.Handler(android.os.Looper.getMainLooper())
-        val update = object : Runnable {
-            override fun run() {
-                if (!dialog.isShowing || isDestroyed || isFinishing) return
-                val current = genreStore.state()
-                if(current==null) { dialog.dismiss(); return }
-                stateText.text = current.summary()
-                if (OnlineAuditStatusPolicy.showBar(current.status,current.total)) skin.progress(bar,current.done,current.total)
-                else bar.visibility = View.GONE
-                discard.visibility = if ("Cancel" in OnlineAuditStatusPolicy.controls(current.status)) View.VISIBLE else View.GONE
-                val actions=OnlineAuditStatusPolicy.actions(current.status,current.done,genreBaseRows.isNotEmpty())
-                pause.visibility=if(actions.pause) View.VISIBLE else View.GONE
-                resume.visibility=if(actions.resume) View.VISIBLE else View.GONE
-                resume.text=if(current.status=="FAILED") "Retry remaining tracks" else "Resume"
-                newCheck.visibility=if(actions.start) View.VISIBLE else View.GONE
-                refresh.visibility=if(actions.load) View.VISIBLE else View.GONE
-                refresh.text=if(genreBaseRows.isEmpty()) "Scan library to view results" else "Load results"
-                enableNotifications.visibility=if(actions.pause && !OnlineAuditNotification.permitted(this@TagAuditActivity)) View.VISIBLE else View.GONE
-                handler.postDelayed(this,2000)
-            }
-        }
-        dialog.setOnDismissListener { handler.removeCallbacks(update) }
-        dialog.show()
-        handler.post(update)
-    }
-
-    private fun chooseOnlineMode() {
-        if (genreMode && BuildConfig.LASTFM_API_KEY.isBlank()) {
-            CompanionDialogBuilder(this).setTitle("Online lookup unavailable")
-                .setMessage("Last.fm is not configured in this build.").setPositiveButton("OK",null).show()
-            return
-        }
-        if (genreBaseRows.isEmpty()) {
-            CompanionDialogBuilder(this).setTitle("Complete the local check first")
-                .setMessage("Read your current GMMP library before choosing an online check.")
-                .setNegativeButton("Cancel",null).setPositiveButton("Check locally") { _,_ -> confirmScan(genreMode) }.show()
-            return
-        }
-        val modes = listOf("Missing genres","Invalid genres","All genres")
-        val scope = genreBaseRows
-        fun eligible(index: Int,row: Row): Boolean {
-            if(TagApplyPolicy.unsupportedFormat(row.track)) return false
-            val key = TagReviewPolicy.Key(row.track.key,"Genre")
-            return key !in ignored && key !in manual &&
-                GenreOnlinePolicy.eligible(GenreOnlinePolicy.Mode.values()[index],row.track)
-        }
-        val counts = modes.indices.map { i -> scope.count { eligible(i,it) } }
-        CompanionDialogBuilder(this).setTitle("$providerName · Choose tracks")
-            .setItems(modes.mapIndexed { i,m -> m + " (" + counts[i] + ")" }.toTypedArray()) { _, i ->
-                val mode = modes[i]
-                val targets = scope.filter { eligible(i,it) }
-                val queries = targets.mapNotNull { it.query?.let { q -> GenreAuditStore.Query(q.artist,q.title) } }
-                val blocked = targets.size - queries.size
-                if (queries.isEmpty()) {
-                    Toast.makeText(this,"No eligible tracks with a reliable artist/title.",Toast.LENGTH_LONG).show()
-                } else {
-                    val fresh = android.widget.CheckBox(this).apply {
-                        text = "Recheck these tracks even if cached"
-                        setTextColor(LibraryToolUi.TEXT)
-                        setPadding(skin.dp(20),0,skin.dp(20),0)
-                    }
-                    CompanionDialogBuilder(this).setTitle(mode)
-                        .setMessage("${queries.size} eligible · $blocked skipped (uncertain identity)\n\n"+
-                            "Send artist and title to $providerName. Matches are suggestions only. "+
-                            "Reuse results for 30 days. A new check replaces the saved queue.")
-                        .setView(fresh)
-                        .setNegativeButton("Cancel",null)
-                        .setPositiveButton("Start") { _,_ -> startOnline(mode,queries,blocked,fresh.isChecked) }.show()
-                }
-            }.setNegativeButton("Cancel",null).show()
-    }
-
-    private fun startOnline(mode: String, queries: List<GenreAuditStore.Query>, blocked: Int, fresh: Boolean) {
-        requestProgressPermission()
-        val token = begin("Saving online check…")
-        task = worker.submit {
-            try {
-                val job = genreStore.start(mode,queries,blocked,fresh)
-                GenreAuditWorker.schedule(applicationContext,job).result.get(15,java.util.concurrent.TimeUnit.SECONDS)
-                val combined = applyOnline(genreBaseRows,genreStore.cache())
-                val state = genreStore.state()
-                post(token) {
-                    acceptOnline(combined,state)
-                    status.text = "Online check scheduled. You can leave this screen."
-                    finishWork()
-                    lookupGenres()
-                }
-            } catch (e: Exception) {
-                Log.w("GoneSmart","OnlineAudit | could not start "+providerName+" ("+e.javaClass.simpleName+")")
-                post(token) {
-                    status.text = "Could not start online check. Retry."
-                    finishWork()
-                    CompanionDialogBuilder(this).setTitle("Could not start online check")
-                        .setMessage("The saved queue can be restarted. "+e.javaClass.simpleName).setPositiveButton("OK",null).show()
-                }
-            }
-        }
-    }
-
-    private fun acceptOnline(combined: Pair<List<Row>, Map<String,String>>, state: GenreAuditStore.State?) {
-        val old = rows.associateBy { it.track.key }
-        // A selected automatic proposal must never silently change on refresh.
-        val byKey=combined.first.associateBy { it.track.key }
-        selected.removeAll { key ->
-            key !in manual && old[key.track]?.findings?.filter { it.field==key.field } !=
-                byKey[key.track]?.findings?.filter { it.field==key.field }
-        }
-        rows = combined.first.map { row ->
-            val extras=old[row.track.key]?.manualFields.orEmpty().filter { it.key in manual }
-            if(extras.isEmpty()) row else row.copy(manualFields=extras)
-        }
-        lookupOutcomes.clear(); lookupOutcomes.putAll(combined.second)
-        genreLookupSummary = state?.summary().orEmpty()
-    }
-
-    private fun refreshOnline() {
-        val base = genreBaseRows
-        val token = begin("Loading saved online review…")
-        task = worker.submit {
-            try {
-                val combined = applyOnline(base,genreStore.cache())
-                val state = genreStore.state()
-                post(token) {
-                    acceptOnline(combined,state)
-                    category = TagReviewPolicy.Category.REVIEW
-                    status.text = "Saved online results refreshed."
-                    finishWork()
-                }
-            } catch (_: Exception) {
-                post(token) { status.text = "Could not load online results."; finishWork() }
-            }
-        }
-    }
     private fun begin(message: String): Int {
         generation++
         showSetup()
@@ -1745,18 +1485,18 @@ class TagAuditActivity : AppCompatActivity() {
         if(busy) setup.scrollTo(0,0)
         updateFields()
         genreScan.isEnabled = !busy
-        onlineControl.isEnabled = !busy
+        aiButton.isEnabled = !busy
         fieldButton.isEnabled = !busy
         openResults.visibility = if (rows.isNotEmpty()) View.VISIBLE else View.GONE
         openResults.isEnabled = !busy
-        for(button in listOf(fieldButton,genreScan,onlineControl,openResults)) {
+        for(button in listOf(fieldButton,genreScan,aiButton,openResults)) {
             button.alpha=if(busy) 0.42f else 1f
         }
         cancel.text="Cancel"
         cancel.isEnabled=true
         cancel.visibility = if (busy && !writeBusy) View.VISIBLE else View.GONE
         if (busy) skin.progress(progress, 0, 0) else progress.visibility = View.GONE
-        updateOnlineStatus()
+        updateAiButton()
     }
     private fun report(message: String) {
         Log.i("GoneSmart", "TagAudit | revision=" + BuildConfig.GIT_REVISION + " | " + message)
@@ -1764,7 +1504,7 @@ class TagAuditActivity : AppCompatActivity() {
             appendEvent = true, eventOnly = true, category = GoneSmartRuntimeContract.CATEGORY_SYSTEM)
     }
     override fun onDestroy() {
-        onlineHandler.removeCallbacksAndMessages(null)
+        uiHandler.removeCallbacksAndMessages(null)
         if(::panel.isInitialized) panel.close()
         generation++; task?.cancel(true); if(writeBusy) worker.shutdown() else worker.shutdownNow()
         super.onDestroy()

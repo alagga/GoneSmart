@@ -8,7 +8,7 @@ class GoneSmartEventReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if(intent.action==TagImportStore.SIGNAL) {
             val token=intent.getStringExtra(TagImportStore.TOKEN)
-            if(!token.isNullOrBlank() && token==TagImportStore.generation(context)) TagImportWorker.schedule(context)
+            if(!token.isNullOrBlank() && token==TagImportStore.prefs(context).getString(TagImportStore.TOKEN,TagImportStore.generation(context))) TagImportWorker.schedule(context)
             return
         }
         if (intent.action ==

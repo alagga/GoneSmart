@@ -231,6 +231,8 @@ internal object TagScanCheck {
         }
     }
 
+    fun genreRow(track:TagAuditTrack)=Row(track,listOfNotNull(TagAuditGenrePolicy.inspect(track)),null)
+
     fun localRow(track:TagAuditTrack,artists:TagAuditArtistEvidence,recordings:TagAuditRecordingEvidence):Row {
         val local=TagAuditImportPolicy.inspect(track,artists)
         val findings=recordings.enrich(track,TagAuditPolicy.inspect(track,artists,local))
@@ -245,7 +247,7 @@ internal object TagScanCheck {
         val workers=Runtime.getRuntime().availableProcessors().coerceIn(1,3)
         val pool=java.util.concurrent.Executors.newFixedThreadPool(workers)
         try {
-            val groups=pool.submit<TagAuditRecordingEvidence> { TagAuditRecordingEvidence(tracks) }
+            val groups=if(genresOnly) null else pool.submit<TagAuditRecordingEvidence> { TagAuditRecordingEvidence(tracks) }
             val recorded=hashSetOf<String>()
             var historyOk=true
             val saved=pool.submit<Map<String,Proof>> {
@@ -257,9 +259,9 @@ internal object TagScanCheck {
                     emptyMap()
                 }
             }
-            val artists=TagAuditArtistEvidence(tracks)
-            val recordings=groups.get()
-            val proofs=saved.get()
+            val artists=if(genresOnly) null else TagAuditArtistEvidence(tracks)
+            val recordings=groups?.get()
+            val proofs=saved.get().let { all -> if(genresOnly) all.filterValues { "Genre" in it.fields } else all }
             val ready=now()
             val cacheFile=File(context.cacheDir,"remixer-v2.bin")
             val cache=if(genresOnly) emptyMap() else TagRemixerCache.read(cacheFile)
@@ -338,7 +340,7 @@ internal object TagScanCheck {
                     if(key in proofs) outcomes[outcome]=(outcomes[outcome] ?: 0)+1
                     val verified=if(outcome==Check.MATCH.name) proofs[key]?.fields.orEmpty() else emptySet()
                     val updated=if(wants(row)) reconcile(row,raw,legacy,verified)
-                        else row.copy(written=verified-row.findings.map { it.field }.toSet())
+                        else row.copy(written=if(genresOnly) verified.intersect(setOf("Genre")) else verified-row.findings.map { it.field }.toSet())
                     if(updated.written.isNotEmpty()) restored++
                     if(wants(row) && updated.findings.none { it.field=="Remixer" }) same++
                     result[index]=updated
@@ -351,7 +353,7 @@ internal object TagScanCheck {
                 pool.submit<List<Row>> {
                     chunk.map { track ->
                         if(Thread.currentThread().isInterrupted) throw InterruptedException()
-                        localRow(track,artists,recordings)
+                        if(genresOnly) genreRow(track) else localRow(track,checkNotNull(artists),checkNotNull(recordings))
                     }
                 }
             }

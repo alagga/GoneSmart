@@ -112,18 +112,24 @@ class MainActivity : AppCompatActivity() {
     private val tabButtons = linkedMapOf<Tab, LinearLayout>()
     private val tabIconBackgrounds = linkedMapOf<Tab, FrameLayout>()
     private val tabLabels = linkedMapOf<Tab, TextView>()
+    private var genreCountBadge:TextView?=null
     private var tagCountBadge:TextView?=null
     private val tagCountListener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,key ->
         if(key==TagImportStore.COUNT) updateTagCount()
     }
     private fun updateTagCount() {
-        val n=TagImportStore.count(this)
-        tagCountBadge?.apply {
-            text=n.toString()
-            contentDescription="$n new tracks to review"
-            visibility=if(n>0) View.VISIBLE else View.GONE
+        val tags=TagImportStore.count(this)
+        val genres=TagImportStore.count(this,true)
+        fun badge(view:TextView?,n:Int) {
+            view?.apply {
+                text=n.toString()
+                contentDescription="$n new tracks to review"
+                visibility=if(n>0) View.VISIBLE else View.GONE
+            }
         }
-        qolWrappedDot?.visibility=if(n>0 || WrappedNoticeStore.pending(this)!=null) View.VISIBLE else View.GONE
+        badge(tagCountBadge,tags)
+        badge(genreCountBadge,genres)
+        qolWrappedDot?.visibility=if(tags>0 || genres>0 || WrappedNoticeStore.pending(this)!=null) View.VISIBLE else View.GONE
     }
     private var qolWrappedDot: View? = null
     private var shownQoLNoticeKey: String? = null
@@ -230,6 +236,7 @@ class MainActivity : AppCompatActivity() {
         qolWrappedDot?.visibility =
             if (wrappedNotice != null) View.VISIBLE else View.GONE
         TagImportStore.prefs(this).registerOnSharedPreferenceChangeListener(tagCountListener)
+        TagImportStore.prefs(this,true).registerOnSharedPreferenceChangeListener(tagCountListener)
         updateTagCount()
         if (activeTab == Tab.QOL &&
             wrappedNotice?.key != shownQoLNoticeKey
@@ -242,6 +249,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         TagImportStore.prefs(this).unregisterOnSharedPreferenceChangeListener(tagCountListener)
+        TagImportStore.prefs(this,true).unregisterOnSharedPreferenceChangeListener(tagCountListener)
         foreground = false
         clearRevision()
         handler.removeCallbacks(statusTicker)
@@ -362,7 +370,7 @@ class MainActivity : AppCompatActivity() {
             // not merely when they switch to the QoL tab.
             val dot = View(this).apply {
                 background = rounded(COLOR_AMBER, 8f)
-                visibility = if (TagImportStore.count(this@MainActivity)>0 || WrappedNoticeStore.pending(this@MainActivity) != null)
+                visibility = if (TagImportStore.count(this@MainActivity)>0 || TagImportStore.count(this@MainActivity,true)>0 || WrappedNoticeStore.pending(this@MainActivity) != null)
                     View.VISIBLE else View.GONE
             }
             iconHolder.addView(dot, FrameLayout.LayoutParams(dp(9), dp(9),
@@ -599,44 +607,39 @@ class MainActivity : AppCompatActivity() {
         container.addView(wrappedCard)
         container.addView(verticalGap(28))
         container.addView(sectionTitle("LIBRARY TOOLS"))
-        val tagCard=card().apply {
-            setContentPadding(dp(20),dp(18),dp(20),dp(18))
-            isClickable=true
-            isFocusable=true
-            setOnClickListener {
-                startActivity(Intent(this@MainActivity,TagAuditActivity::class.java)
-                    .putExtra(TagImportStore.INBOX,TagImportStore.count(this@MainActivity)>0))
+        fun checkerCard(genre:Boolean) {
+            val tagCard=card().apply {
+                setContentPadding(dp(20),dp(18),dp(20),dp(18))
+                isClickable=true
+                isFocusable=true
+                setOnClickListener {
+                    startActivity(Intent(this@MainActivity,TagAuditActivity::class.java)
+                        .putExtra("genres_only",genre)
+                        .putExtra(TagImportStore.INBOX,TagImportStore.count(this@MainActivity,genre)>0))
+                }
             }
+            val tagContent=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+            val tagTitle=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
+            tagTitle.addView(textView(if(genre) "Genre Checker" else "ID3 Tag Checker",17f,COLOR_TEXT,true),LinearLayout.LayoutParams(0,-2,1f))
+            val badge=textView("",13f,0xFF211500.toInt(),true).apply {
+                gravity=Gravity.CENTER
+                minimumWidth=dp(24)
+                minimumHeight=dp(24)
+                setPadding(dp(7),0,dp(7),0)
+                background=rounded(COLOR_AMBER,12f)
+            }
+            tagTitle.addView(badge)
+            if(genre) genreCountBadge=badge else tagCountBadge=badge
+            updateTagCount()
+            tagContent.addView(tagTitle)
+            tagContent.addView(textView(if(genre) "Clean up genres locally, review missing styles and check new imports." else "Check MP3 tags locally, review suggestions and undo changes.",14f,COLOR_TEXT_SECONDARY)
+                .apply { setPadding(0,dp(7),0,0) })
+            tagCard.addView(tagContent)
+            container.addView(tagCard)
         }
-        val tagContent=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-        val tagTitle=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
-        tagTitle.addView(textView("ID3 Tag Checker",17f,COLOR_TEXT,true),LinearLayout.LayoutParams(0,-2,1f))
-        val badge=textView("",13f,0xFF211500.toInt(),true).apply {
-            gravity=Gravity.CENTER
-            minimumWidth=dp(24)
-            minimumHeight=dp(24)
-            setPadding(dp(7),0,dp(7),0)
-            background=rounded(COLOR_AMBER,12f)
-        }
-        tagTitle.addView(badge)
-        tagCountBadge=badge
-        updateTagCount()
-        tagContent.addView(tagTitle)
-        tagContent.addView(textView("Check new imports, review MP3 tags with AI and undo changes.",14f,COLOR_TEXT_SECONDARY)
-            .apply { setPadding(0,dp(7),0,0) })
-        tagCard.addView(tagContent)
-        container.addView(tagCard)
+        checkerCard(false)
         container.addView(verticalGap(12))
-        container.addView(infoCard(
-            title = "Genre Checker",
-            body = "Review genre tags, compare with Last.fm and save selected corrections."
-        ).apply {
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
-                startActivity(Intent(this@MainActivity, TagAuditActivity::class.java).putExtra("genres_only",true))
-            }
-        })
+        checkerCard(true)
         container.addView(verticalGap(12))
         container.addView(infoCard(
             title = "Date Added Reconstruction",
@@ -1172,6 +1175,20 @@ class MainActivity : AppCompatActivity() {
     private fun buildHelpPage(): View {
         val container = pageContainer()
         container.addView(pageTitle("Help"))
+
+        container.addView(sectionTitle("ID3 AND GENRE CHECKERS"))
+        container.addView(infoCard(
+            title = "What does a scan change?",
+            body = "A local scan only suggests edits. Genre Checker cleans up known styles and duplicates. Missing or unfamiliar styles need review. Select files and tap Set tags to write. Swipe left to ignore a suggestion, then tap Undo to restore it. Open Solved for file history."
+        ))
+        container.addView(infoCard(
+            title = "How do I use AI check?",
+            body = "Export the library as a ZIP or Needs review as JSON. Share only with a service you trust. Import the answers into the same scan. Check AI solved before writing. A keep decision leaves the file unchanged."
+        ))
+        container.addView(infoCard(
+            title = "Which new tracks are edited automatically?",
+            body = "Enable New imports separately in each checker. Existing tracks are excluded. Safe changes can be applied to new MP3s. Removable tags also allows clearing promotional text from Album (ID3) or Genre (Genre Checker). Uncertain tracks stay unchanged. Tap a checker with a count to review them."
+        ))
 
         container.addView(sectionTitle("HOW IT WORKS"))
         container.addView(infoCard(
