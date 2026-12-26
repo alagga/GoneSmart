@@ -154,6 +154,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.material)
     implementation("androidx.work:work-runtime:2.10.1")
+    implementation("com.google.code.gson:gson:2.13.2")
     // Keep RecyclerView aligned with the version used by the accepted GMMP
     // host runtime. Playlist ItemAnimator and Files quickNav EdgeEffectFactory
     // execute on GMMP's host-process RecyclerView implementation at runtime.

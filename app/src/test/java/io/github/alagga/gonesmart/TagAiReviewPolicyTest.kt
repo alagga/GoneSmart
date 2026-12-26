@@ -10,6 +10,65 @@ class TagAiReviewPolicyTest {
         TagReviewPolicy.Category.REVIEW)
     private val case = TagAiReviewPolicy.Case(track, item)
 
+    @Test fun bothCheckersExchangeMoreThanTwoThousandInOneDocument() {
+        for(field in listOf("Artist","Genre")) {
+            val cases=(1..4200).map { i ->
+                val t=track.copy(key=i.toString(),album="x".repeat(2048))
+                val f=item.copy(key=TagReviewPolicy.Key(t.key,field),
+                    category=if(field=="Genre") TagReviewPolicy.Category.MISSING else TagReviewPolicy.Category.REVIEW,
+                    finding=item.finding.copy(field=field,proposed=null))
+                TagAiReviewPolicy.Case(t,f)
+            }
+            val file=java.io.File.createTempFile("ai-review",".json")
+            try {
+                file.bufferedWriter().use { TagAiReviewJson.write(cases,it) }
+                assertTrue(file.length()>8L*1024*1024)
+                file.bufferedReader().use { source ->
+                    val json=com.google.gson.stream.JsonReader(source)
+                    json.beginObject()
+                    assertEquals("schema",json.nextName())
+                    assertEquals(TagAiReviewPolicy.REQUEST_SCHEMA,json.nextString())
+                    assertEquals("instructions",json.nextName())
+                    json.skipValue()
+                    assertEquals("cases",json.nextName())
+                    json.beginArray()
+                    cases.forEach { c ->
+                        json.beginObject()
+                        assertEquals("case",json.nextName())
+                        assertEquals(c.id,json.nextString())
+                        while(json.hasNext()) { json.nextName(); json.skipValue() }
+                        json.endObject()
+                    }
+                    json.endArray()
+                    json.endObject()
+                }
+                file.bufferedWriter().use { out ->
+                    out.write("""{"decisions":[""")
+                    cases.forEachIndexed { index,c ->
+                        if(index>0) out.write(",")
+                        out.write("""{"case":"${c.id}","action":"keep","value":null,"reason":"${"x".repeat(2000)}"}""")
+                    }
+                    out.write("""],"schema":"${TagAiReviewPolicy.RESPONSE_SCHEMA}"}""")
+                }
+                assertTrue(file.length()>8L*1024*1024)
+                val result=file.inputStream().use { TagAiReviewJson.read(it,cases) }
+                assertEquals(cases.size,result.drafts.size)
+                assertEquals(0,result.rejected)
+                assertTrue(result.drafts.all { it.solved && it.value==null })
+            } finally { file.delete() }
+        }
+    }
+
+    @Test fun malformedOrDuplicateResponseDoesNotReturnPartialDrafts() {
+        val row="""{"case":"${case.id}","value":null,"action":"keep","reason":"ok"}"""
+        fun doc(rows:String)="""{"schema":"${TagAiReviewPolicy.RESPONSE_SCHEMA}","decisions":[$rows]}"""
+        for(bad in listOf(doc("$row,$row"),doc(row)+" garbage",doc(row).dropLast(1),
+            doc(row.replace("null","123")),doc(row.replace("null","null,\"value\":null")),
+            doc(row.replace("ok","x".repeat(70000))))) {
+            assertTrue(runCatching { TagAiReviewJson.read(bad.byteInputStream(),listOf(case)) }.isFailure)
+        }
+    }
+
     @Test fun caseIdentityChangesWithScanEvidence() {
         assertEquals(case.id, TagAiReviewPolicy.Case(track.copy(), item.copy()).id)
         assertNotEquals(case.id, TagAiReviewPolicy.Case(track.copy(title = "Other version"), item).id)

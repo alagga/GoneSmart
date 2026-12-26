@@ -7,8 +7,6 @@ import java.security.MessageDigest
 internal object TagAiReviewPolicy {
     const val REQUEST_SCHEMA = "gonesmart.ai-review.request.v1"
     const val RESPONSE_SCHEMA = "gonesmart.ai-review.response.v1"
-    const val MAX_CASES = 2000
-    const val MAX_BYTES = 8 * 1024 * 1024
     data class Case(val track: TagAuditTrack, val item: TagReviewPolicy.Item) {
         // Opaque, scan-state-bound ID. Length-prefixed fields avoid delimiter
         // collisions; the native ID and any path are not exported.
@@ -25,7 +23,13 @@ internal object TagAiReviewPolicy {
                 digest.update(ByteBuffer.allocate(4).putInt(bytes.size).array())
                 digest.update(bytes)
             }
-            digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+            val digits = "0123456789abcdef"
+            buildString(64) {
+                for (byte in digest.digest()) {
+                    val n = byte.toInt() and 255
+                    append(digits[n ushr 4]).append(digits[n and 15])
+                }
+            }
         }
     }
     data class Decision(val id: String, val action: String, val value: String?, val reason: String)
@@ -49,31 +53,48 @@ internal object TagAiReviewPolicy {
     }
     data class Result(val drafts: List<Draft>, val rejected: Int)
 
-    fun resolve(cases: List<Case>, decisions: List<Decision>): Result {
-        require(decisions.size <= MAX_CASES)
-        // Reject duplicate responses rather than accepting whichever came last.
-        require(decisions.map { it.id }.distinct().size == decisions.size)
-        val byId = cases.groupBy { it.id }
-        val drafts = decisions.mapNotNull { decision ->
-            val case = byId[decision.id]?.singleOrNull()?.takeIf {
-                eligible(it.item, null)
-            } ?: return@mapNotNull null
-            val note = decision.reason.trim().takeIf { it.isNotBlank() && it.length <= 2048 &&
-                it.none { ch -> ch.isISOControl() } } ?: return@mapNotNull null
-            when (decision.action) {
-                "replace" -> {
-                    val value = decision.value?.let { TagReviewPolicy.manualValue(case.item.key.field, it) }
-                        ?.takeIf { it != case.item.finding.before && it.none { ch -> ch.isISOControl() } } ?: return@mapNotNull null
-                    if(case.item.key.field=="Genre" && !TagAuditGenrePolicy.validAiValue(value)) return@mapNotNull null
-                    Draft(case.item.key, value, "AI suggestion: " + note, solved = true)
-                }
-                "keep", "uncertain" -> {
-                    if (decision.value != null) return@mapNotNull null
-                    Draft(case.item.key, null, (if (decision.action == "keep") "AI suggests keeping: " else "AI uncertain: ") + note, solved = decision.action == "keep")
-                }
-                else -> null
-            }
+    fun resolve(cases: List<Case>, decisions: List<Decision>): Result =
+        resolveStream(cases, {}) { accept -> decisions.forEach(accept) }
+
+    fun resolveStream(cases:List<Case>, progress:(Int)->Unit, read:((Decision)->Unit)->Unit):Result {
+        val byId = HashMap<String,Case?>()
+        cases.forEachIndexed { index, case ->
+            if(index%128==0) progress(index)
+            val id=case.id
+            byId[id]=if(byId.containsKey(id)) null else case
         }
-        return Result(drafts, decisions.size - drafts.size)
+        progress(cases.size)
+        val drafts=ArrayList<Draft>()
+        val seen=HashSet<String>()
+        var unknownChars=0L
+        read { decision ->
+            val case=byId[decision.id]
+            // Bound unrelated input without limiting the number of matching decisions.
+            if(case==null) {
+                unknownChars+=decision.id.length+64L
+                require(unknownChars<=32L*1024*1024)
+            }
+            require(seen.add(case?.id ?: decision.id)) { "Duplicate decision" }
+            if(case!=null && eligible(case.item,null)) draft(case,decision)?.let(drafts::add)
+        }
+        return Result(drafts,seen.size-drafts.size)
+    }
+
+    private fun draft(case:Case,decision:Decision):Draft? {
+        val note = decision.reason.trim().takeIf { it.isNotBlank() && it.length <= 2048 &&
+            it.none { ch -> ch.isISOControl() } } ?: return null
+        return when (decision.action) {
+            "replace" -> {
+                val value = decision.value?.let { TagReviewPolicy.manualValue(case.item.key.field, it) }
+                    ?.takeIf { it != case.item.finding.before && it.none { ch -> ch.isISOControl() } } ?: return null
+                if(case.item.key.field=="Genre" && !TagAuditGenrePolicy.validAiValue(value)) return null
+                Draft(case.item.key, value, "AI suggestion: " + note, solved = true)
+            }
+            "keep", "uncertain" -> {
+                if (decision.value != null) return null
+                Draft(case.item.key, null, (if (decision.action == "keep") "AI suggests keeping: " else "AI uncertain: ") + note, solved = decision.action == "keep")
+            }
+            else -> null
+        }
     }
 }

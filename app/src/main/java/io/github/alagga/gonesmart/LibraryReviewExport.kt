@@ -47,7 +47,7 @@ internal object LibraryReviewExport {
         })
     }
 
-    fun shareAiReview(activity: AppCompatActivity, payload: () -> String) {
+    fun shareAiReview(activity: AppCompatActivity, cases:List<TagAiReviewPolicy.Case>) {
         val app = activity.applicationContext
         val op=start(activity)
         Thread({
@@ -56,7 +56,12 @@ internal object LibraryReviewExport {
                 val dir = File(app.cacheDir, "diagnostics").apply { mkdirs() }
                 output = File(dir, "GoneSmart-ai-review-" + System.currentTimeMillis() + ".json")
                 op.await()
-                output.writeText(payload(), Charsets.UTF_8)
+                output.bufferedWriter(Charsets.UTF_8).use { writer ->
+                    TagAiReviewJson.write(cases,writer) { n ->
+                        op.await()
+                        op.progress("Export AI review",n,cases.size)
+                    }
+                }
                 op.await()
                 dir.listFiles()?.filter { it.name.startsWith("GoneSmart-ai-review-") }
                     ?.sortedByDescending { it.lastModified() }?.drop(3)?.forEach { it.delete() }
