@@ -5,10 +5,18 @@ package io.github.alagga.gonesmart
 internal object TagReviewPolicy {
     enum class Category(val label: String) {
         SAFE("Safe changes"), REVIEW("Needs review"), AI_SOLVED("AI solved"), REMOVABLE("Removable tags"), MISSING("No suggestion"),
-        OPTIONAL("Not requested"), SELECTED("Selected files"), IGNORED("Ignored"), TEST("Test copies"), SOLVED("Solved")
+        OPTIONAL("Not requested"), SELECTED("Selected files"), IGNORED("Ignored"), TEST("Test copies"), SOLVED("Solved"), CLEAN("No issues")
     }
     data class Key(val track: String, val field: String)
-    fun canIgnore(category:Category)=category!=Category.IGNORED && category!=Category.SOLVED && category!=Category.TEST
+    fun canIgnore(category:Category)=category!=Category.IGNORED && category!=Category.SOLVED && category!=Category.TEST && category!=Category.CLEAN
+
+    // A clean genre is a scan result, never a synthetic edit or an undo receipt.
+    fun noGenreIssues(row:TagReviewSession.Row,manual:Set<Key>,ai:Set<Key>,ignored:Set<Key>,selected:Set<Key>):Boolean {
+        if(row.written.isNotEmpty() || row.track.genre.isBlank() || TagApplyPolicy.unsupportedFormat(row.track) ||
+            row.items.any { it.key.field=="Genre" && !it.manualOnly }) return false
+        val key=Key(row.track.key,"Genre")
+        return key !in manual && key !in ai && key !in ignored && key !in selected
+    }
 
     // Lock the direction after touch slop. A vertical scroll must never become a dismissal.
     fun leftDrag(dx:Float,dy:Float)=dx<0 && -dx>kotlin.math.abs(dy)*1.5f

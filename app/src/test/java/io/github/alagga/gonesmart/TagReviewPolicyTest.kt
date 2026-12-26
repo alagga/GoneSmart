@@ -8,6 +8,23 @@ class TagReviewPolicyTest {
     private fun f(field: String, old: String, new: String?, confidence: TagAuditConfidence) =
         TagAuditFinding(field, old, new, "evidence", confidence)
 
+    @Test fun cleanGenreOnlyCountsUnflaggedTracksWithoutOtherReviewState() {
+        val key=TagReviewPolicy.Key(t.key,"Genre")
+        // The album is missing but that is unrelated to the genre review.
+        val clean=TagScanCheck.genreRow(t.copy(genre="Glacial Wave; House"))
+        fun eligible(r:TagReviewSession.Row)=TagReviewPolicy.noGenreIssues(r,emptySet(),emptySet(),emptySet(),emptySet())
+        assertTrue(eligible(clean))
+        for(value in listOf("", "Unknown", "Free Download", "House; House", "Dusbtep"))
+            assertFalse(value,eligible(TagScanCheck.genreRow(t.copy(genre=value))))
+        assertFalse(eligible(clean.copy(track=t.copy(filename="file.m4a"))))
+        assertFalse(eligible(clean.verified(mapOf("Genre" to "House"))))
+        assertFalse(TagReviewPolicy.noGenreIssues(clean,setOf(key),emptySet(),emptySet(),emptySet()))
+        assertFalse(TagReviewPolicy.noGenreIssues(clean,emptySet(),setOf(key),emptySet(),emptySet()))
+        assertFalse(TagReviewPolicy.noGenreIssues(clean,emptySet(),emptySet(),setOf(key),emptySet()))
+        assertFalse(TagReviewPolicy.noGenreIssues(clean,emptySet(),emptySet(),emptySet(),setOf(key)))
+        assertFalse(TagReviewPolicy.canIgnore(TagReviewPolicy.Category.CLEAN))
+    }
+
     @Test fun swipeOnlyIgnoresVisibleFieldsAndRestoresExactSelection() {
         fun item(name:String)=TagReviewPolicy.Item(TagReviewPolicy.Key("1",name),
             f(name,"Original",null,TagAuditConfidence.REVIEW),TagReviewPolicy.Category.REVIEW)
