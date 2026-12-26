@@ -213,8 +213,9 @@ class TagAuditActivity : AppCompatActivity() {
         }
     }
     private fun restore(saved:TagReviewSession.Snapshot) {
-        val data=if(genreMode && saved.outcomes.isNotEmpty()) {
-            val local=saved.base.map { TagScanCheck.genreRow(it.track).copy(written=it.written.intersect(setOf("Genre"))) }
+        val data=if(genreMode && (saved.outcomes.isNotEmpty() || saved.summary.isNotEmpty())) {
+            val local=saved.base.map { it.copy(findings=it.findings.filter { f -> f.field=="Genre" },query=null,
+                written=it.written.intersect(setOf("Genre"))) }
             saved.copy(rows=local,base=local,selected=emptySet(),outcomes=emptyMap(),summary="",category=TagReviewPolicy.Category.REVIEW)
         } else saved
         rows=data.rows; genreBaseRows=data.base; chosenFields=data.chosen
@@ -527,7 +528,7 @@ class TagAuditActivity : AppCompatActivity() {
         missingOnly = false
         setup.visibility = View.GONE
         results.visibility = View.VISIBLE
-        toolbar.title = if(inbox) (if(genreMode) "New genres" else "New imports") else if (genreMode) "Genre review" else "Metadata review"
+        toolbar.title = if(inbox) (if(genreMode) "New imports · Genres" else "New imports") else if (genreMode) "Genre review" else "Metadata review"
         render()
     }
 
@@ -791,7 +792,7 @@ class TagAuditActivity : AppCompatActivity() {
             TagReviewPolicy.Category.SOLVED -> "Updated and already correct tags appear here."
             TagReviewPolicy.Category.REMOVABLE -> "No clearly promotional " + (if (genreMode) "genre" else "album") + " values to remove."
             TagReviewPolicy.Category.AI_SOLVED -> "Open AI check to export tags and import suggestions."
-            TagReviewPolicy.Category.MISSING -> "No requested tags without a suggestion."
+            TagReviewPolicy.Category.MISSING -> "All requested fields have values or suggestions."
             TagReviewPolicy.Category.SELECTED -> "No selected changes. Choose safe changes or review a tag manually."
             TagReviewPolicy.Category.OPTIONAL -> "No findings outside the requested fields."
             else -> "No findings in this category."
@@ -846,8 +847,7 @@ class TagAuditActivity : AppCompatActivity() {
                 if (item.key in aiDrafts) text.append(" · AI review")
                 else if (item.key in manual) text.append(" · Manual")
                 else if (c == TagReviewPolicy.Category.REVIEW) text.append(" · Review")
-            } else text.append(" · No suggestion")
-            if (value == null && item.key in aiDrafts) text.append(" · ").append(aiLabel(item))
+            } else text.append(" · ").append(aiLabel(item))
         }
         return text
     }
@@ -911,7 +911,7 @@ class TagAuditActivity : AppCompatActivity() {
                         dialog.show()
                     },{
                         CompanionDialogBuilder(this).setTitle("No changes imported")
-                            .setMessage("Choose a library response JSON or a ZIP of response files. Check the schema, file sizes and duplicate track fields.")
+                            .setMessage("Choose a response JSON or ZIP from the same $auditTitle export. Check the schema, file sizes and duplicate track fields.")
                             .setPositiveButton("Close",null).show()
                     })
                 }

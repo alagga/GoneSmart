@@ -199,7 +199,7 @@ class DateAddedReconstructionActivity : AppCompatActivity() {
 
     private fun startScan() {
         if(panel.job!=null) return
-        if(android.os.Build.VERSION.SDK_INT>=33 && !OnlineAuditNotification.permitted(this))
+        if(android.os.Build.VERSION.SDK_INT>=33 && !LibraryOperation.notificationsAllowed(this))
             permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         resumeState.edit().putBoolean("date",true).apply()
         showSetup()
