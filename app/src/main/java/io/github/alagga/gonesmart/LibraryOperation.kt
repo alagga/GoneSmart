@@ -29,6 +29,11 @@ internal class LibraryOperation(activity:Activity,val title:String,genre:Boolean
     var listener:(()->Unit)?=null
     private val manager=app.getSystemService(NotificationManager::class.java)
     companion object {
+        fun notificationsAllowed(context:Context):Boolean =
+            (Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED) &&
+                context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+
         val jobs=ConcurrentHashMap<String,LibraryOperation>()
         private val ids=java.util.concurrent.atomic.AtomicInteger(4300)
         private const val CHANNEL="library_tasks_v1"
@@ -103,7 +108,7 @@ internal class LibraryOperation(activity:Activity,val title:String,genre:Boolean
         cleanup=null
         LibraryTaskService.current?.refresh()
         manager.cancel(id)
-        if(SystemClock.elapsedRealtime()-start>=4000 && OnlineAuditNotification.permitted(app))
+        if(SystemClock.elapsedRealtime()-start>=4000 && notificationsAllowed(app))
             runCatching { manager.notify(id+100000,notification(if(gate.cancelled) "Stopped · $result" else result)) }
     }
 }
