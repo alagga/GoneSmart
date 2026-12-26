@@ -11,6 +11,17 @@ class TagImportPolicyTest {
     private val review=TagAuditFinding("Title","Title","Better title","Check",TagAuditConfidence.REVIEW)
     private val row=Row(t,listOf(safe),null)
 
+    @Test fun plausibleGenreDoesNotCreateInboxWorkOrBlockMetadata() {
+        val clean=TagScanCheck.genreRow(t.copy(genre="Glacial Wave; House"))
+        assertTrue(TagImportPolicy.actionable(clean).isEmpty())
+        assertEquals(mapOf("Artist" to "Artist; Guest"),TagImportPolicy.automatic(clean.copy(findings=listOf(safe))))
+        val compound=TagScanCheck.genreRow(t.copy(genre="Glacial Wave/Cloudstep"),setOf("glacial wave","cloudstep"))
+        assertEquals(TagReviewPolicy.Category.REVIEW,TagImportPolicy.actionable(compound).single().category)
+        assertTrue(TagImportPolicy.automatic(compound,true).isEmpty())
+        val duplicate=TagScanCheck.genreRow(t.copy(genre="Glacial Wave; Glacial Wave"))
+        assertEquals(mapOf("Genre" to "Glacial Wave"),TagImportPolicy.automatic(duplicate))
+    }
+
     @Test fun genreNormalizationRequiresExactLocalEvidence() {
         val duplicate=TagScanCheck.genreRow(t.copy(genre="House; House"))
         assertEquals(mapOf("Genre" to "House"),TagImportPolicy.automatic(duplicate))

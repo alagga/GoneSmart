@@ -394,7 +394,7 @@ class TagAuditActivity : AppCompatActivity() {
                 }.show()
             true
         }
-        scanHint=skin.text(if(genreMode) "Normalize known genres and duplicates locally. Use AI check for missing or unfamiliar genres." else "After scanning, use AI check to review the entire library or only uncertain tags.")
+        scanHint=skin.text(if(genreMode) "Keep custom styles and clean up duplicates. Review uncertain splits or use AI check for missing genres." else "After scanning, use AI check to review the entire library or only uncertain tags.")
         if(!inbox) controls.addView(scanHint)
         setup = ScrollView(this).apply { isFillViewport = false; addView(controls) }
         body.addView(setup, LinearLayout.LayoutParams(-1, -1))

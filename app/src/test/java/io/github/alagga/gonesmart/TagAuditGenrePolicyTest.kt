@@ -6,6 +6,40 @@ import org.junit.Test
 class TagAuditGenrePolicyTest {
     private fun track(genre: String) = TagAuditTrack("1", "Song.mp3", "Song", "Artist", "Album", genre)
 
+    @Test fun plausibleUnlistedNamesStayQuietEvenInMixedLists() {
+        for(value in listOf("Glacial Wave","House; Glacial Wave","Neo-Folktronica; 2-Step",
+            "夜の電子音楽","Glacial Wave (Live)","Post-Club & Wave","Dream/Cloud")) {
+            assertNull(value,TagAuditGenrePolicy.inspect(track(value)))
+        }
+        for(value in listOf("", "Unknown", "Unverified genre", "???", "12345",
+            "House; Other text www.site.com", "Glacial Wave; Free Download", "320 kbps", "House Speedy EDM")) {
+            val result=checkNotNull(TagAuditGenrePolicy.inspect(track(value)))
+            assertNull(value,result.proposed)
+            assertFalse(result.remove)
+        }
+    }
+
+    @Test fun preserveCustomStylesDuringDeterministicCleanup() {
+        val raw="Glacial Wave; Progresive House; Glacial Wave"
+        val finding=checkNotNull(TagAuditGenrePolicy.inspect(track(raw)))
+        assertEquals("Glacial Wave; Progressive House",finding.proposed)
+        assertEquals(TagAuditConfidence.CLEAR_TEXT,finding.confidence)
+        assertNull(TagAuditGenrePolicy.inspect(track(checkNotNull(finding.proposed))))
+    }
+
+    @Test fun independentLibraryStylesOnlySupportManualSplits() {
+        val compound=track("Glacial Wave/Cloudstep")
+        val own=TagAuditGenrePolicy.libraryStyles(listOf(compound))
+        assertNull(TagAuditGenrePolicy.inspect(compound,own))
+        val styles=TagAuditGenrePolicy.libraryStyles(listOf(compound,
+            track("Glacial Wave; House").copy(key="2"),track("Cloudstep").copy(key="3")))
+        val finding=checkNotNull(TagAuditGenrePolicy.inspect(compound,styles))
+        assertEquals("Glacial Wave; Cloudstep",finding.proposed)
+        assertEquals(TagAuditConfidence.REVIEW,finding.confidence)
+        assertNull(TagAuditGenrePolicy.inspect(track("Glacial Wave; Cloudstep"),styles))
+        assertTrue(TagAuditGenrePolicy.inspect(track("Free Download"),styles)!!.remove)
+    }
+
     @Test fun fifthExportGenreAliasesAndUploaderMarkers() {
         for ((old,expected) in mapOf("Alternative & Rock & Indie Rock/rock Pop" to "Alternative; Rock; Indie Rock; Pop Rock",
             "Dancecore - Hands Up" to "Dancecore; Hands Up","Dance & Dj" to "Dance",

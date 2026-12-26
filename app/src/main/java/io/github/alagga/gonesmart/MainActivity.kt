@@ -1752,7 +1752,7 @@ class MainActivity : AppCompatActivity() {
         container.addView(sectionTitle("ID3 AND GENRE CHECKERS"))
         container.addView(infoCard(
             title = "What does a scan change?",
-            body = "A local scan only suggests edits. Genre Checker cleans up known styles and duplicates. No suggestion lists missing or unfamiliar styles. Needs review lists proposed edits. Select files and tap Set tags to write. Swipe left to ignore a suggestion, then tap Undo to restore it. Open Solved for file history."
+            body = "A local scan only suggests edits. Genre Checker cleans up known styles and duplicates. Plausible custom styles are kept. No suggestion lists missing or unusable genres. Check uncertain splits in Needs review. Select files and tap Set tags to write. Swipe left to ignore a suggestion, then tap Undo to restore it. Open Solved for file history."
         ))
         container.addView(infoCard(
             title = "How do I use AI check?",
