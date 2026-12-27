@@ -262,9 +262,9 @@ internal class TagLibraryActions(
             var saved=false
             val startedAt=System.currentTimeMillis()
             fun checkpoint(state:String) {
-                if(command!="library-apply") return
+                if(command!="library-apply" && command!="library-undo") return
                 val elapsed=android.os.SystemClock.elapsedRealtime()-start
-                val info=JSONObject().put("startedAt",startedAt).put("state",state).put("total",work.size)
+                val info=JSONObject().put("command",command).put("startedAt",startedAt).put("state",state).put("total",work.size)
                     .put("unattempted",work.size-attempted)
                     .put("attempted",attempted).put("completed",completed).put("partial",partialCount)
                     .put("current",currentCount).put("elapsedMs",elapsed)
@@ -312,8 +312,8 @@ internal class TagLibraryActions(
                         }
                         return@operation
                     }
-                    if(command=="library-apply" && (state.startsWith("skipped:") || state.startsWith("rolled-back:"))) {
-                        if(state.startsWith("rolled-back:"))
+                    if(TagBatchFailure.canContinue(command,state)) {
+                        if(command=="library-apply" && state.startsWith("rolled-back:"))
                             revertedIds.add(w.payload.getLong("song").toString())
                         issue(w,state.substringBefore(':'),state.substringAfter(':'))
                         timedProgress(label,start,i+1,work.size)
@@ -787,7 +787,7 @@ internal class TagLibraryActions(
             } else fields.joinToString()
             Work(h.label+"\n"+preview,request,receipt=h.base)
         }
-        dialog("Undo selected changes?").setMessage("Restore these fields from history. If a file has changed, the operation stops.\n\n"+
+        dialog("Undo selected changes?").setMessage("Restore these fields from history. Changed files are skipped. An uncertain write stops the operation.\n\n"+
             actions.joinToString("\n\n") { it.label })
             .setOnCancelListener { back?.invoke() }.setNegativeButton("Cancel") { _,_->back?.invoke() }.setPositiveButton("Undo") { _,_->execute("library-undo",actions) }.show()
     }

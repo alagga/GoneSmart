@@ -257,8 +257,8 @@ internal class TagLibraryHost(
                 "Album identity changed since this edit"
             }
             regional=base.has("regionV1")
-            check(regional==last.has("regionV1"))
-            if(regional) check(old.sourceRegion==TagLedger.region(last,true))
+            check(regional==last.has("regionV1")) { "History verification format changed" }
+            if(regional) check(old.sourceRegion==TagLedger.region(last,true)) { "MP3 layout changed since this edit" }
             undoHash=last.getString("afterHash")
             check(base.getString("path")==file.path &&
                 Host.matches(before.values,last.values("after").toMutableList().apply {
@@ -268,7 +268,7 @@ internal class TagLibraryHost(
             Host.verifyStats(previous,baseline(last),before,::log)
             fields=request.namesOf("fields")
             val active=last.namesOf("remaining")
-            check(fields.isNotEmpty() && active.containsAll(fields))
+            check(fields.isNotEmpty() && active.containsAll(fields)) { "Selected tags are no longer available for undo" }
             remaining=active-fields
             check(!("album" in keys(fields) && "album" in keys(remaining))) { "Undo album and album artist together" }
             step=last.getInt("step")+1
@@ -523,7 +523,7 @@ internal class TagLibraryHost(
                 error("Verification incomplete. Check Undo history before retrying.")
             }
             // rollback only returns after byte, index, peer and receipt checks.
-            if(command!="library-apply") error("Change failed. Original file and index verified after rollback.")
+            if(command!="library-apply" && command!="library-undo") error("Change failed. Original file and index verified after rollback.")
             phase(Phase.RESTORED)
             throw e
         } finally { probe.close() }
