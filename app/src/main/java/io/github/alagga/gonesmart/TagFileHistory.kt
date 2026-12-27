@@ -33,23 +33,29 @@ internal object TagFileHistory {
 
     data class Hit(val change:Change,val matching:Set<String>,val undo:Set<String>)
 
+    const val ALL="All fields"
+    const val FILENAME="Filename"
+    val filters=listOf(ALL,FILENAME)+TagApplyPolicy.fields
+
     // Only changed fields can authorize a selection. File and artist hits are for navigation.
-    fun search(changes:List<Change>,query:String,titlesOnly:Boolean):List<Hit> {
+    fun search(changes:List<Change>,query:String,filter:String=ALL,withinBatch:Boolean=false):List<Hit> {
         val q=query.trim()
-        if(q.isEmpty()) return emptyList()
+        if(filter !in filters || (q.isEmpty() && filter==ALL && !withinBatch)) return emptyList()
         fun found(s:String?)=s?.contains(q,ignoreCase=true)==true
         return changes.mapNotNull { h ->
             val r=h.base
+            if(filter==FILENAME) return@mapNotNull if(found(r.getString("filename")))
+                Hit(h,emptySet(),emptySet()) else null
             val before=r.getJSONArray("before")
             val after=r.getJSONArray("after")
             fun indexed(i:Int)=found(before.optString(i)) || found(after.optString(i))
             val matching=r.namesOf("fields").filterTo(linkedSetOf()) { field ->
                 val i=TagApplyPolicy.indexedFields.indexOf(field)
-                (!titlesOnly || field=="Title") && (
+                (filter==ALL || field==filter) && (q.isEmpty() ||
                     found(raw(r,"rawBefore",field)) || found(raw(r,"rawAfter",field)) ||
                     (i>=0 && indexed(i)) || (field=="Artist" && found(r.optString("verifiedArtist"))))
             }
-            if(matching.isEmpty() && (titlesOnly || !(found(r.getString("filename")) ||
+            if(matching.isEmpty() && (filter!=ALL || !(found(r.getString("filename")) ||
                 indexed(0) || indexed(1) || found(r.optString("verifiedArtist"))))) return@mapNotNull null
             Hit(h,matching,if(h.available) matching.intersect(h.fields) else emptySet())
         }.sortedByDescending { it.undo.isNotEmpty() }

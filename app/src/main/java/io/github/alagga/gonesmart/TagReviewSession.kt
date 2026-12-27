@@ -50,7 +50,9 @@ internal object TagReviewSession {
     // Only carry decisions for the same file, field, value and local proposal.
     fun retainedIgnores(previous:Snapshot?,fresh:List<Row>):Set<Key> {
         if(previous==null || previous.ignored.isEmpty()) return emptySet()
-        val keys=previous.ignored-previous.manual.keys-previous.ai.keys
+        val keys=previous.ignored.filterTo(hashSetOf()) { key ->
+            key !in previous.manual && previous.ai[key]?.keep!=false
+        }
         val ids=keys.mapTo(hashSetOf()) { it.track }
         val old=previous.rows.filter { it.track.key in ids }.associateBy { it.track.key }
         val keep=mutableSetOf<Key>()

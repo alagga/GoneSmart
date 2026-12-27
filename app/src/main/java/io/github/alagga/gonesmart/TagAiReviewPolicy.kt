@@ -34,6 +34,7 @@ internal object TagAiReviewPolicy {
     }
     data class Decision(val id: String, val action: String, val value: String?, val reason: String)
     data class Draft(val key: TagReviewPolicy.Key, val value: String?, val note: String, val solved: Boolean) {
+        val keep get() = solved && value==null
         val category get() = when {
             solved -> TagReviewPolicy.Category.AI_SOLVED
             key.field=="Genre" && value==null -> TagReviewPolicy.Category.MISSING

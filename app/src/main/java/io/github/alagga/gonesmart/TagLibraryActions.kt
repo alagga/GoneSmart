@@ -537,62 +537,79 @@ internal class TagLibraryActions(
     }
 
     private fun overview(batches:List<List<History>>) {
-        val rows=mutableListOf<HistoryRow>()
-        val pending=batches.flatMap { it.filter { h -> h.pending } }
-        for(h in pending) {
-            rows.add(HistoryRow(trackLine(h).append("\n").append(time(h))) {
-                details(h) { overview(batches) }
-            })
+        val ui=historyUi
+        val changes=batches.flatten()
+        val window=android.app.Dialog(activity,android.R.style.Theme_Material_NoActionBar)
+        var batch:List<History>?=null
+        var position=0
+        var scope=TagFileHistory.ALL
+        lateinit var refresh:()->Unit
+        val input=android.widget.EditText(activity).apply {
+            hint="Search old and new values"
+            setSingleLine(true)
+            textSize=16f
+            minimumHeight=ui.dp(48)
+            setPadding(ui.dp(16),ui.dp(8),ui.dp(16),ui.dp(8))
+            background=ui.rounded(LibraryToolUi.SURFACE)
+            setTextColor(LibraryToolUi.TEXT)
+            setHintTextColor(LibraryToolUi.SECONDARY)
+            imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_DONE
         }
+        fun reset() {
+            scope=TagFileHistory.ALL
+            if(input.text.isEmpty()) refresh() else input.text.clear()
+        }
+        fun back() {
+            when {
+                input.text.isNotEmpty() || scope!=TagFileHistory.ALL -> reset()
+                batch!=null -> { batch=null; refresh() }
+                else -> window.dismiss()
+            }
+        }
+        val screen=ui.root("Undo history") { back() }
+        val toolbar=screen.getChildAt(0) as com.google.android.material.appbar.MaterialToolbar
+        toolbar.menu.clear()
+        val box=ui.body(screen).apply { setPadding(ui.dp(16),ui.dp(6),ui.dp(16),ui.dp(8)) }
+        val filter=ui.button("All fields ▾") {
+            val options=TagFileHistory.filters
+            dialog("Search in").setItems(options.map { if(it==scope) "✓  $it" else it }.toTypedArray()) { _,i ->
+                if(scope!=options[i]) { scope=options[i]; refresh() }
+            }.setNegativeButton("Cancel",null).show()
+        }
+        val clear=ui.button("Reset") { reset() }
+        val hint=ui.text().apply { setPadding(ui.dp(4),ui.dp(6),ui.dp(4),0) }
+        val list=android.widget.ListView(activity).also { ui.list(it) }
+        val selected=linkedMapOf<String,Pair<History,Set<String>>>()
+        var hits=emptyList<TagFileHistory.Hit>()
+        var count=0
+        fun reopen() { if(!activity.isFinishing && !activity.isDestroyed) window.show() }
+        fun open(h:History,matched:Set<String>?=null) {
+            window.dismiss()
+            details(h,::reopen,matched)
+        }
+        val overview=mutableListOf<HistoryRow>()
+        val pending=changes.filter { it.pending }
+        for(h in pending) overview.add(HistoryRow(trackLine(h).append("\n").append(time(h))) { open(h) })
         for(group in batches) {
             if(group.size==1 && group.first().pending) continue
             val first=group.minByOrNull { it.base.getLong("time") } ?: continue
             val counts=group.groupingBy { it.status }.eachCount()
             val label=SpannableStringBuilder().apply {
-                append(time(first)).append(" · ").append(if(group.size==1) "1 file" else group.size.toString()+" files")
-                for(state in Status.values()) counts[state]?.let {
-                    append("\n").append(badge(state,it))
-                }
+                append(time(first))
+                setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD),0,length,33)
+                append("  ·  ").append(if(group.size==1) "1 file" else group.size.toString()+" files")
+                append(ui.reviewLabel("  ›","",LibraryToolUi.ACCENT))
                 if(group.size==1) append("\n").append(first.base.getString("filename"))
+                for(state in Status.values()) counts[state]?.let { append("\n").append(badge(state,it)) }
             }
-            rows.add(HistoryRow(label) {
-                if(group.size==1) details(first) { overview(batches) }
-                else batch(group) { overview(batches) }
+            overview.add(HistoryRow(label) {
+                if(group.size==1) open(first) else {
+                    position=list.firstVisiblePosition
+                    batch=group
+                    refresh()
+                }
             })
         }
-        val title=if(pending.isEmpty()) "Undo history" else "Undo history · "+pending.size+" to check"
-        dialog(title).setAdapter(historyUi.historyRows(rows) { it.label }) { _,i -> rows[i].open() }
-            .setNeutralButton("Search") { _,_-> searchHistory(batches) }
-            .setNegativeButton("Close",null).show()
-    }
-
-    private fun searchHistory(batches:List<List<History>>,initial:String="",onlyTitles:Boolean=false) {
-        val ui=historyUi
-        val changes=batches.flatten()
-        val window=android.app.Dialog(activity,android.R.style.Theme_Material_NoActionBar)
-        fun back() { window.dismiss(); overview(batches) }
-        val screen=ui.root("Search undo history") { back() }
-        (screen.getChildAt(0) as com.google.android.material.appbar.MaterialToolbar).menu.clear()
-        val box=ui.body(screen)
-        val input=android.widget.EditText(activity).apply {
-            hint="Old or new tag, artist or filename"
-            setSingleLine(true)
-            setTextColor(LibraryToolUi.TEXT)
-            setHintTextColor(LibraryToolUi.SECONDARY)
-            setText(initial)
-            setSelection(initial.length)
-        }
-        val titles=android.widget.CheckBox(activity).apply {
-            text="Title changes only"
-            setTextColor(LibraryToolUi.TEXT)
-            isChecked=onlyTitles
-        }
-        val hint=ui.text()
-        val list=android.widget.ListView(activity).also { ui.list(it) }
-        val selected=linkedMapOf<String,Pair<History,Set<String>>>()
-        var hits=emptyList<TagFileHistory.Hit>()
-        var count=0
-        fun reopen()=searchHistory(batches,input.text.toString(),titles.isChecked)
         val all=ui.button("Select all") {}
         val review=ui.button("Review undo",true) {
             if(selected.isNotEmpty()) {
@@ -600,8 +617,9 @@ internal class TagLibraryActions(
                 confirm(selected.values.toList(),::reopen)
             }
         }
+        val actions=ui.buttonRow(all,review)
         fun buttons() {
-            all.isEnabled=count>0
+            actions.visibility=if(count>0) android.view.View.VISIBLE else android.view.View.GONE
             all.text=if(count>0 && selected.size==count) "Clear selection" else "Select all"
             review.isEnabled=selected.isNotEmpty()
             review.text="Review undo ("+selected.size+")"
@@ -614,25 +632,34 @@ internal class TagLibraryActions(
             buttons()
         }
         box.addView(input)
-        box.addView(titles)
+        box.addView(ui.buttonRow(filter,clear))
         box.addView(hint)
         box.addView(list,LinearLayout.LayoutParams(-1,0,1f))
-        box.addView(ui.buttonRow(all,review))
+        box.addView(actions)
         window.setContentView(screen)
-        window.setOnCancelListener { back() }
+        window.setOnKeyListener { _,key,event ->
+            if(key!=android.view.KeyEvent.KEYCODE_BACK) false else {
+                if(event.action==android.view.KeyEvent.ACTION_UP) back()
+                true
+            }
+        }
         var generation=0
         val update=Runnable {
             val token=generation
             val query=input.text.toString()
-            val filter=titles.isChecked
+            val field=scope
+            val group=batch
             executor.execute {
-                val result=TagFileHistory.search(changes,query,filter)
+                val result=TagFileHistory.search(group ?: changes,query,field,group!=null)
                 post {
                     if(!window.isShowing || generation!=token) return@post
                     hits=result
                     count=result.count { it.undo.isNotEmpty() }
-                    hint.text=if(result.isEmpty()) "No matches" else
-                        "${result.size} matches · $count selectable. Check to undo matching tags only. Tap for details."
+                    hint.text=when {
+                        result.isEmpty() -> "No matches. Try another field or reset."
+                        count==0 -> "${result.size} matches · Tap for details"
+                        else -> "${result.size} matches · $count selectable · Check rows to undo matching fields"
+                    }
                     list.adapter=ui.rows(result,
                         selected={ selected.containsKey(it.change.base.getString("op")) },
                         onSelection={ hit,on ->
@@ -641,54 +668,56 @@ internal class TagLibraryActions(
                             buttons()
                         },canSelect={ it.undo.isNotEmpty() }) { hit ->
                         val h=hit.change
-                        trackLine(h).append("\n").append(time(h)).apply {
-                            for(field in hit.matching) {
-                                append("\n").append(field).append(if(field in hit.undo) " · " else " (history) · ")
-                                append(TagFileHistory.difference(h.base,field))
+                        SpannableStringBuilder().apply {
+                            append(h.base.getString("filename"))
+                            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD),0,length,33)
+                            append("\n").append(badge(h.status)).append("  ·  ").append(time(h))
+                            for(fieldName in hit.matching) {
+                                append("\n").append(ui.reviewLabel("›",fieldName,LibraryToolUi.ACCENT))
+                                if(fieldName !in hit.undo) append(" (history)")
+                                append("\n").append(TagFileHistory.difference(h.base,fieldName))
                             }
                         }
                     }
-                    list.setOnItemClickListener { _,_,i,_ ->
-                        window.dismiss()
-                        details(result[i].change,::reopen)
-                    }
+                    list.setOnItemClickListener { _,_,i,_ -> open(result[i].change,result[i].undo) }
                     buttons()
                 }
             }
         }
-        fun refresh() {
+        refresh={
             generation++
             input.removeCallbacks(update)
             selected.clear()
             count=0
             hits=emptyList()
-            list.adapter=null
             buttons()
-            hint.text=if(input.text.isBlank()) "Search across all saved changes." else "Searching…"
-            if(input.text.isNotBlank()) input.postDelayed(update,180)
+            val filtered=input.text.isNotBlank() || scope!=TagFileHistory.ALL
+            clear.isEnabled=filtered
+            filter.text="$scope ▾"
+            toolbar.title=if(batch==null) "Undo history" else "Batch · "+time(batch!!.first())
+            input.hint=if(scope==TagFileHistory.FILENAME) "Search filenames" else "Search old and new values"
+            if(!filtered && batch==null) {
+                hint.text="${batches.size} batches · ${changes.size} records"+
+                    if(pending.isEmpty()) "" else " · ${pending.size} interrupted"
+                list.adapter=ui.rows(overview) { it.label }
+                list.setOnItemClickListener { _,_,i,_ -> overview[i].open() }
+                list.setSelection(position)
+            } else {
+                hint.text="Searching…"
+                list.adapter=null
+                input.postDelayed(update,if(input.text.isBlank()) 0L else 180L)
+            }
         }
         input.addTextChangedListener(object:android.text.TextWatcher {
             override fun afterTextChanged(s:android.text.Editable?)=refresh()
             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
             override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) {}
         })
-        titles.setOnCheckedChangeListener { _,_-> refresh() }
         window.setOnDismissListener { input.removeCallbacks(update) }
-        window.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        window.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         window.show()
         refresh()
-    }
-
-    private fun batch(entries:List<History>,back:()->Unit) {
-        val active=entries.filter { it.available }
-        val builder=dialog("Changes · "+entries.size+" files")
-            .setAdapter(historyUi.historyRows(entries) { trackLine(it) }) { _,i ->
-                details(entries[i]) { batch(entries,back) }
-            }
-            .setOnCancelListener { back() }.setNegativeButton("Back") { _,_->back() }
-        if(active.isNotEmpty() && entries.none { it.pending })
-            builder.setPositiveButton("Undo batch ("+active.size+")") { _,_-> confirm(active.map { it to it.fields }) { batch(entries,back) } }
-        builder.show()
     }
 
     private fun acceptCurrent(r:JSONObject) {
@@ -715,7 +744,7 @@ internal class TagLibraryActions(
         }
     }
 
-    private fun details(h:History,back:(()->Unit)?=null) {
+    private fun details(h:History,back:(()->Unit)?=null,matched:Set<String>?=null) {
         val names=h.base.namesOf("fields").toList()
         val title=SpannableStringBuilder().append(badge(h.status))
         val header=h.label+"\n"+time(h)
@@ -745,7 +774,7 @@ internal class TagLibraryActions(
             return
         }
         val active=names.filter { it in h.fields }
-        val chosen=active.toMutableSet()
+        val chosen=active.filterTo(linkedSetOf()) { matched==null || it in matched }
         val previous=names.filterNot { it in h.fields }
         val restored=if(previous.isEmpty()) "" else "\nRestored · "+previous.joinToString()
         val body=LinearLayout(activity).apply {
@@ -756,7 +785,7 @@ internal class TagLibraryActions(
         }
         val window=builder.setView(ScrollView(activity).apply { addView(body) })
             .setPositiveButton("Review undo") { _,_->
-                if(chosen.isNotEmpty()) confirm(listOf(h to chosen.toSet())) { details(h,back) }
+                if(chosen.isNotEmpty()) confirm(listOf(h to chosen.toSet())) { details(h,back,chosen.toSet()) }
             }.create()
         for(field in active) {
             val check=android.widget.CheckBox(activity).apply {
@@ -766,7 +795,7 @@ internal class TagLibraryActions(
                 buttonTintList=android.content.res.ColorStateList.valueOf(LibraryToolUi.ACCENT)
                 minimumHeight=historyUi.dp(48)
                 setPadding(historyUi.dp(8),historyUi.dp(10),0,historyUi.dp(10))
-                isChecked=true
+                isChecked=field in chosen
                 setOnCheckedChangeListener { _,on ->
                     if(on) chosen.add(field) else chosen.remove(field)
                     window.getButton(android.content.DialogInterface.BUTTON_POSITIVE).isEnabled=chosen.isNotEmpty()
@@ -775,6 +804,7 @@ internal class TagLibraryActions(
             body.addView(check)
         }
         window.show()
+        window.getButton(android.content.DialogInterface.BUTTON_POSITIVE).isEnabled=chosen.isNotEmpty()
     }
 
     private fun confirm(targets:List<Pair<History,Set<String>>>,back:(()->Unit)?=null) {
