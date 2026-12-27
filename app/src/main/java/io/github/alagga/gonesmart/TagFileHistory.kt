@@ -31,6 +31,30 @@ internal object TagFileHistory {
             Change(base,last,events)
         }.sortedByDescending { it.base.getLong("time") }
 
+    data class Hit(val change:Change,val matching:Set<String>,val undo:Set<String>)
+
+    // Only changed fields can authorize a selection. File and artist hits are for navigation.
+    fun search(changes:List<Change>,query:String,titlesOnly:Boolean):List<Hit> {
+        val q=query.trim()
+        if(q.isEmpty()) return emptyList()
+        fun found(s:String?)=s?.contains(q,ignoreCase=true)==true
+        return changes.mapNotNull { h ->
+            val r=h.base
+            val before=r.getJSONArray("before")
+            val after=r.getJSONArray("after")
+            fun indexed(i:Int)=found(before.optString(i)) || found(after.optString(i))
+            val matching=r.namesOf("fields").filterTo(linkedSetOf()) { field ->
+                val i=TagApplyPolicy.indexedFields.indexOf(field)
+                (!titlesOnly || field=="Title") && (
+                    found(raw(r,"rawBefore",field)) || found(raw(r,"rawAfter",field)) ||
+                    (i>=0 && indexed(i)) || (field=="Artist" && found(r.optString("verifiedArtist"))))
+            }
+            if(matching.isEmpty() && (titlesOnly || !(found(r.getString("filename")) ||
+                indexed(0) || indexed(1) || found(r.optString("verifiedArtist"))))) return@mapNotNull null
+            Hit(h,matching,if(h.available) matching.intersect(h.fields) else emptySet())
+        }.sortedByDescending { it.undo.isNotEmpty() }
+    }
+
     fun batches(changes:List<Change>)=changes.groupBy { it.base.getString("batch") }.values
         .map { batch -> batch.sortedBy { it.status.ordinal } }
         .sortedByDescending { batch -> batch.any { it.pending } }

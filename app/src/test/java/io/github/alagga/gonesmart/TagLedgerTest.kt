@@ -10,6 +10,24 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class TagLedgerTest {
+    @Test fun historySearchLimitsUndoToMatchingActiveFields() {
+        val r=record().put("state","verified")
+            .put("fields",JSONArray(listOf("Title","Artist")))
+            .put("remaining",JSONArray(listOf("Title","Artist")))
+        r.getJSONObject("rawBefore").put("Title","Song [Radio.FM]")
+        r.getJSONObject("rawAfter").put("Artist","The Band")
+        fun search(q:String,titles:Boolean=false)=TagFileHistory.search(TagFileHistory.changes(listOf(r)),q,titles)
+        assertEquals(setOf("Title"),search(" radio.fm ",true).single().undo)
+        assertEquals(setOf("Artist"),search("band").single().undo)
+        assertTrue(search("band",true).isEmpty())
+        assertTrue(search("song.mp3").single().undo.isEmpty())
+        assertTrue(search("  ").isEmpty())
+        r.put("remaining",JSONArray(listOf("Artist")))
+        assertTrue(search("radio.fm").single().undo.isEmpty())
+        r.put("state","pending")
+        assertTrue(search("band").single().undo.isEmpty())
+    }
+
     @Test fun regionalReceiptsPreserveBoundsAndRejectShiftedRangeJournals() {
         val r=record()
         assertNull(TagLedger.region(r,false))
