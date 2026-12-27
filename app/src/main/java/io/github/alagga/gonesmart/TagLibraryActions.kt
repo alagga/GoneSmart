@@ -562,7 +562,121 @@ internal class TagLibraryActions(
         }
         val title=if(pending.isEmpty()) "Undo history" else "Undo history · "+pending.size+" to check"
         dialog(title).setAdapter(historyUi.historyRows(rows) { it.label }) { _,i -> rows[i].open() }
+            .setNeutralButton("Search") { _,_-> searchHistory(batches) }
             .setNegativeButton("Close",null).show()
+    }
+
+    private fun searchHistory(batches:List<List<History>>,initial:String="",onlyTitles:Boolean=false) {
+        val ui=historyUi
+        val changes=batches.flatten()
+        val window=android.app.Dialog(activity,android.R.style.Theme_Material_NoActionBar)
+        fun back() { window.dismiss(); overview(batches) }
+        val screen=ui.root("Search undo history") { back() }
+        (screen.getChildAt(0) as com.google.android.material.appbar.MaterialToolbar).menu.clear()
+        val box=ui.body(screen)
+        val input=android.widget.EditText(activity).apply {
+            hint="Old or new tag, artist or filename"
+            setSingleLine(true)
+            setTextColor(LibraryToolUi.TEXT)
+            setHintTextColor(LibraryToolUi.SECONDARY)
+            setText(initial)
+            setSelection(initial.length)
+        }
+        val titles=android.widget.CheckBox(activity).apply {
+            text="Title changes only"
+            setTextColor(LibraryToolUi.TEXT)
+            isChecked=onlyTitles
+        }
+        val hint=ui.text()
+        val list=android.widget.ListView(activity).also { ui.list(it) }
+        val selected=linkedMapOf<String,Pair<History,Set<String>>>()
+        var hits=emptyList<TagFileHistory.Hit>()
+        var count=0
+        fun reopen()=searchHistory(batches,input.text.toString(),titles.isChecked)
+        val all=ui.button("Select all") {}
+        val review=ui.button("Review undo",true) {
+            if(selected.isNotEmpty()) {
+                window.dismiss()
+                confirm(selected.values.toList(),::reopen)
+            }
+        }
+        fun buttons() {
+            all.isEnabled=count>0
+            all.text=if(count>0 && selected.size==count) "Clear selection" else "Select all"
+            review.isEnabled=selected.isNotEmpty()
+            review.text="Review undo ("+selected.size+")"
+        }
+        all.setOnClickListener {
+            if(selected.size==count) selected.clear()
+            else for(hit in hits) if(hit.undo.isNotEmpty())
+                selected[hit.change.base.getString("op")]=hit.change to hit.undo
+            (list.adapter as? android.widget.BaseAdapter)?.notifyDataSetChanged()
+            buttons()
+        }
+        box.addView(input)
+        box.addView(titles)
+        box.addView(hint)
+        box.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+        box.addView(ui.buttonRow(all,review))
+        window.setContentView(screen)
+        window.setOnCancelListener { back() }
+        var generation=0
+        val update=Runnable {
+            val token=generation
+            val query=input.text.toString()
+            val filter=titles.isChecked
+            executor.execute {
+                val result=TagFileHistory.search(changes,query,filter)
+                post {
+                    if(!window.isShowing || generation!=token) return@post
+                    hits=result
+                    count=result.count { it.undo.isNotEmpty() }
+                    hint.text=if(result.isEmpty()) "No matches" else
+                        "${result.size} matches · $count selectable. Check to undo matching tags only. Tap for details."
+                    list.adapter=ui.rows(result,
+                        selected={ selected.containsKey(it.change.base.getString("op")) },
+                        onSelection={ hit,on ->
+                            val id=hit.change.base.getString("op")
+                            if(on) selected[id]=hit.change to hit.undo else selected.remove(id)
+                            buttons()
+                        },canSelect={ it.undo.isNotEmpty() }) { hit ->
+                        val h=hit.change
+                        trackLine(h).append("\n").append(time(h)).apply {
+                            for(field in hit.matching) {
+                                append("\n").append(field).append(if(field in hit.undo) " · " else " (history) · ")
+                                append(TagFileHistory.difference(h.base,field))
+                            }
+                        }
+                    }
+                    list.setOnItemClickListener { _,_,i,_ ->
+                        window.dismiss()
+                        details(result[i].change,::reopen)
+                    }
+                    buttons()
+                }
+            }
+        }
+        fun refresh() {
+            generation++
+            input.removeCallbacks(update)
+            selected.clear()
+            count=0
+            hits=emptyList()
+            list.adapter=null
+            buttons()
+            hint.text=if(input.text.isBlank()) "Search across all saved changes." else "Searching…"
+            if(input.text.isNotBlank()) input.postDelayed(update,180)
+        }
+        input.addTextChangedListener(object:android.text.TextWatcher {
+            override fun afterTextChanged(s:android.text.Editable?)=refresh()
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) {}
+        })
+        titles.setOnCheckedChangeListener { _,_-> refresh() }
+        window.setOnDismissListener { input.removeCallbacks(update) }
+        window.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        window.show()
+        refresh()
     }
 
     private fun batch(entries:List<History>,back:()->Unit) {
@@ -668,7 +782,7 @@ internal class TagLibraryActions(
             val request=JSONObject().put("op",uuid()).put("song",h.base.getLong("song"))
                 .put("source",h.base.getString("op")).put("batch",h.base.getString("batch"))
                 .put("revision",h.last.getString("op")).put("fields",JSONArray(fields.toList()))
-            val preview=if(targets.size==1) fields.joinToString("\n") { field ->
+            val preview=if(targets.size==1 || (back!=null && targets.size<=50)) fields.joinToString("\n") { field ->
                 field+" · "+TagFileHistory.difference(h.base,field,reverse=true)
             } else fields.joinToString()
             Work(h.label+"\n"+preview,request,receipt=h.base)

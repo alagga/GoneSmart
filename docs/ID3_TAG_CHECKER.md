@@ -1,5 +1,9 @@
 # ID3 Tag Checker — live GMMP review milestone
 
+## Search undo history
+
+Open Undo history → Search to find old or new values, artists and filenames across batches. Turn on Title changes only to isolate title edits. Check rows or use Select all, then Review undo. Only matching fields still available for undo are included. Filename or unchanged artist matches alone are for navigation. Changing the query or filter clears the selection. The same file and revision checks apply as in individual undo.
+
 ## Retry via Set tags
 
 A fresh explicit direct edit can reconcile one interrupted initial write after native jobs settle. Recheck identity, playback, MP3 image, GMMP values, album and stable peers. Verified original closes as reverted. Confirmed candidate requires a working reverse patch. A genre-only attempt back at the exact original with a changed peer snapshot is archived, never reported as a verified rollback. A new edit takes its own backup and repeats normal peer checks. No blind replay, automatic import, portable restore or interrupted undo gets this retry privilege. Mixed states require Recover. Optional Accept current state compares MP3 and GMMP and rechecks the confirmation token before closing the record without modifying music. Archived attempts retain their original evidence and cannot authorize undo.
