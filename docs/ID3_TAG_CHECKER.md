@@ -1,4 +1,6 @@
-# ID3 Tag Checker — live GMMP review milestone
+# ID3 Tag Checker and Genre Checker
+
+Start with the [user guide and FAQ](FAQ.md#id3-tag-checker-and-genre-checker). The boundaries below supersede historical experiments in this engineering log. See the [v0.6 checker audit](CHECKER_AUDIT_060.md) for scope and remaining device checks.
 
 ## Checker boundaries
 

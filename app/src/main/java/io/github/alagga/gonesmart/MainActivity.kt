@@ -1178,17 +1178,20 @@ class MainActivity : AppCompatActivity() {
 
         container.addView(sectionTitle("ID3 AND GENRE CHECKERS"))
         container.addView(infoCard(
-            title = "What does a scan change?",
-            body = "A local scan only suggests edits. Genre Checker cleans up known styles and duplicates. Open No issues to see tracks that passed the local genre check, including custom styles. No suggestion lists missing or unusable genres. Check uncertain splits in Needs review. Select files and tap Set tags to write. Swipe left to ignore a suggestion, then tap Undo to restore it. Open Solved for file history."
+            title = "Which checker do I need?",
+            body = "Open QoL → ID3 Tag Checker for titles, credits, albums and years. Genre Checker handles styles and duplicates. Scans are local. Review the proposed changes before using Set tags on writable MP3s. Each checker has a Help menu with examples and recovery steps."
         ))
+        container.addView(verticalGap(12))
         container.addView(infoCard(
-            title = "How do I use AI check?",
-            body = "Export the library as a ZIP or Needs review as JSON. Genre Checker includes No suggestion in the JSON too. Share only with a service you trust. Import the answers into the same scan. Check AI solved before writing. A keep decision leaves the file unchanged."
+            title = "What changes automatically?",
+            body = "New imports is optional in each checker. It can apply Safe changes to new MP3s after a GMMP scan. Check Removable tags before enabling it. This also allows clearing promotional album text or genres. Existing tracks are excluded."
         ))
+        container.addView(verticalGap(12))
         container.addView(infoCard(
-            title = "Which new tracks are edited automatically?",
-            body = "Enable New imports separately in each checker. Existing tracks are excluded. Safe changes can be applied to new MP3s. Removable tags also allows clearing promotional text from Album (ID3) or Genre (Genre Checker). Uncertain tracks stay unchanged. Tap a checker with a count to review them."
+            title = "Does AI solved mean written?",
+            body = "No. AI check exchanges files with a service you choose. Its answers are suggestions. Review them before writing or move keep decisions to Ignored. Solved shows verified results. Use Undo history to find earlier changes by old value or filename."
         ))
+        container.addView(verticalGap(12))
 
         container.addView(sectionTitle("HOW IT WORKS"))
         container.addView(infoCard(

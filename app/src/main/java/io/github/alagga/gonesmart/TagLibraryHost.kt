@@ -532,7 +532,7 @@ internal class TagLibraryHost(
         if(solvedV2!=null && TagLedger.encode(r).size+128<TagLedger.LIMIT) r.put("solvedV2",solvedV2)
         finish(root,r,"verified")
         clock.mark("finish")
-        if(command!="library-apply" || clock.slow() || song%100L==0L) log("$command "+clock.summary()+" bytes="+file.length()+
+        if(clock.slow() || song%100L==0L) log("$command "+clock.summary()+" bytes="+file.length()+
             " scope="+(if(regional) "regions-v1" else "legacy")+" tagBytes="+(after.outputRegion.prefix+after.outputRegion.tail))
         return result(if(verifiedArtist!=null || sharedGenre) "verified-case" else "verified")
     }
