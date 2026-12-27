@@ -12,6 +12,20 @@ class TagReviewSessionTest {
     private val row=TagReviewSession.Row(t,emptyList(),TagAuditLookupPolicy.Query("Artist","Title","local"))
     private val session=TagReviewSession.Snapshot(listOf(row),listOf(row),setOf("Title","Artist"),TagReviewPolicy.Category.SELECTED,
         15,-6,emptySet(),emptySet(),emptyMap(),emptyMap(),emptyMap(),"")
+    @Test fun onlyExplicitlyIgnoredKeepSurvivesRescan() {
+        for(field in listOf("Title","Genre")) {
+            val k=TagReviewPolicy.Key(t.key,field)
+            val item=row.copy(findings=listOf(TagAuditFinding(field,"old","new","check",TagAuditConfidence.REVIEW)))
+            val keep=TagAiReviewPolicy.Draft(k,null,"no edits",true)
+            fun retained(d:TagAiReviewPolicy.Draft,ignored:Set<TagReviewPolicy.Key> = setOf(k))=
+                TagReviewSession.retainedIgnores(session.copy(rows=listOf(item),ai=mapOf(k to d),ignored=ignored),listOf(item))
+            assertEquals(setOf(k),retained(keep))
+            assertTrue(retained(keep,emptySet()).isEmpty())
+            assertTrue(retained(keep.copy(solved=false)).isEmpty())
+            assertTrue(retained(keep.copy(value="replacement")).isEmpty())
+        }
+    }
+
     @Test fun rescanRetainsOnlyIdenticalLocalDecisionsIncludingAfterUndo() {
         val titleKey=TagReviewPolicy.Key(t.key,"Title")
         val restored=row.restored(mapOf("Title" to "Title (Radio.fm)"))

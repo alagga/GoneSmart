@@ -950,6 +950,23 @@ class TagAuditActivity : AppCompatActivity() {
 
     private val aiScope get()=if(genreMode) "Needs review + No suggestion" else "Needs review"
 
+    private fun ignoreKeeps(keys:Set<TagReviewPolicy.Key>) {
+        val eligible=keys.filter { aiDrafts[it]?.keep==true && it !in ignored && it !in manual && it !in selected }
+        if(eligible.isEmpty()) return
+        ignored.addAll(eligible)
+        showResults(if(aiDrafts.any { (key,draft) -> draft.solved && key !in ignored })
+            TagReviewPolicy.Category.AI_SOLVED else TagReviewPolicy.Category.IGNORED)
+        checkpoint()
+        com.google.android.material.snackbar.Snackbar.make(results,
+            "Moved to Ignored · "+eligible.size,6000).setAction("Undo") {
+            if(!busy) {
+                ignored.removeAll(eligible.toSet())
+                showResults(TagReviewPolicy.Category.AI_SOLVED)
+                checkpoint()
+            }
+        }.show()
+    }
+
     private fun aiCheck() {
         if(busy || rows.isEmpty() || inbox) return
         val content=LinearLayout(this).apply {
@@ -971,6 +988,15 @@ class TagAuditActivity : AppCompatActivity() {
             skin.button("Import JSON") { dialog.dismiss(); pickAiResponse() }
         ))
         content.addView(skin.text("You choose what to share. Import puts suggestions in AI solved for review. Only Set tags can write them."))
+        val keeps=aiDrafts.filter { (k,d) -> d.keep && k !in ignored && k !in selected && k !in manual }.keys
+        if(keeps.isNotEmpty()) {
+            content.addView(skin.text("\nAI recommends no change",16f,LibraryToolUi.TEXT,true))
+            content.addView(skin.text("Ignore these findings while the value and local suggestion stay the same. Restore them from Ignored."))
+            content.addView(skin.button("Move to Ignored ("+keeps.size+")") {
+                dialog.dismiss()
+                ignoreKeeps(keeps)
+            })
+        }
         dialog.show()
     }
 
@@ -1094,9 +1120,15 @@ class TagAuditActivity : AppCompatActivity() {
                         genreMode -> TagReviewPolicy.Category.MISSING
                         else -> TagReviewPolicy.Category.REVIEW
                     })
-                    CompanionDialogBuilder(this).setTitle("AI review imported")
-                        .setMessage(summary + " No tags were selected or written. Review the suggestions before choosing changes.")
-                        .setPositiveButton("OK", null).show()
+                    checkpoint()
+                    val keeps=result.drafts.filter { it.keep }.mapTo(linkedSetOf()) { it.key }
+                    val message=summary+" No tags were selected or written."
+                    val prompt=CompanionDialogBuilder(this).setTitle("AI review imported")
+                    if(keeps.isEmpty()) prompt.setMessage(message).setPositiveButton("OK",null)
+                    else prompt.setMessage(message+"\n\nMove only the findings marked “keep” to Ignored? They stay ignored while the value and local suggestion match.")
+                        .setNegativeButton("Leave in AI solved",null)
+                        .setPositiveButton("Ignore ("+keeps.size+")") { _,_-> ignoreKeeps(keeps) }
+                    prompt.show()
                 }
             } catch (_: Exception) {
                 post(token) {

@@ -2,13 +2,13 @@
 
 ## Rescanning and undoing multiple files
 
-ID3 and genre scans keep ignored local findings from the previous review when the same file, field, existing value and suggestion still match. Use Ignored → Restore finding to see the suggestion again. Manual drafts and AI decisions are excluded.
+ID3 and genre scans keep ignored local findings from the previous review when the same file, field, existing value and suggestion still match. Use Ignored → Restore finding to see the suggestion again. After importing review JSON, choose Ignore to move just the explicit keep decisions to Ignored. AI check also offers this action for existing keep decisions. Uncertain answers, missing responses and replacement drafts are excluded. The full-library ZIP only carries changes, so an omitted field never implies approval.
 
 Multi-file undo skips rejected files before writing and continues after a confirmed rollback. A cancellation, uncertain write or lost connection still stops the operation. Check the issue summary and Undo history before retrying.
 
 ## Search undo history
 
-Open Undo history → Search to find old or new values, artists and filenames across batches. Turn on Title changes only to isolate title edits. Check rows or use Select all, then Review undo. Only matching fields still available for undo are included. Filename or unchanged artist matches alone are for navigation. Changing the query or filter clears the selection. The same file and revision checks apply as in individual undo.
+Undo history opens with inline search across batches. Open a batch to narrow the search. Choose All fields, Filename or an individual tag field. Leave the search empty to browse changes for a field. Reset clears filters. Check rows or use Select all, then Review undo. Only matching fields still available for undo are included. Filename or unchanged artist matches alone are for navigation. Changing the query or filter clears the selection. The same file and revision checks apply as in individual undo.
 
 ## Retry via Set tags
 
