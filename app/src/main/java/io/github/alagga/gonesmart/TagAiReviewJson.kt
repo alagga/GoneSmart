@@ -31,7 +31,8 @@ internal object TagAiReviewJson {
                 .name("reason").value(f.reason).name("filename").value(t.filename)
                 .name("title").value(t.title).name("artist").value(t.artist).name("album").value(t.album)
                 .name("albumArtist").value(t.albumArtist).name("composer").value(t.composer)
-                .name("genre").value(t.genre).name("year")
+            if(case.item.key.field=="Genre") json.name("genre").value(t.genre)
+            json.name("year")
             if(t.yearIndexed && t.year>0) json.value(t.year.toLong()) else json.nullValue()
             json.endObject()
         }

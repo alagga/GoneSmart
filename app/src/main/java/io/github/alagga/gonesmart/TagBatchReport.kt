@@ -22,22 +22,22 @@ internal object TagBatchReport {
         fun json()=JSONObject().put("filename",name).put("song",song).put("state",state)
             .put("group",category).put("reason",reason)
     }
-    private fun file(context:Context)=File(context.noBackupFilesDir,"tag-write-issues.jsonl")
-    fun save(context:Context,summary:JSONObject,issues:List<Issue>)=runCatching {
+    private fun file(context:Context,genre:Boolean)=File(context.noBackupFilesDir,if(genre) "genre-write-issues.jsonl" else "metadata-write-issues.jsonl")
+    fun save(context:Context,summary:JSONObject,issues:List<Issue>,genre:Boolean)=runCatching {
         val bytes=buildString {
-            appendLine(summary.put("revision",BuildConfig.GIT_REVISION).put("issues",issues.size))
+            appendLine(summary.put("checker",if(genre) "genre" else "metadata").put("revision",BuildConfig.GIT_REVISION).put("issues",issues.size))
             issues.forEach { appendLine(it.json()) }
         }.toByteArray()
-        TagLedger.atomic(file(context),bytes)
+        TagLedger.atomic(file(context,genre),bytes)
     }.onFailure { android.util.Log.w("GoneSmart","TagLibrary | cannot save issue report") }.isSuccess
 
-    fun share(activity:AppCompatActivity) {
-        val report=file(activity)
+    fun share(activity:AppCompatActivity,genre:Boolean) {
+        val report=file(activity,genre)
         if(!report.isFile) {
             android.widget.Toast.makeText(activity,"No write report available",android.widget.Toast.LENGTH_SHORT).show()
             return
         }
-        LibraryReviewExport.share(activity,"tag-failures") { out ->
+        LibraryReviewExport.share(activity,if(genre) "genre-failures" else "tag-failures") { out ->
             report.bufferedReader().useLines { lines -> lines.forEach { out.write(it+"\n") } }
         }
     }

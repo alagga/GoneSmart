@@ -23,6 +23,9 @@ internal object TagApplyPolicy {
     const val MAX_PAYLOAD = 100_000
     val indexedFields = listOf("Title","Artist","Album","Album artist","Composer","Genre","Year")
     val fields = indexedFields + "Remixer"
+    private val metadataFields = fields - "Genre"
+    private val genreFields = listOf("Genre")
+    fun checkerFields(genre:Boolean) = if(genre) genreFields else metadataFields
     data class Edit(val id: Long, val filename: String, val digest: String,
                     val indexed: List<String>, val replacements: Map<String,String>)
 

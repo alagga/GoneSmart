@@ -28,7 +28,7 @@ internal object TagPortableRestore {
         }
     }
 
-    fun review(dir:File,tracks:List<TagAuditTrack>,step:(Int,Int)->Unit={_,_->}):Review {
+    fun review(dir:File,tracks:List<TagAuditTrack>,step:(Int,Int)->Unit={_,_->},allowed:List<String> = TagApplyPolicy.fields):Review {
         val live=tracks.filter { it.testWriteProof!=null }.groupBy { it.testWriteProof }
         val paths=linkedMapOf<String,MutableList<String>>()
         val files=TagLedger.entries(dir)
@@ -46,14 +46,14 @@ internal object TagPortableRestore {
             val track=live[identity]?.singleOrNull() ?: continue
             val proposal=try {
                 val rows=group.value.map { TagLedger.read(dir,it) }
-                plan(rows,track)
+                plan(rows,track,allowed)
             } catch(_:Exception) { null }
             if(proposal!=null) plans.add(proposal)
         }
         return Review(plans.sortedBy { it.path },paths.size-plans.size)
     }
 
-    fun plan(rows:List<JSONObject>,track:TagAuditTrack):Plan {
+    fun plan(rows:List<JSONObject>,track:TagAuditTrack,allowed:List<String> = TagApplyPolicy.fields):Plan {
         require(rows.none { it.getString("state")=="pending" })
         val verified=rows.filter { it.getString("state")=="verified" }
         val time=verified.maxOf { it.getLong("time") }
@@ -77,6 +77,7 @@ internal object TagPortableRestore {
             }
             require(active==row.namesOf("remaining"))
         }
+        active=active.intersect(allowed)
         require(active.isNotEmpty())
         val expected=indexed.indices.map { i ->
             if(i==1 && last.has("verifiedArtist")) last.getString("verifiedArtist")

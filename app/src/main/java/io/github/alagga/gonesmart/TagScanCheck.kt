@@ -236,7 +236,7 @@ internal object TagScanCheck {
     fun localRow(track:TagAuditTrack,artists:TagAuditArtistEvidence,recordings:TagAuditRecordingEvidence):Row {
         val local=TagAuditImportPolicy.inspect(track,artists)
         val findings=recordings.enrich(track,TagAuditPolicy.inspect(track,artists,local))
-        return Row(track,findings,TagAuditLookupPolicy.query(track,local,artists))
+        return Row(track,findings.filterNot { it.field=="Genre" },TagAuditLookupPolicy.query(track,local,artists))
     }
 
     /** Keep IPC serial, overlapping its file reads with the next CPU chunks. */
@@ -262,7 +262,8 @@ internal object TagScanCheck {
             val styles=if(genresOnly) TagAuditGenrePolicy.libraryStyles(tracks) else emptySet()
             val artists=if(genresOnly) null else TagAuditArtistEvidence(tracks)
             val recordings=groups?.get()
-            val proofs=saved.get().let { all -> if(genresOnly) all.filterValues { "Genre" in it.fields } else all }
+            val allowed=TagApplyPolicy.checkerFields(genresOnly)
+            val proofs=saved.get().filterValues { proof -> proof.fields.any { it in allowed } }
             val ready=now()
             val cacheFile=File(context.cacheDir,"remixer-v2.bin")
             val cache=if(genresOnly) emptyMap() else TagRemixerCache.read(cacheFile)
@@ -339,7 +340,7 @@ internal object TagScanCheck {
                     } else row.track.rawRemixer
                     val outcome=value.optString("check","missing")
                     if(key in proofs) outcomes[outcome]=(outcomes[outcome] ?: 0)+1
-                    val verified=if(outcome==Check.MATCH.name) proofs[key]?.fields.orEmpty() else emptySet()
+                    val verified=if(outcome==Check.MATCH.name) proofs[key]?.fields.orEmpty().intersect(allowed) else emptySet()
                     val updated=if(wants(row)) reconcile(row,raw,legacy,verified)
                         else row.copy(written=if(genresOnly) verified.intersect(setOf("Genre")) else verified-row.findings.map { it.field }.toSet())
                     if(updated.written.isNotEmpty()) restored++

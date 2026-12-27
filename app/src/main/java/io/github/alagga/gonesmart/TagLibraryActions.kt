@@ -17,7 +17,7 @@ import java.util.concurrent.ExecutorService
 
 /** Companion UI owns approval and the durable mirror. Only the GMMP process touches music. */
 internal class TagLibraryActions(
-    private val activity:AppCompatActivity, private val executor:ExecutorService, private val panel:LibraryPanel,
+    private val activity:AppCompatActivity, private val executor:ExecutorService, private val panel:LibraryPanel, private val genreMode:Boolean,
     private val busy:()->Boolean, private val start:(String)->Unit,
     private val progress:(String,Int,Int)->Unit, private val finish:(String,Set<String>)->Unit
 ) {
@@ -28,6 +28,7 @@ internal class TagLibraryActions(
     fun stopAfterFile() { stopRequested=true }
     val applied=mutableMapOf<String,Map<String,String>>()
     private val root=TagLedger.root(activity)
+    private val allowed=TagApplyPolicy.checkerFields(genreMode)
     private val fileIndex=TagFileHistory.Index(root)
     val revertedIds=mutableSetOf<String>()
     val currentIds=mutableSetOf<String>()
@@ -94,7 +95,7 @@ internal class TagLibraryActions(
                     post { progress("Matching GMMP tracks",done,total) }
                 }
                 op.await()
-                val review=TagPortableRestore.review(dir,tracks,::step)
+                val review=TagPortableRestore.review(dir,tracks,::step,allowed)
                 op.await()
                 review
             } finally { dir.deleteRecursively() }
@@ -157,7 +158,7 @@ internal class TagLibraryActions(
         if(busy()) return
         dialog("Tag history backups").setItems(arrayOf("Export private backup","Import backup","Retrieve missing undo records","Restore tags from backup")) { _,i ->
             when(i) {
-                0 -> dialog("Export history?").setMessage("Includes private file paths and original tag data. Keep the backup private. Keep the backup after writing to restore tag values even after reinstalling both apps.")
+                0 -> dialog("Export history?").setMessage("Includes both checkers, private file paths and original tag data. Keep the backup private. Keep the backup after writing to restore tag values even after reinstalling both apps.")
                     .setPositiveButton("Export") { _,_->save.launch("GoneSmart-tags-${System.currentTimeMillis()}.gsbackup") }
                     .setNegativeButton("Cancel",null).show()
                 1 -> load.launch(arrayOf("*/*"))
@@ -231,6 +232,7 @@ internal class TagLibraryActions(
 
     fun review(plans:List<Plan>) {
         if(busy() || plans.isEmpty()) return
+        if(plans.any { !allowed.containsAll(it.values.keys) }) return info("Review changed","Reopen the correct checker and select tags again.")
         direct(plans)
     }
 
@@ -268,7 +270,7 @@ internal class TagLibraryActions(
                     .put("unattempted",work.size-attempted)
                     .put("attempted",attempted).put("completed",completed).put("partial",partialCount)
                     .put("current",currentCount).put("elapsedMs",elapsed)
-                saved=TagBatchReport.save(activity,info,failures)
+                saved=TagBatchReport.save(activity,info,failures,genreMode)
                 android.util.Log.i("GoneSmart","TagLibrary | batch "+info)
             }
             for((i,w) in work.withIndex()) {
@@ -400,7 +402,7 @@ internal class TagLibraryActions(
                                 dialog(group.key).setAdapter(historyUi.historyRows(group.value) { it.name+"\n"+it.reason },null)
                                     .setNegativeButton("Back") { _,_ -> showGroups() }.setPositiveButton("Close",null).show()
                             }.setPositiveButton("Close",null)
-                        if(saved) builder.setNeutralButton("Export issues") { _,_ -> TagBatchReport.share(activity) }
+                        if(saved) builder.setNeutralButton("Export issues") { _,_ -> TagBatchReport.share(activity,genreMode) }
                         builder.show()
                     }
                     showGroups()
@@ -421,14 +423,14 @@ internal class TagLibraryActions(
         }
         val view=ScrollView(activity).apply { addView(content) }
         val window=dialog("File history").setView(view)
-            .setNeutralButton("All tags") { _,_ -> openTags() }
+            .setNeutralButton(if(genreMode) "Edit genre" else "Edit metadata") { _,_ -> openTags() }
             .setNegativeButton("Close",null).show()
         content.addView(skin.text(track.filename,16f,LibraryToolUi.TEXT,true))
         content.addView(skin.text(track.folder,12f))
         val loading=skin.text("Reading saved changes…")
         content.addView(loading)
         executor.execute {
-            val result=runCatching { fileIndex.load(track) }
+            val result=runCatching { TagFileHistory.scoped(fileIndex.load(track),genreMode) }
             post {
                 if(!window.isShowing) return@post
                 content.removeView(loading)
@@ -471,11 +473,11 @@ internal class TagLibraryActions(
                             "Updated" -> green
                             else -> LibraryToolUi.SECONDARY
                         },true))
-                        for(field in event.namesOf("fields")) {
+                        for(field in event.namesOf("fields").intersect(change.visible)) {
                             card.addView(skin.text(field,14f,LibraryToolUi.ACCENT,true))
                             card.addView(skin.text(TagFileHistory.difference(event,field),14f,LibraryToolUi.TEXT))
                         }
-                        if(change===next && event===change.last) {
+                        if(change===next && event===change.events.firstOrNull { it.getString("state")!="reverted" }) {
                             if(change.pending) card.addView(skin.button("Check interrupted change") {
                                 window.dismiss()
                                 details(change)
@@ -507,6 +509,7 @@ internal class TagLibraryActions(
     private fun badge(status:Status,count:Int?=null):CharSequence {
         val n=count?.let { "$it " }.orEmpty()
         return when(status) {
+            Status.BLOCKED -> historyUi.reviewLabel("! ",n+"Waiting for recovery",amber)
             Status.ARCHIVED -> historyUi.reviewLabel("·",n+"Archived",amber)
             Status.INTERRUPTED -> historyUi.reviewLabel("! ",n+"Interrupted",red)
             Status.ROLLED_BACK -> historyUi.reviewLabel("↶",n+"Rolled back",amber)
@@ -518,9 +521,9 @@ internal class TagLibraryActions(
     private fun trackLine(h:History)=SpannableStringBuilder().apply {
         append(badge(h.status))
         if(h.pending) append(" · Check now")
-        if(h.base.has("verifiedArtist")) append(" · GMMP artist casing")
+        if("Artist" in h.visible && h.base.has("verifiedArtist")) append(" · GMMP artist casing")
         append("\n").append(h.base.getString("filename"))
-        val fields=if(h.available) h.fields else h.last.namesOf("fields")
+        val fields=if(h.available) h.fields else h.visible
         append("\n").append(historyUi.reviewLabel("·",fields.joinToString(),LibraryToolUi.SECONDARY))
     }
 
@@ -529,7 +532,7 @@ internal class TagLibraryActions(
         task("Reading tag history…",{
             val entries=TagLedger.entries(root)
             val all=entries.mapIndexed { i,file -> step(i,entries.size); TagLedger.read(root,file.nameWithoutExtension) }
-            TagFileHistory.batches(TagFileHistory.changes(all))
+            TagFileHistory.batches(TagFileHistory.scoped(TagFileHistory.changes(all),genreMode))
         }) { batches ->
             if(batches.isEmpty()) dialog("Undo history").setMessage("No changes recorded here. After reinstalling GoneSmart, use Tag backups to retrieve missing undo records.").setPositiveButton("OK",null).show()
             else overview(batches)
@@ -571,7 +574,7 @@ internal class TagLibraryActions(
         toolbar.menu.clear()
         val box=ui.body(screen).apply { setPadding(ui.dp(16),ui.dp(6),ui.dp(16),ui.dp(8)) }
         val filter=ui.button("All fields ▾") {
-            val options=TagFileHistory.filters
+            val options=if(genreMode) listOf(TagFileHistory.ALL,TagFileHistory.FILENAME) else TagFileHistory.filters-"Genre"
             dialog("Search in").setItems(options.map { if(it==scope) "✓  $it" else it }.toTypedArray()) { _,i ->
                 if(scope!=options[i]) { scope=options[i]; refresh() }
             }.setNegativeButton("Cancel",null).show()
@@ -693,7 +696,7 @@ internal class TagLibraryActions(
             buttons()
             val filtered=input.text.isNotBlank() || scope!=TagFileHistory.ALL
             clear.isEnabled=filtered
-            filter.text="$scope ▾"
+            filter.text=if(genreMode && scope==TagFileHistory.ALL) "Genre or file ▾" else "$scope ▾"
             toolbar.title=if(batch==null) "Undo history" else "Batch · "+time(batch!!.first())
             input.hint=if(scope==TagFileHistory.FILENAME) "Search filenames" else "Search old and new values"
             if(!filtered && batch==null) {
@@ -745,17 +748,28 @@ internal class TagLibraryActions(
     }
 
     private fun details(h:History,back:(()->Unit)?=null,matched:Set<String>?=null) {
-        val names=h.base.namesOf("fields").toList()
+        val names=h.visible.toList()
         val title=SpannableStringBuilder().append(badge(h.status))
         val header=h.label+"\n"+time(h)
         val builder=CompanionDialogBuilder(activity).setTitle(title)
             .setOnCancelListener { back?.invoke() }
             .setNegativeButton(if(back==null) "Close" else "Back") { _,_->back?.invoke() }
+        if(h.blocked) {
+            val other=if(genreMode) "ID3 Tag Checker" else "Genre Checker"
+            builder.setMessage("Resolve the interrupted change in $other before undoing this edit.").show()
+            return
+        }
         if(h.pending) {
             val r=h.last
+            val mixed=r.namesOf("fields").any { it !in allowed }
+            if(mixed && !genreMode) {
+                builder.setMessage("This interrupted write also includes Genre. Open Genre Checker → Undo history to review the complete recovery.").show()
+                return
+            }
+            val warning=if(mixed) "Recovery must restore the entire interrupted write, including metadata.\n\n" else ""
             val changes=r.namesOf("fields").joinToString("\n\n") { it+" · "+TagFileHistory.difference(r,it) }
             if(r.getInt("step")==0) builder.setNeutralButton("Accept current state") { _,_-> acceptCurrent(r) }
-            builder.setMessage(header+"\n\nAttempted changes\n"+changes+
+            builder.setMessage(warning+header+"\n\nAttempted changes\n"+changes+
                 "\n\nSet tags checks the current state when you retry. Recover restores the previous state if unfinished.")
                 .setPositiveButton("Recover") { _,_->
                     val request=JSONObject().put("op",r.getString("op")).put("song",r.getLong("song"))
@@ -808,6 +822,7 @@ internal class TagLibraryActions(
     }
 
     private fun confirm(targets:List<Pair<History,Set<String>>>,back:(()->Unit)?=null) {
+        if(targets.any { (h,fields) -> !h.available || fields.isEmpty() || !allowed.containsAll(fields) || !h.fields.containsAll(fields) }) return info("Undo unavailable","Reopen history and select available fields.")
         val actions=targets.map { (h,fields) ->
             val request=JSONObject().put("op",uuid()).put("song",h.base.getLong("song"))
                 .put("source",h.base.getString("op")).put("batch",h.base.getString("batch"))

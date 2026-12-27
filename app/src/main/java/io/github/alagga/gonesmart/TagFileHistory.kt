@@ -7,13 +7,16 @@ import org.json.JSONObject
 /** Read-only projection of the companion's checked receipts. A display row
  * alone never authorizes undo. The host verifies the source and revision. */
 internal object TagFileHistory {
-    enum class Status { INTERRUPTED, ROLLED_BACK, AVAILABLE, RESTORED, ARCHIVED }
-    data class Change(val base:JSONObject,val last:JSONObject,val events:List<JSONObject>) {
-        val fields get()=last.namesOf("remaining")
-        val pending get()=last.getString("state")=="pending"
+    enum class Status { INTERRUPTED, BLOCKED, ROLLED_BACK, AVAILABLE, RESTORED, ARCHIVED }
+    data class Change(val base:JSONObject,val last:JSONObject,val events:List<JSONObject>,
+                      val visible:Set<String> = base.namesOf("fields")) {
+        val fields get()=last.namesOf("remaining").intersect(visible)
+        val pending get()=last.getString("state")=="pending" && last.namesOf("fields").any { it in visible }
+        val blocked get()=last.getString("state")=="pending" && !pending
         val available get()=last.getString("state")=="verified" && fields.isNotEmpty()
         val status get()=when {
             pending -> Status.INTERRUPTED
+            blocked -> Status.BLOCKED
             base.getString("state")=="archived" -> Status.ARCHIVED
             base.getString("state")=="reverted" -> Status.ROLLED_BACK
             available -> Status.AVAILABLE
@@ -30,6 +33,17 @@ internal object TagFileHistory {
             val last=events.firstOrNull { it.getString("state")!="reverted" } ?: base
             Change(base,last,events)
         }.sortedByDescending { it.base.getLong("time") }
+
+    // Never edit or re-encode a receipt for display. In particular the latest revision
+    // remains authoritative even if the last undo touched only the other checker.
+    fun scoped(changes:List<Change>,genre:Boolean):List<Change> {
+        val allowed=TagApplyPolicy.checkerFields(genre)
+        return changes.mapNotNull { h ->
+            val visible=h.visible.intersect(allowed)
+            if(visible.isEmpty()) null else h.copy(visible=visible,
+                events=h.events.filter { e -> e.namesOf("fields").any { it in visible } })
+        }
+    }
 
     data class Hit(val change:Change,val matching:Set<String>,val undo:Set<String>)
 
@@ -49,7 +63,7 @@ internal object TagFileHistory {
             val before=r.getJSONArray("before")
             val after=r.getJSONArray("after")
             fun indexed(i:Int)=found(before.optString(i)) || found(after.optString(i))
-            val matching=r.namesOf("fields").filterTo(linkedSetOf()) { field ->
+            val matching=h.visible.filterTo(linkedSetOf()) { field ->
                 val i=TagApplyPolicy.indexedFields.indexOf(field)
                 (filter==ALL || field==filter) && (q.isEmpty() ||
                     found(raw(r,"rawBefore",field)) || found(raw(r,"rawAfter",field)) ||

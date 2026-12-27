@@ -55,7 +55,8 @@ class TagLibraryAiTest {
                 for(i in 0 until tracks.length()) {
                     val track=tracks.getJSONObject(i)
                     assertTrue(ids.add(track.getString("id")))
-                    assertEquals(8,track.getJSONObject("tags").length())
+                    assertEquals(7,track.getJSONObject("tags").length())
+                    assertFalse(track.getJSONObject("tags").has("Genre"))
                     assertEquals("Original",track.getJSONObject("tags").getString("Remixer"))
                 }
             }
@@ -65,9 +66,11 @@ class TagLibraryAiTest {
     @Test fun solvedAndPreviouslyCleanFieldsReturnAsUnselectedDrafts() {
         val result=TagLibraryAi.read(archive(response(change()),response(change("Genre","Pop"),change("Remixer","Mix"))).inputStream(),session)
         val s=result.snapshot
-        assertEquals(3,result.accepted)
+        assertEquals(2,result.accepted)
+        assertEquals(1,result.skipped)
+        assertFalse(s.ai.keys.any { it.field=="Genre" })
         assertTrue(s.selected.isEmpty())
-        assertEquals(3,s.ai.size)
+        assertEquals(2,s.ai.size)
         assertEquals(row.items.map { it.key }.toSet()+s.ai.keys,s.rows.single().items.map { it.key }.toSet())
         assertEquals(s.ai.keys,s.rows.single().items.filter { it.manualOnly }.map { it.key }.toSet())
         assertEquals(row.written,s.rows.single().written)
