@@ -2,7 +2,7 @@
 
 **Purpose:** Canonical entry point for assistants and contributors. Read this file before changing code, then inspect the relevant source, current branch head, compatibility docs and exact-head CI.
 
-**Last consolidated:** 2026-12-13. **Release baseline:** published v0.5.1 (Wrapped). **Accepted GMMP target:** 4.2.1. **Integration status:** combined development of ID3/genre/date-added and Local Library Affinity on the released Wrapped baseline; not a public release. Exact-head CI and device acceptance remain separate gates. See `docs/RELEASE_051_AUDIT.md`.
+**Release preparation:** v0.6.0, versionCode 51, target GMMP 4.2.1. The published baseline remains v0.5.1 until publication. See [release audit](docs/RELEASE_060_AUDIT.md) and [checker audit](docs/CHECKER_AUDIT_060.md). The older Wrapped-only scope is historical.
 
 **2026-10-18 Bluetooth Audio Profiles RC follow-up:** The maintainer device-accepted address-backed identification of two same-name Esinkin receivers and explicit deletion of saved/legacy duplicate Bluetooth profiles on `fix/audio-profiles-device-identity`. The implementation head `6aa7a92` passed Build #1426. Treat this as historical acceptance evidence and preserve the behavior integrated into v0.5.0. See `docs/AUDIO_PROFILES_COMPLETION.md` for evidence and acceptance details.
 

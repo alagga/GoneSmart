@@ -1,31 +1,21 @@
-# GoneSmart v0.5.1
+# GoneSmart v0.6.0
 
-A focused follow-up to [v0.5.0](https://github.com/alagga/GoneSmart/releases/tag/v0.5.0), which introduced major Smart Auto-DJ, playlist, Audio Profiles and stability improvements.
+Build mixes by sound and clean up your MP3 library from the QoL tab.
 
-## What's new
+## Smart DJ
 
-- **GMMP Wrapped:** Your local listening recap with total plays, estimated listening time, favorite tracks, artists, albums and genres, plus Music Age when sufficient release-year data is available.
-- **All-time, monthly and yearly recaps:** Available periods are based on local GMMP counters and snapshots; incomplete periods are clearly marked. Historical plays cannot be reconstructed before a suitable baseline exists.
-- **Seven story designs:** Four Standard and three playful Parody styles, swipe-controlled animated stories and individual shareable image cards.
-- **New QoL tab:** Find Wrapped in the new Quality of Life section; indicators highlight new completed recaps when available.
-- **Companion design polish:** More consistent buttons, selectors, spacing and navigation.
+- **Local Audio** uses an on-device AI model to find tracks that sound alike. Download the model once, choose your folders and scan your GMMP music. Online recommendation sources are optional.
+- Mix in local playlists, albums, folders, tags and listening habits. Compare sources on the same song, including the new optional **ReccoBeats** provider.
 
-Wrapped uses local listening data; no streaming account or continuous scrobbling is required.
+## Library tools
 
-**A note on yearly Wrapped:** A full annual recap is not available yet for new installations. GoneSmart needs locally saved snapshots of GMMP's play counters at the beginning of a year and the following year. Keep using GMMP normally; snapshots are collected automatically when GMMP is running. For a first installation in December 2026, the earliest 2027 recap becomes available after the January 2028 snapshot, provided both January snapshots were captured. In the meantime, All time is available after the first snapshot, and monthly recaps appear as their required snapshots become available. Past years cannot be reconstructed retroactively.
+- **ID3 Tag Checker** reviews titles, artist and remix credits, albums, composers and years. **Genre Checker** helps clean up duplicates and separators while keeping custom styles.
+- Review changes before writing, ignore individual suggestions or let each checker handle safe edits on new MP3s. Search previous values in **Undo history** to restore selected fields.
+- **AI check** lets you share metadata with a service you choose and review its answers before writing. Both checkers also work entirely locally.
+- **Date Added Reconstruction** previews possible dates for older imports. It leaves dates unchanged.
 
-## Compatibility
+## Before editing
 
-- Tested with **GMMP 4.2.1** on the maintainer's rooted setup; Android 8.0+, libxposed API 102 (Vector 2.2+ recommended).
-- LSPatch remains experimental and maintainer-untested.
+Fully restart GMMP after updating GoneSmart. Keep a separate backup of your music. Private tag backups contain history and file paths, not audio. See the [checker guide](https://github.com/alagga/GoneSmart/blob/v0.6.0/docs/FAQ.md#id3-tag-checker-and-genre-checker).
 
-## What's next
-
-- **Local Library Affinity** (including local music folders and related albums).
-- **Library metadata tools** (ID3 and genre checks, and Date Added Reconstruction).
-
-These are still in development and are not included in v0.5.1.
-
-## Installation
-
-Install the signed GoneSmart-v0.5.1.apk from GitHub Releases, then force-stop and reopen GMMP. Existing settings are retained when updating with the same signing key.
+Tested GMMP target **4.2.1**. LSPatch remains experimental and untested by the maintainer.

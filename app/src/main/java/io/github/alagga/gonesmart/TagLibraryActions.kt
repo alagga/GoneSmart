@@ -158,7 +158,7 @@ internal class TagLibraryActions(
         if(busy()) return
         dialog("Tag history backups").setItems(arrayOf("Export private backup","Import backup","Retrieve missing undo records","Restore tags from backup")) { _,i ->
             when(i) {
-                0 -> dialog("Export history?").setMessage("Includes both checkers, private file paths and original tag data. Keep the backup private. Keep the backup after writing to restore tag values even after reinstalling both apps.")
+                0 -> dialog("Export history?").setMessage("Saves tag history for both checkers, including file paths and original values. Keep it private. This does not back up audio.")
                     .setPositiveButton("Export") { _,_->save.launch("GoneSmart-tags-${System.currentTimeMillis()}.gsbackup") }
                     .setNegativeButton("Cancel",null).show()
                 1 -> load.launch(arrayOf("*/*"))
@@ -355,7 +355,7 @@ internal class TagLibraryActions(
                             issue(w,"partial",blocked.joinToString(" · ") { it+" · "+excluded.getString(it) })
                             edit.replacements.filterKeys { it in allowed }
                         }
-                        if(current) android.util.Log.i("GoneSmart","TagLibrary | already current fields="+accepted.keys.sorted().joinToString(","))
+
                         if(w.portable!=null && !current) {
                             val receipt=TagLedger.read(root,w.payload.getString("op"))
                             check(receipt.getLong("song")==edit.id && receipt.getString("state")=="verified")
@@ -391,8 +391,14 @@ internal class TagLibraryActions(
                 (if(partialCount>0) " · $partialCount partial" else "") +
                 (if(attempted<work.size) " · ${work.size-attempted} not attempted" else "")
             post {
-                panel.end(summary+if(failures.isEmpty()) "" else " · ${failures.size} issues")
-                finish(summary,changed)
+                val outcome=summary+(if(failures.isEmpty()) "" else " · ${failures.size} issues")+
+                    when {
+                        stopped -> " · Stopped"
+                        attempted<work.size -> " · Cancelled"
+                        else -> ""
+                    }
+                panel.end(outcome)
+                finish(outcome,changed)
                 if(failures.isNotEmpty()) {
                     val groups=failures.groupBy { it.category }.entries.sortedByDescending { it.value.size }
                     fun showGroups() {

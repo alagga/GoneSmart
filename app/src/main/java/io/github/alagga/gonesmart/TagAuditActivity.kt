@@ -48,6 +48,35 @@ class TagAuditActivity : AppCompatActivity() {
             alpha=if(busy) 0.42f else 1f
         }
     }
+    private fun checkerHelp() {
+        val topics=linkedMapOf(
+            "Start a local check" to if(genreMode)
+                "Scan genres checks the styles in GMMP. No issues includes plausible custom styles. No suggestion means there is no usable value to propose. Check possible splits in Needs review. Use Find track to edit a genre yourself."
+            else "Choose Tag fields, then Scan library. Check titles, artists, albums, album artists, composers, remix artists and years here. Use Genre Checker for genres. Find track opens the editor even when there is no suggestion.",
+            "Select and write changes" to
+                "Scanning leaves files unchanged. Check the old and new values, including Safe changes. Selected files counts each file once. Removable tags clears promotional text from "+(if(genreMode) "Genre" else "Album")+". Set tags asks for confirmation before writing to local MP3s. Keep a separate copy of your music.",
+            "Ignore a suggestion" to
+                "Swipe left to ignore the findings shown on that card. Tap Undo immediately or open Ignored and choose Restore finding. The same local suggestion stays ignored on the next scan if the file, field and value match. Unsupported files also appear in Ignored.",
+            "Use AI check" to
+                "From the full review, export "+aiScope+" as JSON, or the whole scan as ZIP. Only share filenames and tags with a service you trust. Import its answers into the same scan. AI solved contains suggestions, not writes. You can move explicit keep answers to Ignored. Missing answers do not count as approval.",
+            "Check new imports" to
+                "Turn on New imports separately in each checker. Existing tracks are excluded. Review the Removable tags checkbox before enabling automatic edits. New writable MP3s can receive Safe changes after a GMMP scan. The badge opens tracks that need a decision.",
+            "Find and undo a change" to
+                "Open Solved for verified results in this review. Undo history also includes older edits. Search the previous value or filename, check the matching fields and tap Review undo. Changed files may be skipped. Each checker shows its own fields.",
+            "Backups and interrupted edits" to
+                "Export private backup saves tag history for both checkers, including paths. Import backup adds history without editing music. Restore tags from backup writes selected eligible values. For an interrupted edit, open Undo history and review Recover. A mixed interruption must be handled together in Genre Checker.",
+            "Troubleshoot a batch" to
+                "After a GoneSmart update, fully restart GMMP. A rejected file can be skipped. An uncertain write stops the batch. In the full checker, open Review reports and export the last write issues before starting another batch. Check reports for private information before sharing."
+        )
+        CompanionDialogBuilder(this).setTitle("$auditTitle help")
+            .setItems(topics.keys.toTypedArray()) { _,i ->
+                val topic=topics.entries.elementAt(i)
+                CompanionDialogBuilder(this).setTitle(topic.key).setMessage(topic.value)
+                    .setNegativeButton("Back") { _,_-> checkerHelp() }
+                    .setOnCancelListener { checkerHelp() }.setPositiveButton("Close",null).show()
+            }.setNegativeButton("Close",null).show()
+    }
+
     private fun importsDialog() {
         if(busy) return
         val on=TagImportStore.generation(this,genreMode)!=null
@@ -379,7 +408,7 @@ class TagAuditActivity : AppCompatActivity() {
                 if(rows.isEmpty()) { visible=emptyList(); render() }
                 if(rows.isEmpty() && !inbox) saves.execute { savedReview.delete() } else checkpoint()
             }
-            if("completed" in label) report("Tag library · $label")
+            if("completed" in label) report("$auditTitle · $label")
             status.text=if("completed" in label) label else "Ready"
             setBusy(false)
             if(rows.isNotEmpty()) showResults()
@@ -388,14 +417,19 @@ class TagAuditActivity : AppCompatActivity() {
         toolbar.menu.add("Undo history").setOnMenuItemClickListener { libraryActions.history(); true }
         toolbar.menu.add("Tag backups").setOnMenuItemClickListener { libraryActions.archive(); true }
         if(!inbox) toolbar.menu.add("Review reports").setOnMenuItemClickListener {
-            if(busy || rows.isEmpty()) Toast.makeText(this,"Scan or resume a review first.",Toast.LENGTH_SHORT).show()
-            else CompanionDialogBuilder(this).setTitle("Review reports")
+            if(!busy) CompanionDialogBuilder(this).setTitle("Review reports")
                 .setItems(arrayOf("Export review report","Import review report","Export last write issues")) { _,n ->
-                    if(n==2) TagBatchReport.share(this,genreMode) else if(n==0) exportReview() else reportPicker.launch(arrayOf("*/*"))
+                    when {
+                        n==2 -> TagBatchReport.share(this,genreMode)
+                        rows.isEmpty() -> Toast.makeText(this,"Scan or resume a review first.",Toast.LENGTH_SHORT).show()
+                        n==0 -> exportReview()
+                        else -> reportPicker.launch(arrayOf("*/*"))
+                    }
                 }.show()
             true
         }
-        scanHint=skin.text(if(genreMode) "Keep custom styles and clean up duplicates. Review uncertain splits or use AI check for missing genres." else "After scanning, use AI check to review the entire library or only uncertain tags.")
+        toolbar.menu.add("Help").setOnMenuItemClickListener { checkerHelp(); true }
+        scanHint=skin.text(if(genreMode) "Keep custom styles and clean up duplicates. Review uncertain splits or use AI check for missing genres." else "Use Genre Checker for genres. Find track lets you edit a song after scanning.")
         if(!inbox) controls.addView(scanHint)
         setup = ScrollView(this).apply { isFillViewport = false; addView(controls) }
         body.addView(setup, LinearLayout.LayoutParams(-1, -1))
@@ -613,7 +647,7 @@ class TagAuditActivity : AppCompatActivity() {
                         pendingScan.edit().remove(key).apply()
                     } else checkpoint(key)
                     panel.end(warning ?: "${rows.size} tracks · ${rows.count { it.written.isNotEmpty() }} solved")
-                    report("Tag audit live scan: " + rows.size + " tracks; genreMode=" + genresOnly)
+                    report("$auditTitle · Checked ${rows.size} tracks")
                     finishWork()
                     if(warning!=null) {
                         report(warning)
@@ -929,6 +963,7 @@ class TagAuditActivity : AppCompatActivity() {
                     task=null
                     restore(data)
                     result.fold({ review ->
+                        report("$auditTitle · AI library · ${review.accepted} suggestions · ${review.skipped} skipped")
                         val title=if(review.accepted>0) "Review AI suggestions?" else "No new suggestions"
                         val dialog=CompanionDialogBuilder(this).setTitle(title)
                             .setMessage("${review.accepted} new tag suggestions · ${review.skipped} skipped. Existing selections, ignored tags and drafts are protected. New suggestions are unselected in AI solved.")
@@ -939,6 +974,7 @@ class TagAuditActivity : AppCompatActivity() {
                         }
                         dialog.show()
                     },{
+                        report("$auditTitle · AI library import rejected")
                         CompanionDialogBuilder(this).setTitle("No changes imported")
                             .setMessage("Choose a response JSON or ZIP from the same $auditTitle export. Check the schema, file sizes and duplicate track fields.")
                             .setPositiveButton("Close",null).show()
@@ -1112,7 +1148,7 @@ class TagAuditActivity : AppCompatActivity() {
                     val solved = result.drafts.count { it.solved }
                     val summary = "$solved AI solved ($replacements replacements, ${solved - replacements} keep). " +
                         "${result.drafts.size - solved} uncertain findings remain in ${if(genreMode) "No suggestion" else "Needs review"}. ${result.rejected} unmatched or invalid."
-                    report("AI review imported: " + summary)
+                    report("$auditTitle · AI review imported · " + summary)
                     status.text = summary
                     finishWork()
                     if(result.drafts.isNotEmpty()) showResults(when {
@@ -1134,7 +1170,7 @@ class TagAuditActivity : AppCompatActivity() {
                 post(token) {
                     panel.end("Import failed")
                     status.text = "Invalid AI response. No review changes imported."
-                    report("AI review import rejected")
+                    report("$auditTitle · AI review import rejected")
                     finishWork()
                     CompanionDialogBuilder(this).setTitle("Import failed")
                         .setMessage("Use the response JSON specified in the export prompt. Duplicate cases, oversized individual answers or malformed JSON are rejected.")
@@ -1303,7 +1339,7 @@ class TagAuditActivity : AppCompatActivity() {
             fun offer(title:String,value:String) {
                 val caption=title+"  "+value.ifEmpty { "Remove tag" }
                 content.addView(skin.text(caption,14f,LibraryToolUi.ACCENT).apply {
-                    minimumHeight=skin.dp(44)
+                    minimumHeight=skin.dp(48)
                     gravity=android.view.Gravity.CENTER_VERTICAL
                     setOnClickListener {
                         field.setText(value)
@@ -1529,7 +1565,7 @@ class TagAuditActivity : AppCompatActivity() {
         panel.end("Cancelled")
         generation++; task?.cancel(true); task = null
         status.text = "Cancelled. No files changed."
-        report("Tag audit cancelled")
+        report("$auditTitle · Cancelled")
         setBusy(false)
     }
     private fun finishWork() {

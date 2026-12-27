@@ -1,5 +1,9 @@
 # Music library maintenance — implementation contract and continuation handoff
 
+## v0.6 checker handoff
+
+The [checker audit](CHECKER_AUDIT_060.md) and [current FAQ](FAQ.md#id3-tag-checker-and-genre-checker) supersede earlier previews and online lookup instructions. Both checkers can write eligible MP3s. Keep field ownership separate across history, Solved, AI and reports. Date Added Reconstruction remains read-only. Retain the original receipt and latest revision for mixed operations. Do not copy private test exports to Git.
+
 ## Compact AI exchange
 
 ID3 and Genre share the streaming v1 JSON path. Export any eligible selection into one file. Validate decisions incrementally with strict UTF-8, per-record limits and duplicate checks across the document. Publish drafts only after the entire response validates. Test both directions above 2,000 cases and 8 MiB. Full library ZIP is independent.

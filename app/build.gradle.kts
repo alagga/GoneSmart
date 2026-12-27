@@ -92,8 +92,8 @@ android {
         applicationId = "io.github.alagga.gonesmart"
         minSdk = 26
         targetSdk = 37
-        versionCode = 50
-        versionName = "0.5.1"
+        versionCode = 51
+        versionName = "0.6.0"
 
         testInstrumentationRunner =
             "androidx.test.runner.AndroidJUnitRunner"

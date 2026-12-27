@@ -234,10 +234,57 @@ No Wrapped data is sent to recommendation providers or a GoneSmart cloud service
 
 ## ID3 Tag Checker and Genre Checker
 
-**Does a scan edit files?** No. Both checks run locally. ID3 reviews metadata and Genre Checker focuses on genre. Safe changes are deterministic corrections. Needs review shows proposed corrections. No suggestion lists missing, placeholder or unusable genre values. The No issues filter shows tracks that passed the local genre check, including plausible custom genres. Tap a track to edit its genre. Solved and Ignored stay separate. Separately listed genres in your GMMP library can help identify possible splits for manual review. Removable tags flags promotional values. Selected counts files once. Swipe left to ignore the displayed findings and use Undo to restore them. Tap Set tags to write selected edits. Open Solved for verified history and file-level undo.
+### Where do I start?
 
-**How do I use AI check?** Export the full scan as a ZIP or use JSON for Needs review. In Genre Checker this also includes No suggestion. Both checkers can share all eligible findings in one JSON file. Select a subset first if your AI service limits uploads. Share only with a trusted service. The export contains filenames and metadata, not audio. Import the response in the same checker and scan. Review AI solved before selecting changes. A keep decision leaves the file alone.
+Open **QoL** and choose a checker. A local scan reads the GMMP library and makes suggestions. Keep a separate copy of your music before editing a large collection.
 
-**Can I check only new music?** Enable New imports in each checker you want to use. The initial list excludes existing music. After a GMMP scan, new writable MP3s qualify for Safe changes. Automatically apply “Removable tags” also allows clearing promotional album text in ID3 or promotional genres in Genre Checker. A doubtful change holds the file for review. The counts on the two cards open separate lists. Use Check for new imports now if a scan event was missed.
+| Tool | What to use it for |
+| --- | --- |
+| ID3 Tag Checker | Title, artist, album, album artist, composer, remix artist and year. Choose **Tag fields** before scanning. |
+| Genre Checker | Duplicate styles, separators and missing genres. Custom styles can pass the check without appearing in a dictionary. |
+| Find track | Search the scan by title, artist, filename or folder. Open the editor even if there is no suggestion. |
+| Date Added Reconstruction | Preview possible dates for older imports. This tool cannot write dates. |
 
-**Can I retry an interrupted write?** Select the file and tap Set tags again. GoneSmart checks the MP3 and GMMP first. An inconsistent file is skipped. Open Undo history and use Recover for that case. Accept current state lets you compare the saved and current values and keep a consistent state without rewriting the music. An archived entry preserves the original backup.
+### Which changes will be written?
+
+- **Safe changes** are high-confidence local suggestions. Review both values, especially versions, artist credits and radio recordings.
+- **Needs review** asks you to check an ambiguous edit. **No suggestion** means a value needs attention but the checker has no reliable replacement. **No issues** in Genre Checker means the local check passed.
+- **Removable tags** offers to clear promotional values from Album in ID3 or Genre in Genre Checker. Check the original value first.
+- **Selected files** counts each file once, even when several fields change. Confirm **Set tags** to write to eligible local MP3s. Unsupported formats such as M4A appear in **Ignored**.
+- **Solved** includes verified results and values already up to date. Only actual writes create an undo record. A fresh scan verifies earlier changes again and can surface new findings.
+
+### How do I keep a radio credit or custom spelling?
+
+Swipe the card left to ignore the displayed findings, or open a single field and choose **Ignore finding**. Tap **Undo** immediately or use **Ignored → Restore finding** later. The same local finding stays ignored on rescan while the file, value and suggestion match. A new scan clears selections and drafts, so finish imports and review changes first.
+
+### Does AI check upload my music?
+
+No. Choose where to send the exported file. It contains filenames and metadata, not audio. Share only with a service you trust. Local Audio in Smart DJ is a separate on-device feature.
+
+- **Export JSON** includes eligible Needs review findings and, for genres, No suggestion. Select a subset first or send all eligible findings in one file. Use **Import JSON** for the answer.
+- **Export ZIP** covers the scan in parts of up to 100 tracks. Use **Import answers** for the response JSON or ZIP. The genre export includes track details to identify the recording.
+- Use the same scan and checker. **AI solved** contains answers for review. Importing writes nothing. Move explicit keep answers to **Ignored** at import or later in **AI check**. Uncertain answers and omitted fields never count as approval.
+
+### What happens to new music?
+
+Enable **New imports** separately in each checker. The initial inventory excludes existing tracks. After GMMP scans a new MP3, GoneSmart can apply Safe changes. Check **Automatically apply “Removable tags”** before enabling it. This also permits clearing promotional values. Tracks needing a decision appear under the checker badge. Use **Check for new imports now** after a missed scan event.
+
+### How do I undo just one field?
+
+Open **⋮ → Undo history** in the relevant checker. Search for the old value, such as a removed radio credit. In ID3 choose **Title** to restrict matches to that field. A filename match alone is for navigation. Open a row for individual fields or select matching changes and choose **Review undo**. Confirm only the values you want to restore. Changes to the file since the edit can prevent undo.
+
+### Which backup or report do I need?
+
+| Action | Result |
+| --- | --- |
+| Export private backup | Saves both histories, including original values and private file paths. Keep it private. It contains no audio backup. |
+| Import backup | Adds history without writing music. |
+| Retrieve missing undo records | Copies saved records from GMMP back into GoneSmart after a reinstall. |
+| Restore tags from backup | Compares eligible files with the backup and writes only the values you confirm for this checker. |
+| Review reports | Exchanges review decisions for matching findings. Export the last write issues before starting another batch. |
+
+### What if a write stops?
+
+Fully restart GMMP after updating GoneSmart. An isolated rejection or verified rollback can leave one file unchanged while the batch continues. An uncertain write stops the batch. Check **Undo history** for interrupted entries. A new **Set tags** attempt can reconcile an interrupted original write. Use **Recover** when needed. **Accept current state**, when available, lets you review the current values before closing the interruption. A mixed interruption must be recovered together in Genre Checker.
+
+For support, check **Logs** and the relevant checker's **Review reports → Export last write issues**. Redact private filenames and paths before sharing reports. Never post a private backup.
