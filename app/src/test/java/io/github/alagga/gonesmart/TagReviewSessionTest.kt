@@ -12,6 +12,20 @@ class TagReviewSessionTest {
     private val row=TagReviewSession.Row(t,emptyList(),TagAuditLookupPolicy.Query("Artist","Title","local"))
     private val session=TagReviewSession.Snapshot(listOf(row),listOf(row),setOf("Title","Artist"),TagReviewPolicy.Category.SELECTED,
         15,-6,emptySet(),emptySet(),emptyMap(),emptyMap(),emptyMap(),"")
+    @Test fun rescanRetainsOnlyIdenticalLocalDecisionsIncludingAfterUndo() {
+        val titleKey=TagReviewPolicy.Key(t.key,"Title")
+        val restored=row.restored(mapOf("Title" to "Title (Radio.fm)"))
+        val previous=session.copy(rows=listOf(restored),ignored=setOf(titleKey))
+        val f=restored.findings.single().copy(reason="Local check",confidence=TagAuditConfidence.CLEAR_TEXT)
+        val fresh=restored.copy(findings=listOf(f))
+        fun keep(r:TagReviewSession.Row)=TagReviewSession.retainedIgnores(previous,listOf(r))
+        assertEquals(setOf(titleKey),keep(fresh))
+        assertTrue(keep(fresh.copy(track=fresh.track.copy(testWriteProof="another"))).isEmpty())
+        assertTrue(keep(fresh.copy(findings=listOf(f.copy(before="different")))).isEmpty())
+        assertTrue(keep(fresh.copy(findings=listOf(f.copy(proposed="different")))).isEmpty())
+        assertTrue(TagReviewSession.retainedIgnores(previous.copy(ignored=emptySet()),listOf(fresh)).isEmpty())
+    }
+
     @Test fun restartRetriesOnlyInterruptedInspectionAndPreservesEarlierChecks() {
         val tracks=listOf(t.copy(key="1"),t,t.copy(key="2"))
         assertEquals(listOf("9","1","2"),TagScanCheck.priority(tracks,setOf("9")).map { it.key })

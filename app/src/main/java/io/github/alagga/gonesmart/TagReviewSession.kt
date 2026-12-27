@@ -46,6 +46,31 @@ internal object TagReviewSession {
         val position:Int,val offset:Int,val selected:Set<Key>,val ignored:Set<Key>,val manual:Map<Key,String>,
         val ai:Map<Key,TagAiReviewPolicy.Draft>,val outcomes:Map<String,String>,val summary:String)
 
+    // A rescan may change the explanation or confidence (notably after undo).
+    // Only carry decisions for the same file, field, value and local proposal.
+    fun retainedIgnores(previous:Snapshot?,fresh:List<Row>):Set<Key> {
+        if(previous==null || previous.ignored.isEmpty()) return emptySet()
+        val keys=previous.ignored-previous.manual.keys-previous.ai.keys
+        val ids=keys.mapTo(hashSetOf()) { it.track }
+        val old=previous.rows.filter { it.track.key in ids }.associateBy { it.track.key }
+        val keep=mutableSetOf<Key>()
+        for(row in fresh) {
+            val t=row.track
+            val prior=old[t.key] ?: continue
+            val p=prior.track
+            if(t.filename!=p.filename || t.testWriteProof!=p.testWriteProof ||
+                (t.testWriteProof.isNullOrBlank() && (t.folder.isBlank() || t.folder!=p.folder))) continue
+            for(item in row.items) {
+                if(item.manualOnly || item.key !in keys) continue
+                val was=prior.items.singleOrNull { it.key==item.key && !it.manualOnly }?.finding ?: continue
+                val now=item.finding
+                if(was.before==now.before && was.proposed==now.proposed && was.remove==now.remove)
+                    keep.add(item.key)
+            }
+        }
+        return keep
+    }
+
     private fun DataOutputStream.str(value:String?) {
         if(value==null) { writeInt(-1); return }
         val bytes=value.toByteArray()

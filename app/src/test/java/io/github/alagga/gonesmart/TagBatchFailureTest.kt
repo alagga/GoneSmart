@@ -15,7 +15,7 @@ class TagBatchFailureTest {
         assertNull(reply(Phase.STAGING,error))
         assertTrue(reply(Phase.UNTOUCHED,error)!!.startsWith("skipped:"))
         assertTrue(reply(Phase.RESTORED,error)!!.startsWith("rolled-back:"))
-        assertNull(reply(Phase.RESTORED,error,"library-undo"))
+        assertTrue(reply(Phase.RESTORED,error,"library-undo")!!.startsWith("rolled-back:"))
         assertNull(reply(Phase.RESTORED,error,"library-recover"))
         assertNull(reply(Phase.STAGING,IllegalStateException("Original restored and verified")))
         assertNull(reply(Phase.PREPARING,IOException("storage failure")))
@@ -25,6 +25,25 @@ class TagBatchFailureTest {
             assertNull(reply(phase,CancellationException()))
             assertNull(reply(phase,IllegalStateException(InterruptedException())))
         }
+    }
+
+    @Test fun undoContinuesPastRejectedFileButStopsOnUncertainOutcome() {
+        val cmd="library-undo"
+        val error=IllegalStateException("Check failed.")
+        val completed=mutableListOf<Int>()
+        for(i in 1..15) {
+            val result=if(i==9) reply(Phase.PREPARING,error,cmd) ?: break else "verified"
+            if(TagBatchFailure.canContinue(cmd,result)) continue
+            assertEquals("verified",result)
+            completed.add(i)
+        }
+        assertEquals((1..15).filter { it!=9 },completed)
+        for(phase in listOf(Phase.UNTOUCHED,Phase.RESTORED))
+            assertTrue(TagBatchFailure.canContinue(cmd,reply(phase,IOException(),cmd)!!))
+        assertNull(reply(Phase.STAGING,error,cmd))
+        assertNull(reply(Phase.PREPARING,CancellationException(),cmd))
+        assertFalse(TagBatchFailure.canContinue(cmd,"pending"))
+        assertFalse(TagBatchFailure.canContinue("library-recover","skipped:error"))
     }
 
     @Test fun isolatedFailureDoesNotDropRemainingGenreSelections() {

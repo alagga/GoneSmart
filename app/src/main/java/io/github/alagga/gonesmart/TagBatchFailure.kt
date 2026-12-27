@@ -10,8 +10,12 @@ import java.util.concurrent.CancellationException
 internal object TagBatchFailure {
     enum class Phase { PREPARING, STAGING, UNTOUCHED, RESTORED }
 
+    fun canContinue(command:String,reply:String):Boolean =
+        (command=="library-apply" || command=="library-undo") &&
+            (reply.startsWith("skipped:") || reply.startsWith("rolled-back:"))
+
     fun reply(command:String,phase:Phase,failure:Exception,diagnostic:String):String? {
-        if(command!="library-apply" || phase==Phase.STAGING || Thread.currentThread().isInterrupted) return null
+        if((command!="library-apply" && command!="library-undo") || phase==Phase.STAGING || Thread.currentThread().isInterrupted) return null
         var cause:Throwable?=failure
         var depth=0
         while(cause!=null) {

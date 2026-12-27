@@ -1,5 +1,11 @@
 # ID3 Tag Checker — live GMMP review milestone
 
+## Rescanning and undoing multiple files
+
+ID3 and genre scans keep ignored local findings from the previous review when the same file, field, existing value and suggestion still match. Use Ignored → Restore finding to see the suggestion again. Manual drafts and AI decisions are excluded.
+
+Multi-file undo skips rejected files before writing and continues after a confirmed rollback. A cancellation, uncertain write or lost connection still stops the operation. Check the issue summary and Undo history before retrying.
+
 ## Search undo history
 
 Open Undo history → Search to find old or new values, artists and filenames across batches. Turn on Title changes only to isolate title edits. Check rows or use Select all, then Review undo. Only matching fields still available for undo are included. Filename or unchanged artist matches alone are for navigation. Changing the query or filter clears the selection. The same file and revision checks apply as in individual undo.

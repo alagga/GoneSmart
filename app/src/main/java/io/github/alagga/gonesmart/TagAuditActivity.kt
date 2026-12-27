@@ -557,7 +557,7 @@ class TagAuditActivity : AppCompatActivity() {
         if (busy) return
         if (rows.isNotEmpty()) {
             CompanionDialogBuilder(this).setTitle("Start a new check?")
-                .setMessage("The current review selections and drafts will be discarded. Previously written changes remain in history.")
+                .setMessage("Selections and drafts will be cleared. Unchanged local suggestions stay ignored. Written changes remain in history.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Start check") { _, _ -> startScan(genresOnly) }.show()
         } else startScan(genresOnly)
@@ -567,6 +567,8 @@ class TagAuditActivity : AppCompatActivity() {
         genreLookupSummary = ""
 
         category = TagReviewPolicy.Category.SAFE
+        val previous=if(rows.isNotEmpty()) snapshot() else null
+        val reviewFile=savedReview
         val token = begin("Reading current GMMP library…")
         requestProgressPermission()
         pendingScan.edit().putStringSet(pendingKey,chosenFields.toSet()).apply()
@@ -593,8 +595,12 @@ class TagAuditActivity : AppCompatActivity() {
                         skin.progress(progress,count,tracks.size)
                     }
                 },inspection) { metrics -> Log.i("GoneSmart","TagAudit | revision="+BuildConfig.GIT_REVISION+" | readMs="+readMs+" "+metrics) }
+                // An automatically resumed scan may start before resumeSaved().
+                val prior=previous ?: if(reviewFile.exists()) runCatching { TagReviewSession.load(reviewFile) }.getOrNull() else null
+                val retained=TagReviewSession.retainedIgnores(prior,inspected)
                 post(token) {
                     selected.clear(); manual.clear(); ignored.clear(); aiDrafts.clear(); lookupOutcomes.clear()
+                    ignored.addAll(retained)
                     lastPosition=0; lastOffset=0
                     genreBaseRows = inspected
                     rows = inspected
