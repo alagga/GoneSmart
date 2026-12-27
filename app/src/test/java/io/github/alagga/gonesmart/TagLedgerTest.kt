@@ -10,6 +10,33 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class TagLedgerTest {
+    @Test fun mixedReceiptKeepsItsRevisionButSplitsSearchAndUndo() {
+        val both=listOf("Title","Genre")
+        val original=record().put("state","verified").put("fields",JSONArray(both)).put("remaining",JSONArray(both))
+        original.getJSONObject("rawBefore").put("Genre","Radio.FM")
+        original.getJSONObject("rawAfter").put("Genre","House")
+        fun view(genre:Boolean,vararg next:JSONObject)=TagFileHistory.scoped(
+            TagFileHistory.changes(listOf(original)+next),genre).single()
+        val meta=view(false)
+        val genre=view(true)
+        assertSame(original,meta.base)
+        assertEquals(setOf("Title"),meta.fields)
+        assertEquals(setOf("Genre"),genre.fields)
+        assertTrue(TagFileHistory.search(listOf(meta),"Radio.FM").isEmpty())
+        assertEquals(setOf("Genre"),TagFileHistory.search(listOf(genre),"Radio.FM").single().undo)
+        val undo=record().put("source",original.getString("op")).put("step",1)
+            .put("remaining",JSONArray(listOf("Genre")))
+        assertTrue(view(false,undo).pending)
+        assertTrue(view(true,undo).blocked)
+        undo.put("state","verified")
+        assertEquals(TagFileHistory.Status.RESTORED,view(false,undo).status)
+        val remaining=view(true,undo)
+        assertSame(undo,remaining.last)
+        assertEquals(setOf("Genre"),remaining.fields)
+        assertEquals(listOf(original),remaining.events)
+        assertTrue(TagFileHistory.scoped(TagFileHistory.changes(listOf(record())),true).isEmpty())
+    }
+
     @Test fun historySearchLimitsUndoToMatchingActiveFields() {
         val r=record().put("state","verified")
             .put("fields",JSONArray(listOf("Title","Artist")))
@@ -217,6 +244,7 @@ class TagLedgerTest {
         val track=TagAuditTrack("987","song.mp3","new","new","new","new","new","new",2022,
             testWriteProof=TagTestTransaction.hash(r.getString("path").toByteArray()))
         assertEquals("old",TagPortableRestore.plan(listOf(r),track).raw["Title"])
+        assertTrue(runCatching { TagPortableRestore.plan(listOf(r),track,TagApplyPolicy.checkerFields(true)) }.isFailure)
         val other=record()
         assertTrue(runCatching { TagPortableRestore.plan(listOf(r,other),track) }.isFailure)
         other.put("state","verified")

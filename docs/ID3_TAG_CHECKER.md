@@ -1,5 +1,11 @@
 # ID3 Tag Checker — live GMMP review milestone
 
+## Checker boundaries
+
+Genre Checker owns all Genre edits and removals. ID3 Tag Checker owns the other seven fields, including removable Album values. Edit metadata, AI responses, review reports, inbox decisions, restored drafts, Solved, backup restore and undo follow this boundary. Each checker keeps a separate last write report. Legacy unscoped reports are not reassigned.
+
+One private backup still covers both checkers. History and file details project the original records by field without changing hashes or revisions. A mixed write can be undone one checker at a time. Recovery of an interrupted mixed transaction is atomic. Review the complete recovery in Genre Checker, including the metadata warning.
+
 ## Rescanning and undoing multiple files
 
 ID3 and genre scans keep ignored local findings from the previous review when the same file, field, existing value and suggestion still match. Use Ignored → Restore finding to see the suggestion again. After importing review JSON, choose Ignore to move just the explicit keep decisions to Ignored. AI check also offers this action for existing keep decisions. Uncertain answers, missing responses and replacement drafts are excluded. The full-library ZIP only carries changes, so an omitted field never implies approval.
@@ -261,7 +267,7 @@ Each checker saves its own last completed review in private, non-backed-up stora
 
 Review reports imports the exported tag-review ZIP against an existing review. Apply decisions only after matching the mode, track identity, field, original value and proposal. Reports do not supply write targets or replace scan data. Earlier reports lack path identity. Ignore unmatched records and reject malformed or duplicate entries. The separate undo backup retrieves GoneSmart records mirrored inside GMMP. Legacy test menu actions have been removed.
 
-Find track and All tags expose all eight fields in the metadata checker. Remixer is read from the indexed MP3 on demand. The separate genre checker retains its single-field scope. Online notifications expose queue-specific pause/resume and cancel actions. Cancel removes pending work and progress while preserving the cache.
+Find track and Edit metadata expose seven non-genre fields in the metadata checker. Remixer is read from the indexed MP3 on demand. The separate genre checker retains its single-field scope. Online notifications expose queue-specific pause/resume and cancel actions. Cancel removes pending work and progress while preserving the cache.
 
 ### Batch performance
 

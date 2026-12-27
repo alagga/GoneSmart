@@ -209,7 +209,8 @@ class TagAuditActivity : AppCompatActivity() {
             } }
         }
     }
-    private fun restore(saved:TagReviewSession.Snapshot) {
+    private fun restore(snapshotData:TagReviewSession.Snapshot) {
+        val saved=TagReviewSession.scoped(snapshotData,genreMode)
         val data=if(genreMode && (saved.outcomes.isNotEmpty() || saved.summary.isNotEmpty())) {
             val local=saved.base.map { it.copy(findings=it.findings.filter { f -> f.field=="Genre" },query=null,
                 written=it.written.intersect(setOf("Genre"))) }
@@ -329,7 +330,7 @@ class TagAuditActivity : AppCompatActivity() {
         panel=LibraryPanel(this,pauseLocal,cancel)
         openResults = skin.button(if (genreMode) "Open genre results" else "Open metadata results", primary = true) { showResults(); list.setSelectionFromTop(lastPosition,lastOffset) }
         controls.addView(openResults)
-        libraryActions=TagLibraryActions(this,worker,panel,{ busy },{ label ->
+        libraryActions=TagLibraryActions(this,worker,panel,genreMode,{ busy },{ label ->
             writeBusy=true
             begin(label)
             requestProgressPermission()
@@ -356,7 +357,7 @@ class TagAuditActivity : AppCompatActivity() {
                     when {
                         id !in changed -> row
                         undo!=null -> if(TagFileHistory.matches(undo,row.track))
-                            row.restored(restored.getOrPut(id) { TagFileHistory.values(undo) }) else row
+                            row.restored(restored.getOrPut(id) { TagFileHistory.values(undo).filterKeys { it in TagApplyPolicy.checkerFields(genreMode) } }) else row
                         else -> applied[id]?.let { row.verified(it,id in libraryActions.currentIds) }
                     }
                 }
@@ -390,7 +391,7 @@ class TagAuditActivity : AppCompatActivity() {
             if(busy || rows.isEmpty()) Toast.makeText(this,"Scan or resume a review first.",Toast.LENGTH_SHORT).show()
             else CompanionDialogBuilder(this).setTitle("Review reports")
                 .setItems(arrayOf("Export review report","Import review report","Export last write issues")) { _,n ->
-                    if(n==2) TagBatchReport.share(this) else if(n==0) exportReview() else reportPicker.launch(arrayOf("*/*"))
+                    if(n==2) TagBatchReport.share(this,genreMode) else if(n==0) exportReview() else reportPicker.launch(arrayOf("*/*"))
                 }.show()
             true
         }
@@ -635,8 +636,7 @@ class TagAuditActivity : AppCompatActivity() {
     }
 
     private fun inScope(item: TagReviewPolicy.Item) =
-        if (genreMode) item.key.field == "Genre" else item.key.field != "Genre" || item.key in manual ||
-            (inbox && item.category==TagReviewPolicy.Category.REMOVABLE)
+        item.key.field in TagApplyPolicy.checkerFields(genreMode)
     private fun requested(item: TagReviewPolicy.Item) =
         inScope(item) && (genreMode || inbox || item.key.field in chosenFields || item.key in aiDrafts)
     private fun activeCategory(item: TagReviewPolicy.Item): TagReviewPolicy.Category? {
@@ -976,7 +976,7 @@ class TagAuditActivity : AppCompatActivity() {
         val dialog=CompanionDialogBuilder(this).setTitle("AI check")
             .setView(ScrollView(this).apply { addView(content) }).setNegativeButton("Close",null).create()
         content.addView(skin.text("Entire library · ${rows.size} tracks",16f,LibraryToolUi.TEXT,true))
-        content.addView(skin.text(if(genreMode) "Review genres only. Each JSON in the ZIP contains instructions and up to 100 tracks." else "All eight fields, including genre, remixer and solved tracks. Each JSON in the ZIP contains instructions and up to 100 tracks."))
+        content.addView(skin.text(if(genreMode) "Review genres only. Each JSON in the ZIP contains instructions and up to 100 tracks." else "Seven metadata fields including remixer, also for solved tracks. Use Genre Checker for genres. Each JSON in the ZIP contains instructions and up to 100 tracks."))
         content.addView(skin.buttonRow(
             skin.button("Export ZIP",true) { dialog.dismiss(); confirmLibraryExport() },
             skin.button("Import answers") { dialog.dismiss(); libraryResponse.launch(arrayOf("*/*")) }
@@ -1171,7 +1171,7 @@ class TagAuditActivity : AppCompatActivity() {
                         }
                         for (item in row.items) {
                             if (item.manualOnly && item.key !in drafts) continue
-                            if (mode != (item.key.field == "Genre") && (mode || item.key !in drafts)) continue
+                            if (mode != (item.key.field == "Genre")) continue
                             val category = when {
                                 TagApplyPolicy.unsupportedFormat(row.track) || item.key in ignoredKeys -> "IGNORED"
                                 !mode && item.key.field !in fields -> "OPTIONAL"
@@ -1272,7 +1272,7 @@ class TagAuditActivity : AppCompatActivity() {
     private fun editTags(track:TagAuditTrack,items:List<TagReviewPolicy.Item>) {
         if(detail==null) rememberPosition()
         removeDetail()
-        toolbar.title=if(genreMode) "Edit genre" else "All tags"
+        toolbar.title=if(genreMode) "Edit genre" else "Edit metadata"
         val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         content.addView(skin.text(track.filename,16f,LibraryToolUi.TEXT,true))
         content.addView(skin.text(track.folder,12f))
@@ -1355,7 +1355,7 @@ class TagAuditActivity : AppCompatActivity() {
     private fun allTags(t:TagAuditTrack) {
         val chosen=rows.firstOrNull { it.track.key==t.key } ?: return
         fun open(track:TagAuditTrack) {
-            val fields=if(genreMode) listOf("Genre") else TagApplyPolicy.fields
+            val fields=TagApplyPolicy.checkerFields(genreMode)
             val all=fields.map { field ->
                 val item=chosen.items.firstOrNull { it.key.field==field } ?: TagApplyPolicy.manualField(track,field)
                 if(field=="Remixer" && track.rawRemixer!=null) item.copy(finding=item.finding.copy(before=track.rawRemixer))
@@ -1376,7 +1376,7 @@ class TagAuditActivity : AppCompatActivity() {
                         val error=read.exceptionOrNull()
                         android.util.Log.w("GoneSmart","TagAudit | remixer read failed · "+error?.javaClass?.simpleName)
                         val message=if(error?.message?.contains("different GoneSmart version")==true)
-                            "Restart GMMP after updating GoneSmart. Reopen All tags."
+                            "Restart GMMP after updating GoneSmart. Reopen Edit metadata."
                         else "Could not read the remix artist. New entries will only fill an empty tag."
                         Toast.makeText(this,message,Toast.LENGTH_LONG).show()
                     }
@@ -1412,7 +1412,7 @@ class TagAuditActivity : AppCompatActivity() {
         content.addView(skin.text(row.track.artist.ifBlank { "Unknown artist" } + " — " +
             row.track.title.ifBlank { row.track.filename }, 18f, LibraryToolUi.TEXT, true))
         content.addView(skin.text(row.track.filename+"\n"+row.track.folder, 12f))
-        content.addView(skin.button(if(genreMode) "Edit genre" else "All tags") { allTags(row.track) })
+        content.addView(skin.button(if(genreMode) "Edit genre" else "Edit metadata") { allTags(row.track) })
         val issue=TagApplyPolicy.readOnlyReason(row.track)
         if(issue==null) {
             content.addView(skin.button("File history") {

@@ -12,6 +12,22 @@ class TagReviewSessionTest {
     private val row=TagReviewSession.Row(t,emptyList(),TagAuditLookupPolicy.Query("Artist","Title","local"))
     private val session=TagReviewSession.Snapshot(listOf(row),listOf(row),setOf("Title","Artist"),TagReviewPolicy.Category.SELECTED,
         15,-6,emptySet(),emptySet(),emptyMap(),emptyMap(),emptyMap(),"")
+    @Test fun legacyReviewNeverRestoresForeignDraftsOrSolvedCounts() {
+        val genre=TagReviewPolicy.Key(t.key,"Genre")
+        val keys=setOf(key,genre)
+        val mixed=row.copy(written=setOf("Genre","Title"),alreadyCurrent=setOf("Genre"))
+        val s=session.copy(rows=listOf(mixed),base=listOf(mixed),selected=keys,manual=keys.associateWith { "New" })
+        val metadata=TagReviewSession.scoped(s,false)
+        assertEquals(setOf(key),metadata.selected)
+        assertEquals(setOf(key),metadata.manual.keys)
+        assertEquals(setOf("Title"),metadata.rows.single().written)
+        assertTrue(metadata.rows.single().alreadyCurrent.isEmpty())
+        val genres=TagReviewSession.scoped(s,true)
+        assertEquals(setOf(genre),genres.selected)
+        assertEquals(setOf(genre),genres.manual.keys)
+        assertEquals(setOf("Genre"),genres.base.single().written)
+    }
+
     @Test fun onlyExplicitlyIgnoredKeepSurvivesRescan() {
         for(field in listOf("Title","Genre")) {
             val k=TagReviewPolicy.Key(t.key,field)

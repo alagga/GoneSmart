@@ -46,6 +46,22 @@ internal object TagReviewSession {
         val position:Int,val offset:Int,val selected:Set<Key>,val ignored:Set<Key>,val manual:Map<Key,String>,
         val ai:Map<Key,TagAiReviewPolicy.Draft>,val outcomes:Map<String,String>,val summary:String)
 
+    // Never let an older combined review reintroduce out-of-scope writes.
+    fun scoped(s:Snapshot,genre:Boolean):Snapshot {
+        val fields=TagApplyPolicy.checkerFields(genre)
+        fun owns(k:Key)=k.field in fields
+        fun project(rows:List<Row>)=rows.map { r ->
+            if(r.written.all { it in fields } && r.alreadyCurrent.all { it in fields } &&
+                r.findings.all { it.field in fields } && r.manualFields.all { owns(it.key) }) r
+            else r.copy(written=r.written.intersect(fields),alreadyCurrent=r.alreadyCurrent.intersect(fields),
+                findings=r.findings.filter { it.field in fields },manualFields=r.manualFields.filter { owns(it.key) })
+        }
+        val rows=project(s.rows)
+        return s.copy(rows=rows,base=if(s.rows===s.base) rows else project(s.base),
+            chosen=s.chosen.intersect(fields),selected=s.selected.filterTo(hashSetOf(),::owns),
+            ignored=s.ignored.filterTo(hashSetOf(),::owns),manual=s.manual.filterKeys(::owns),ai=s.ai.filterKeys(::owns))
+    }
+
     // A rescan may change the explanation or confidence (notably after undo).
     // Only carry decisions for the same file, field, value and local proposal.
     fun retainedIgnores(previous:Snapshot?,fresh:List<Row>):Set<Key> {
@@ -206,7 +222,8 @@ internal object TagReviewSession {
                 val j=next() ?: break
                 if(!j.has("field") && j.optString("type").endsWith("_checked_without_finding")) continue
                 val k=Key(j.getString("id"),j.getString("field"))
-                require(seen.size<800000 && seen.add(k) && k.field in TagApplyPolicy.fields && (!genre || k.field=="Genre"))
+                require(seen.size<800000 && seen.add(k) && k.field in TagApplyPolicy.fields )
+                if(k.field !in TagApplyPolicy.checkerFields(genre)) { skipped++; continue }
                 val r=byId[k.track]
                 val t=r?.track
                 if(r==null || t==null || TagApplyPolicy.unsupportedFormat(t) || t.filename!=j.getString("filename") || t.title!=j.getString("title") ||
