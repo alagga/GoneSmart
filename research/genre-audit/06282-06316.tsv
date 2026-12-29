@@ -1,0 +1,35 @@
+6282	set	Disco	Beatport führt die Originalfassung unter Nu Disco / Disco, zeitgenössischer Disco-Titel.	https://www.beatport.com/track/dont-stop-til-you-get-enough/6337604
+6283	set	Disco	AllMusic nennt Disco für die Aufnahme, separate Singlefassung nicht herangezogen.	https://www.allmusic.com/song/rock-with-you-mt0000923484
+6284	set	Disco;Funk	Songartikel nennt Disco und Funk für die 5:12 lange Albumspur.	https://en.wikipedia.org/wiki/Working_Day_and_Night
+6285	keep	Pop	Beatport bestätigt Pop für den Original Mix.	https://www.beatport.com/track/get-on-the-floor/20859711
+6286	keep	Pop	Beatport nennt Pop direkt für den Original Mix des Titelstücks.	https://www.beatport.com/track/off-the-wall/20859712
+6287	keep	Pop	Artikel zur Jackson-Version beschreibt eine Popballade, McCartney-Aufnahme ausgeschlossen.	https://de.wikipedia.org/wiki/Girlfriend_%28Michael-Jackson-Lied%29
+6288	keep	Pop	AllMusic führt die Studioversion auch unter Pop/Rock. Demo separat behandelt.	https://www.allmusic.com/song/shes-out-of-my-life-mt0001491384
+6289	set	R&B;Quiet Storm	AllMusic nennt R&B und Quiet Storm direkt für die Aufnahme.	https://www.allmusic.com/song/i-cant-help-it-mt0031663836
+6290	set	Soul;City Pop	Songartikel nennt Soul und City Pop für die Aufnahme mit Patti Austin.	https://en.wikipedia.org/wiki/It%27s_the_Falling_in_Love
+6291	set	Disco	Einzelbesprechung beschreibt den Disco-Beat des Schlussstücks.	https://static1.squarespace.com/static/51b18208e4b07a940e1b9dcd/t/56b9216f40261d38c26e9916/1454973326276/MJ101OTW.pdf#page=17
+6292	set	Spoken Word	Katalog bezeichnet den ersten Jones-Beitrag als Voice-over und Interview.	https://audiomack.com/michael-jackson/song/voice-over-intro-quincy-jones-interview-1-quincy-jones-interview-1
+6293	set	Spoken Word	Separates 13-sekündiges Voice-over vor der ersten Demo.	https://www.chartsurfer.de/artist/michael-jackson/off-the-wall-album_frnuee.html
+6294	open		Demo von 1978 mit eigener Laufzeit bestätigt, Genre der Endfassung nicht übertragen.	https://musicbrainz.org/work/a6c7b8ad-6a65-3e76-932c-e74c920dea6e
+6295	set	Spoken Word	Zweites Jones-Interview mit gesprochener Einleitung dokumentiert.	https://audiomack.com/michael-jackson/song/voice-over-intro-quincy-jones-interview-2quincy-jones-interview-2-voice-ove
+6296	set	Spoken Word	Separates zehnsekündiges Voice-over vor der zweiten Demo.	https://www.chartsurfer.de/artist/michael-jackson/off-the-wall-album_frnuee.html
+6297	open		Künstlerupload bestätigt die Demo von 1978, keine eigene Stileinordnung.	https://www.youtube.com/watch?v=8PgjG6SN0gw
+6298	set	Spoken Word	Credits nennen Quincy Jones als Sprecher des dritten Interviews.	https://www.chartsurfer.de/artist/michael-jackson/the-collection-album_frnuuh.html
+6299	open		Interview mit Temperton auffindbar, Treffer zur Thriller-Ausgabe nicht eindeutig zuordenbar.	https://invocation.co/tracks/track/voice-over-intro-rod-temperton-interview-1/credits
+6300	set	Spoken Word	Titelliste bestätigt viertes Jones-Interview mit Voice-over als Spur 19.	https://www.youtube.com/watch?v=yEdyrq-Rffc
+6301	keep	trance	Beatport führt Tiëstos Original Mix als Trance mit Unterkategorie Progressive Trance.	https://www.beatport.com/track/ten-seconds-before-sunrise/18141223
+6302	set	Dance-Pop	Songartikel klassifiziert das Duett mit Janet Jackson als Dance-Pop.	https://en.wikipedia.org/wiki/Scream_%28Michael_Jackson_and_Janet_Jackson_song%29
+6303	set	Pop Rock;Rap Rock	Songartikel nennt Pop-Rock und Rap-Rock neben weiteren Einflüssen.	https://en.wikipedia.org/wiki/They_Don%27t_Care_About_Us
+6304	set	Pop;Contemporary R&B;Trip-Hop	Songartikel beschreibt die Popballade mit Contemporary R&B und Trip-Hop.	https://de.wikipedia.org/wiki/Stranger_in_Moscow
+6305	set	New Jack Swing	Einzelartikel zur Jackson-Aufnahme nennt New Jack Swing.	https://en.wikipedia.org/wiki/This_Time_Around_%28Michael_Jackson_song%29
+6306	set	Blues;Gospel;Pop	Songartikel nennt alle drei Stile und unterscheidet Album- und Radiolänge.	https://en.wikipedia.org/wiki/Earth_Song
+6307	set	Hard Rock	Songartikel ordnet das Stück Hard Rock zu, gleichnamiger Techno-Interpret ausgeschlossen.	https://en.wikipedia.org/wiki/D.S._%28song%29
+6308	keep	Pop	Audiomack bestätigt Pop direkt für Jacksons Aufnahme.	https://audiomack.com/michael-jackson/song/money
+6309	set	Pop Rock	AllMusic ordnet die Jackson-Fassung unter Pop/Rock ein.	https://www.allmusic.com/song/come-together-mt0011981075
+6310	set	Pop;Contemporary R&B	Einzelartikel nennt Pop und Contemporary R&B, Club Mix separat.	https://de.wikipedia.org/wiki/You_Are_Not_Alone_%28Michael-Jackson-Lied%29
+6311	set	Orchestral Pop	Artikel zum Jackson-Filmtitel nennt Orchestral Pop.	https://en.wikipedia.org/wiki/Childhood_%28Michael_Jackson_song%29
+6312	set	Funk Rock	Songartikel klassifiziert das Stück als Funk Rock.	https://en.wikipedia.org/wiki/Tabloid_Junkie
+6313	keep	Pop	Audiomack nennt Pop direkt für diese Aufnahme.	https://audiomack.com/michael-jackson/song/2-bad
+6314	open		Künstlerupload bestätigt den Titel, Albumkategorien und Groove Armada ausgeschlossen.	https://www.youtube.com/watch?v=Z_dznlX3EAA
+6315	open		Rezension beschreibt Ballade mit Operneinleitung, keine eindeutige Genreangabe.	https://www.worldradiohistory.com/Archive-All-Music/Billboard/90s/1995/BB-1995-05-20.pdf#page=14
+6316	keep	Pop	Audiomack klassifiziert die Jackson-Version einzeln als Pop.	https://audiomack.com/michael-jackson/song/smile
