@@ -1,0 +1,35 @@
+6247	set	Disco	Beatport führt die Originalfassung unter Nu Disco / Disco, zeitgenössischer Disco-Titel.	https://www.beatport.com/track/dont-stop-til-you-get-enough/6337604
+6248	set	Disco	AllMusic nennt Disco für die Aufnahme, separate Singlefassung nicht herangezogen.	https://www.allmusic.com/song/rock-with-you-mt0000923484
+6249	set	Disco;Funk	Songartikel nennt Disco und Funk für die 5:12 lange Albumspur.	https://en.wikipedia.org/wiki/Working_Day_and_Night
+6250	keep	Pop	Beatport bestätigt Pop für den Original Mix.	https://www.beatport.com/track/get-on-the-floor/20859711
+6251	keep	Pop	Beatport nennt Pop direkt für den Original Mix des Titelstücks.	https://www.beatport.com/track/off-the-wall/20859712
+6252	keep	Pop	Artikel zur Jackson-Version beschreibt eine Popballade, McCartney-Aufnahme ausgeschlossen.	https://de.wikipedia.org/wiki/Girlfriend_%28Michael-Jackson-Lied%29
+6253	keep	Pop	AllMusic führt die Studioversion auch unter Pop/Rock. Demo separat behandelt.	https://www.allmusic.com/song/shes-out-of-my-life-mt0001491384
+6254	set	R&B;Quiet Storm	AllMusic nennt R&B und Quiet Storm direkt für die Aufnahme.	https://www.allmusic.com/song/i-cant-help-it-mt0031663836
+6255	set	Soul;City Pop	Songartikel nennt Soul und City Pop für die Aufnahme mit Patti Austin.	https://en.wikipedia.org/wiki/It%27s_the_Falling_in_Love
+6256	set	Disco	Einzelbesprechung beschreibt den Disco-Beat des Schlussstücks.	https://static1.squarespace.com/static/51b18208e4b07a940e1b9dcd/t/56b9216f40261d38c26e9916/1454973326276/MJ101OTW.pdf#page=17
+6257	set	Pop Soul	AllMusic nennt Pop-Soul und Motown für Jacksons Titelstück.	https://www.allmusic.com/song/ben-mt0027007126
+6258	open		Beatport führt die Motown-Albumversion unter Trap / Future Bass. Zeitlich unplausibel und unbestätigt.	https://www.beatport.com/track/greatest-show-on-earth/12173838
+6259	open		Amazon bestätigt Jacksons Aufnahme auf Ben, Einordnung der Stylistics nicht übertragen.	https://music.amazon.com/tracks/B073LNZJ5S
+6260	open		R&B-Eintrag gilt ausdrücklich für die Singleversion, Albumfassung ungesichert.	https://audiomack.com/michael-jackson/song/weve-got-a-good-thing-going-single-version
+6261	open		Unplausibler Trap-Eintrag zur historischen Aufnahme, unabhängige Bestätigung fehlt.	https://www.beatport.com/track/everybodys-somebodys-fool/12127032
+6262	set	Soul	AllMusic nennt Motown und Soul für Jacksons eigene Fassung.	https://www.allmusic.com/song/my-girl-mt0005956284
+6263	keep	Pop	Beatport nennt Pop für die ausdrücklich bezeichnete Motown-Albumversion.	https://www.beatport.com/track/what-goes-around-comes-around/20946843
+6264	keep	Pop	Audiomack nennt Pop für den Titel auf Ben, R&B-Eintrag für Original Mix nicht eindeutig dieselbe Ausgabe.	https://audiomack.com/michael-jackson/song/in-our-small-way-8452217
+6265	open		Trap / Future Bass im Katalog für die historische Motown-Aufnahme nicht belastbar.	https://www.beatport.com/track/shoo-be-doo-be-doo-da-day/12127036
+6266	open		AllMusic bestätigt Titel und Interpret, kein Stil im verfügbaren Ausschnitt.	https://www.allmusic.com/song/you-can-cry-on-my-shoulder-mt0048356165
+6267	set	Dance-Pop	Songartikel klassifiziert das Duett mit Janet Jackson als Dance-Pop.	https://en.wikipedia.org/wiki/Scream_%28Michael_Jackson_and_Janet_Jackson_song%29
+6268	set	Pop Rock;Rap Rock	Songartikel nennt Pop-Rock und Rap-Rock neben weiteren Einflüssen.	https://en.wikipedia.org/wiki/They_Don%27t_Care_About_Us
+6269	set	Pop;Contemporary R&B;Trip-Hop	Songartikel beschreibt die Popballade mit Contemporary R&B und Trip-Hop.	https://de.wikipedia.org/wiki/Stranger_in_Moscow
+6270	set	New Jack Swing	Einzelartikel zur Jackson-Aufnahme nennt New Jack Swing.	https://en.wikipedia.org/wiki/This_Time_Around_%28Michael_Jackson_song%29
+6271	set	Blues;Gospel;Pop	Songartikel nennt alle drei Stile und unterscheidet Album- und Radiolänge.	https://en.wikipedia.org/wiki/Earth_Song
+6272	set	Hard Rock	Songartikel ordnet das Stück Hard Rock zu, gleichnamiger Techno-Interpret ausgeschlossen.	https://en.wikipedia.org/wiki/D.S._%28song%29
+6273	keep	Pop	Audiomack bestätigt Pop direkt für Jacksons Aufnahme.	https://audiomack.com/michael-jackson/song/money
+6274	set	Pop Rock	AllMusic ordnet die Jackson-Fassung unter Pop/Rock ein.	https://www.allmusic.com/song/come-together-mt0011981075
+6275	set	Pop;Contemporary R&B	Einzelartikel nennt Pop und Contemporary R&B, Club Mix separat.	https://de.wikipedia.org/wiki/You_Are_Not_Alone_%28Michael-Jackson-Lied%29
+6276	set	Orchestral Pop	Artikel zum Jackson-Filmtitel nennt Orchestral Pop.	https://en.wikipedia.org/wiki/Childhood_%28Michael_Jackson_song%29
+6277	set	Funk Rock	Songartikel klassifiziert das Stück als Funk Rock.	https://en.wikipedia.org/wiki/Tabloid_Junkie
+6278	keep	Pop	Audiomack nennt Pop direkt für diese Aufnahme.	https://audiomack.com/michael-jackson/song/2-bad
+6279	open		Künstlerupload bestätigt den Titel, Albumkategorien und Groove Armada ausgeschlossen.	https://www.youtube.com/watch?v=Z_dznlX3EAA
+6280	open		Rezension beschreibt Ballade mit Operneinleitung, keine eindeutige Genreangabe.	https://www.worldradiohistory.com/Archive-All-Music/Billboard/90s/1995/BB-1995-05-20.pdf#page=14
+6281	keep	Pop	Audiomack klassifiziert die Jackson-Version einzeln als Pop.	https://audiomack.com/michael-jackson/song/smile
