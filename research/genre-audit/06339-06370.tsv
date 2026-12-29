@@ -1,0 +1,32 @@
+6339	set	Pop;New Jack Swing;Funk	Einzelartikel nennt alle drei Stilrichtungen für das Auftaktstück.	https://de.wikipedia.org/wiki/Jam_%28Lied%29
+6340	keep	Pop	Songartikel führt die Aufnahme als Popmusik.	https://de.wikipedia.org/wiki/Why_You_Wanna_Trip_on_Me
+6341	set	R&B;New Jack Swing	AllMusic nennt R&B und New Jack Swing für diesen Titel.	https://www.allmusic.com/song/in-the-closet-mt0011989080
+6342	open		Künstlertext beschreibt Produzent Teddy Riley, kein eindeutiger Stilbeleg für die Aufnahme.	https://www.youtube.com/watch?v=kRp_FqCmsVA
+6343	set	R&B;New Jack Swing;Pop	Songartikel nennt neben Pop R&B und New Jack Swing.	https://en.wikipedia.org/wiki/Remember_the_Time
+6344	open		Titelprofil vorhanden, separate Stilfelder im Auszug leer.	https://www.allmusic.com/song/cant-let-her-get-away-mt0011981142
+6345	set	Adult Contemporary	AllMusic nennt Adult Contemporary als konkreten Stil.	https://www.allmusic.com/song/heal-the-world-mt0007064398
+6346	set	Pop;Pop Rock	Einzelartikel nennt Pop und Pop-Rock für die Single.	https://de.wikipedia.org/wiki/Black_or_White
+6347	keep	Pop	Audiomack bestätigt Pop direkt für den Song.	https://audiomack.com/michael-jackson/song/who-is-it
+6348	open		Einzelartikel bestätigt die Dangerous-Single, breite Katalogklassifikationen nicht eindeutig.	https://en.wikipedia.org/wiki/Give_In_to_Me
+6349	set	Pop;Contemporary R&B;Gospel	Einzelartikel weist alle drei Stile für das Stück aus.	https://de.wikipedia.org/wiki/Will_You_Be_There_%28Michael-Jackson-Lied%29
+6350	keep	Pop	Audiomack führt den Titel auf Dangerous als Pop.	https://audiomack.com/michael-jackson/song/keep-the-faith
+6351	keep	Pop	Audiomack bestätigt Pop, Einzelartikel präzisiert Operatic Pop.	https://audiomack.com/michael-jackson/song/gone-too-soon
+6352	open		Songartikel bestätigt Titelstück, Albumklassifikation allein reicht nicht aus.	https://en.wikipedia.org/wiki/Dangerous_%28Michael_Jackson_song%29
+6353	set	Dance-Pop;Funk	Songartikel zum Titelstück führt Dance-Pop und Funk auf.	https://de.wikipedia.org/wiki/Bad_%28Michael-Jackson-Lied%29
+6354	open		AllMusic identifiziert die zweite Albumspur, Genre im Auszug nicht ersichtlich.	https://www.allmusic.com/song/the-way-you-make-me-feel-mt0034224393
+6355	set	Funk Rock;Synth-Funk	Songartikel beschreibt die Aufnahme als Funk Rock und Synth-Funk.	https://en.wikipedia.org/wiki/Speed_Demon_%28Michael_Jackson_song%29
+6356	set	R&B	Einzelartikel nennt R&B für die Jackson-Single.	https://en.wikipedia.org/wiki/Liberian_Girl
+6357	set	Synth-Funk;R&B;Pop	Artikel zur vierminütigen Aufnahme weist alle drei Stile aus.	https://en.wikipedia.org/wiki/Just_Good_Friends_%28song%29
+6358	set	Pop Rock;Funk	AllMusic nennt Contemporary Pop/Rock und Funk als Stile der Aufnahme.	https://www.allmusic.com/song/another-part-of-me-mt0000248343
+6359	keep	Pop	Titelbezogene Genreangabe bestätigt Pop.	https://www.youtube.com/watch?v=zLKeUPBZjqI
+6360	set	R&B	Songartikel ordnet das englische Duett R&B zu.	https://en.wikipedia.org/wiki/I_Just_Can%27t_Stop_Loving_You
+6361	set	Pop;Rock	Einzelartikel nennt Pop und Rock für die Single.	https://de.wikipedia.org/wiki/Dirty_Diana
+6362	set	Dance-Pop	AllMusic nennt Dance-Pop als konkreten Stil.	https://www.allmusic.com/song/smooth-criminal-mt0010540062
+6363	open		Pop-Beleg für das Remaster von 2012, Ausgabe der vorliegenden Aufnahme unklar.	https://www.beatport.com/track/leave-me-alone/20880399
+6364	set	Spoken Word	Bad-Sonderausgabe nennt erstes Jones-Interview mit 4:03 Laufzeit.	https://deploy.musik-sammler.de/release/michael-jackson-bad-cd-192411/
+6365	keep	Pop	Audiomack nennt Pop direkt für den Bonustitel.	https://audiomack.com/michael-jackson/song/streetwalker
+6366	set	Spoken Word	CD-Katalog bestätigt zweites Jones-Interview mit 2:53 Laufzeit.	https://deploy.musik-sammler.de/release/michael-jackson-bad-cd-192411/
+6367	open		Spanische Gesangsfassung identifiziert, englisches Duett nicht als Stilbeleg verwendet.	https://www.melon.com/song/detail.htm?songId=3914715
+6368	set	Spoken Word	Bad-Sonderausgabe bestätigt drittes Interview mit 2:30 Laufzeit.	https://deploy.musik-sammler.de/release/michael-jackson-bad-cd-216948/
+6369	set	Spoken Word	CD-Liste trennt achtsekündiges Voice-over von der anschließenden Musikaufnahme.	https://www.racksandtags.com/ancamassa/2248778/Michael-Jackson-Bad-%28Special-Edition%29
+6370	keep	Pop	Audiomack weist Pop für die eigenständige Musikaufnahme aus.	https://audiomack.com/michael-jackson/song/fly-away
