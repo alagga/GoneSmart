@@ -30,12 +30,6 @@
         android:theme="@style/Theme.GoneSmart">
 
         <activity
-            android:name=".DateAddedReconstructionActivity"
-            android:screenOrientation="portrait"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout"
-            android:exported="false" />
-
-        <activity
             android:name=".TagAuditActivity"
             android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout"

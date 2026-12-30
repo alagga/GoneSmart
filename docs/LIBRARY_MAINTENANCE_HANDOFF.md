@@ -2,7 +2,7 @@
 
 ## v0.6 checker handoff
 
-The [checker audit](CHECKER_AUDIT_060.md) and [current FAQ](FAQ.md#id3-tag-checker-and-genre-checker) supersede earlier previews and online lookup instructions. Both checkers can write eligible MP3s. Keep field ownership separate across history, Solved, AI and reports. Date Added Reconstruction remains read-only. Retain the original receipt and latest revision for mixed operations. Do not copy private test exports to Git.
+The [checker audit](CHECKER_AUDIT_060.md) and [current FAQ](FAQ.md#id3-tag-checker-and-genre-checker) supersede earlier previews and online lookup instructions. Both checkers can write eligible MP3s. Keep field ownership separate across history, Solved, AI and reports. Date Added Reconstruction is development-only and excluded from v0.6.0 build 52. Retain the original receipt and latest revision for mixed operations. Do not copy private test exports to Git.
 
 ## Compact AI exchange
 

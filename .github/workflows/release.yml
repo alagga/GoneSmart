@@ -83,6 +83,9 @@ jobs:
       - name: Build signed release APK
         run: ./gradlew :app:assembleRelease --stacktrace
 
+      - name: Verify release scope
+        run: python3 scripts/verify_060_scope.py app/build/outputs/apk/release/*.apk
+
       - name: Prepare release metadata
         id: meta
         shell: bash

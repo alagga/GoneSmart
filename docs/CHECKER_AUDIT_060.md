@@ -4,7 +4,7 @@ Review date 2026-12-27. Source baseline 82c9ea6, combined baseline 2733f4a. Targ
 
 ## Scope and safety
 
-- Reviewed scan, saved review, local and AI suggestions, new imports, removal, manual edits, report exchange, history and recovery. ID3 owns seven fields. Genre owns Genre. Date Added remains preview-only.
+- Reviewed scan, saved review, local and AI suggestions, new imports, removal, manual edits, report exchange, history and recovery. ID3 owns seven fields. Genre owns Genre. The experimental date tool is excluded from version 0.6.0 build 52.
 - Shared private records retain the original revision. Field projections preserve separate undo and Solved views. A mixed interrupted write requires joint recovery in Genre Checker. Keep independent audio backups.
 - Existing host validation checks file identity, tags, bounded audio samples and GMMP state. It cannot certify every audio byte. Rejected preflight or a verified rollback can continue. Uncertain state stops the batch.
 - No recognition, scoring, GMMP binding, native writer or wire-format changes in this audit. No additional polling, catalogue exports, probes or workflows. The existing policy replay workflow packages test sources only.

@@ -62,6 +62,9 @@ jobs:
       - name: Build release APK (unsigned smoke test)
         run: ./gradlew :app:assembleRelease --stacktrace
 
+      - name: Verify release scope
+        run: python3 scripts/verify_060_scope.py app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk
+
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

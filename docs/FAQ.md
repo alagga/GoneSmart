@@ -243,7 +243,6 @@ Open **QoL** and choose a checker. A local scan reads the GMMP library and makes
 | ID3 Tag Checker | Title, artist, album, album artist, composer, remix artist and year. Choose **Tag fields** before scanning. |
 | Genre Checker | Duplicate styles, separators and missing genres. Custom styles can pass the check without appearing in a dictionary. |
 | Find track | Search the scan by title, artist, filename or folder. Open the editor even if there is no suggestion. |
-| Date Added Reconstruction | Preview possible dates for older imports. This tool cannot write dates. |
 
 ### Which changes will be written?
 

@@ -13,7 +13,7 @@ The QoL tab offers a local listening recap with available monthly/yearly periods
 ## 0.6.0
 
 - Find similar songs locally by sound, tags, albums, folders and listening habits. Compare recommendation sources and optionally enable ReccoBeats.
-- Edit MP3 metadata and genres in separate checkers, review new imports and restore earlier values. Preview Date Added without changing it. See the [FAQ](FAQ.md#id3-tag-checker-and-genre-checker).
+- Edit MP3 metadata and genres in separate checkers, review new imports and restore earlier values. See the [FAQ](FAQ.md#id3-tag-checker-and-genre-checker).
 
 ## Further ideas
 - Evaluate SoundCloud as an additional recommendation provider if safe distributed-client authentication is feasible.

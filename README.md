@@ -100,7 +100,6 @@ This section is the short overview. Each major feature links directly to a more 
 | Track Auto-DJ | Start a fresh Smart Auto-DJ session directly from an individual song |
 | ID3 Tag Checker | Review titles, credits, albums and years. Search old values and undo selected changes. |
 | Genre Checker | Clean up genre labels, preserve custom styles and check new imports. |
-| Date Added Reconstruction | Preview possible dates for older imports without writing them. |
 | Audio Profiles | Remember Equalizer and Effects overrides per Bluetooth output and restore Standard automatically |
 | GMMP-style UI | Added actions follow GMMP's active look, theme and available native wording where possible |
 | Independent controls | UI extensions can be enabled separately from the normal Smart Auto-DJ settings |

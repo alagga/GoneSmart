@@ -1,6 +1,6 @@
 # GMMP compatibility playbook
 
-**v0.6.0 candidate · GMMP 4.2.1.** Review the [release matrix](RELEASE_060_AUDIT.md) and [MP3 editing safeguards](CHECKER_AUDIT_060.md). Full GMMP restart required after module updates. The Smart DJ changes reuse the existing queue boundary. The audio catalog reads GMMP tracks through the read-only database binding. Verify imports, index cleanup and offline use on device before publication. See [Smart DJ checks](SMART_DJ_060_CHECKS.md).
+**v0.6.0 build 52 · GMMP 4.2.1.** Review the [release matrix](RELEASE_060_AUDIT.md) and [MP3 editing safeguards](CHECKER_AUDIT_060.md). Full GMMP restart required after module updates. The Smart DJ changes reuse the existing queue boundary. The audio catalog reads GMMP tracks through the read-only database binding. Verify imports, index cleanup and offline use on device before publication. See [Smart DJ checks](SMART_DJ_060_CHECKS.md).
 
 This file is GoneSmart's maintained version ledger and repeatable update procedure for GoneMAD Music Player (GMMP). GMMP internals are obfuscated, so semantic ownership and observed behavior matter more than R8 names.
 

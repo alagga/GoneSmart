@@ -1,5 +1,7 @@
 # GoneSmart v0.6.0 (draft)
 
+**Updated build 52.** If you installed the first 0.6.0 APK, download the replacement below and install it over the previous release. The version name is unchanged, so the in-app update check may show you are already up to date.
+
 Build mixes by sound and clean up your MP3 library from the QoL tab.
 
 ## Smart DJ
@@ -12,7 +14,6 @@ Build mixes by sound and clean up your MP3 library from the QoL tab.
 - **ID3 Tag Checker** reviews titles, artist and remix credits, albums, composers and years. **Genre Checker** helps clean up duplicates and separators while keeping custom styles.
 - Review changes before writing, ignore individual suggestions or let each checker handle safe edits on new MP3s. Search previous values in **Undo history** to restore selected fields.
 - **AI check** lets you share metadata with a service you choose and review its answers before writing. Both checkers also work entirely locally.
-- **Date Added Reconstruction** previews possible dates for older imports. It leaves dates unchanged.
 
 ## Before editing
 

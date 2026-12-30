@@ -1,4 +1,6 @@
-# Date Added Reconstruction
+# Date Added Reconstruction (development only)
+
+Excluded from the corrected v0.6.0 release. The following notes describe the prototype on the integration branch. Do not ship it without explicit maintainer approval.
 
 User-initiated discovery and preview share the library foreground notification and cooperative controls. Finish GMMP delivery before pausing detection. Resume interrupted discovery on reopening. Preview remains read-only. Report export waits for the activity to resume before opening the share sheet.
 

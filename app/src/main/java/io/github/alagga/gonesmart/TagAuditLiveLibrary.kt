@@ -52,22 +52,22 @@ internal object TagAuditLiveLibrary {
     private var active: Session? = null
     private val hostBusy = AtomicBoolean(false)
 
-    fun request(context: Context, chronology: Boolean = false, testOnly:Boolean = false, audioPaths: Boolean = false,
+    fun request(context: Context, testOnly:Boolean = false, audioPaths: Boolean = false,
                 progress: (String, Int, Int) -> Unit = { _, _, _ -> }): List<TagAuditTrack> {
         val app = context.applicationContext
-        val session = Session(UUID.randomUUID().toString(), progress, compactAllowed=!chronology && !testOnly)
+        val session = Session(UUID.randomUUID().toString(), progress, compactAllowed=!testOnly)
         synchronized(this) {
             check(active == null) { "Another library scan is active" }
             active = session
         }
         try {
-            Log.i("GoneSmart", "TagAudit | request sent | revision=" + BuildConfig.GIT_REVISION + " | chronology=" + chronology)
+            Log.i("GoneSmart", "TagAudit | request sent | revision=" + BuildConfig.GIT_REVISION)
             progress("Waiting for GMMP…", 0, 0)
             app.sendBroadcast(Intent(REQUEST).setPackage(GMMP)
                 .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                 .putExtra("compactTracks",session.compactAllowed)
                 .putExtra("audioPaths", audioPaths)
-                .putExtra("nonce", session.nonce).putExtra("chronology", chronology)
+                .putExtra("nonce", session.nonce)
                 .putExtra("countProgress", true).putExtra("testOnly",testOnly))
             check(session.acknowledged.await(12, TimeUnit.SECONDS)) {
                 "No response from GMMP. Open GMMP from the toolbar menu, restart it after a module update, then retry."
@@ -229,9 +229,9 @@ internal object TagAuditLiveLibrary {
                     TagAuditTrack(row.getString("id"), path.substringAfterLast('/'),
                         row.getString("title"), row.getString("artist"), row.getString("album"),
                         row.getString("genre"), row.getString("albumArtist"), row.getString("composer"),
-                        row.optInt("year"), row.optLong("added").takeIf { it > 0 },
+                        row.optInt("year"), null,
                         path.substringBeforeLast('/', ""),
-                        row.optLong("modified").takeIf { it > 0 }, row.has("year"),
+                        null, row.has("year"),
                         if(row.has("rawRemixer")) row.getString("rawRemixer") else null,
                         row.optString("testWriteProof").takeIf { it.isNotBlank() })
                 }
@@ -323,8 +323,7 @@ internal object TagAuditLiveLibrary {
         if (command != null && command !in libraryCommands && (!BuildConfig.DEBUG || command !in setOf("recover-test","undo-test","test-history"))) {
             hostBusy.set(false); return
         }
-        val chronology = intent.getBooleanExtra("chronology", false)
-        val testOnly=BuildConfig.DEBUG && !chronology && intent.getBooleanExtra("testOnly",false)
+        val testOnly=BuildConfig.DEBUG && intent.getBooleanExtra("testOnly",false)
         val raw=intent.getStringExtra("writePayload").orEmpty()
         if(raw.length>TagApplyPolicy.MAX_PAYLOAD || (command==null && raw.isNotEmpty())) { hostBusy.set(false); return }
         val app = context.applicationContext ?: context
@@ -384,7 +383,7 @@ internal object TagAuditLiveLibrary {
                 }
                 var count = 0
                 var index = 0
-                val compact=!testOnly && !chronology && intent.getBooleanExtra("compactTracks",false)
+                val compact=!testOnly && intent.getBooleanExtra("compactTracks",false)
                 val batchLimit=if(compact) PACKED_LIMIT else 100
                 val batch=StringBuilder("[")
                 var batchCount=0
@@ -429,7 +428,7 @@ internal object TagAuditLiveLibrary {
                     if(testOnly) " AND t.track_uri LIKE '%/Tests/%.mp3'" else ""
                 GmmpReadOnlySql.query(owner, sql) { cursor ->
                     // Same cursor, no additional SQL round trip. Send its exact
-                    // filtered count before any per-file timestamp work.
+                    // filtered count before streaming the rows.
                     val totalRows = cursor.count
                     queryMs=now()-started
                     check(totalRows in 0..MAX_ROWS)
@@ -440,7 +439,6 @@ internal object TagAuditLiveLibrary {
                     val fields = listOf("song_id", "track_uri", "track_name", "artist", "album",
                         "genre", "albumartist", "composer").map(cursor::getColumnIndexOrThrow)
                     val year = cursor.getColumnIndexOrThrow("track_year")
-                    val added = if (chronology) cursor.getColumnIndexOrThrow("track_date_added") else -1
                     while (true) {
                         val beforeMove=System.nanoTime()
                         if(!cursor.moveToNext()) break
@@ -456,11 +454,11 @@ internal object TagAuditLiveLibrary {
                         listOf("id", "path", "title", "artist", "album", "genre", "albumArtist", "composer")
                             .forEachIndexed { i, name -> row.put(name, cursor.getString(fields[i]).orEmpty()) }
                         row.put("year", cursor.getInt(year))
-                        if(!chronology && !testOnly && row.getString("path").endsWith(".mp3",true)) {
+                        if(!testOnly && row.getString("path").endsWith(".mp3",true)) {
                             row.put("testWriteProof",TagTestTransaction.hash(row.getString("path").toByteArray()))
                         }
                         // Raw getter is initially limited to the explicit, bounded test-copy scope.
-                        if (BuildConfig.DEBUG && !chronology) {
+                        if (BuildConfig.DEBUG) {
                             val file = TagDiagnosticId3.eligible(row.getString("path"))
                             if (file != null) runCatching {
                                 val snapshot=TagDiagnosticId3.read(file)
@@ -469,20 +467,6 @@ internal object TagAuditLiveLibrary {
                                     if(testOnly && snapshot.version==4) row.put("testWriteProof",TagApplyPolicy.proof(file.path,snapshot.bytes))
                                 }
                             }
-                        }
-                        if (chronology) {
-                            row.put("added", cursor.getLong(added))
-                            // Optional, read-only timestamp from an accessible local file.
-                            // Never resolve content-provider paths or modify file times.
-                            val path = row.getString("path")
-                            val local = if (path.startsWith("/")) path else
-                                if (path.startsWith("file://")) android.net.Uri.parse(path).path else null
-                            val modified = local?.let { name ->
-                                runCatching {
-                                    java.io.File(name).takeIf { it.isFile }?.lastModified()
-                                }.getOrNull()
-                            }
-                            row.put("modified", modified ?: 0L)
                         }
                         append(row.toString())
                     }
