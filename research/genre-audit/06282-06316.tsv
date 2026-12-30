@@ -10,12 +10,12 @@
 6291	set	Disco	Einzelbesprechung beschreibt den Disco-Beat des Schlussstücks.	https://static1.squarespace.com/static/51b18208e4b07a940e1b9dcd/t/56b9216f40261d38c26e9916/1454973326276/MJ101OTW.pdf#page=17
 6292	set	Spoken Word	Katalog bezeichnet den ersten Jones-Beitrag als Voice-over und Interview.	https://audiomack.com/michael-jackson/song/voice-over-intro-quincy-jones-interview-1-quincy-jones-interview-1
 6293	set	Spoken Word	Separates 13-sekündiges Voice-over vor der ersten Demo.	https://www.chartsurfer.de/artist/michael-jackson/off-the-wall-album_frnuee.html
-6294	open		Demo von 1978 mit eigener Laufzeit bestätigt, Genre der Endfassung nicht übertragen.	https://musicbrainz.org/work/a6c7b8ad-6a65-3e76-932c-e74c920dea6e
+6294	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=LMkH00p_Whs
 6295	set	Spoken Word	Zweites Jones-Interview mit gesprochener Einleitung dokumentiert.	https://audiomack.com/michael-jackson/song/voice-over-intro-quincy-jones-interview-2quincy-jones-interview-2-voice-ove
 6296	set	Spoken Word	Separates zehnsekündiges Voice-over vor der zweiten Demo.	https://www.chartsurfer.de/artist/michael-jackson/off-the-wall-album_frnuee.html
-6297	open		Künstlerupload bestätigt die Demo von 1978, keine eigene Stileinordnung.	https://www.youtube.com/watch?v=8PgjG6SN0gw
+6297	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=8PgjG6SN0gw
 6298	set	Spoken Word	Credits nennen Quincy Jones als Sprecher des dritten Interviews.	https://www.chartsurfer.de/artist/michael-jackson/the-collection-album_frnuuh.html
-6299	open		Interview mit Temperton auffindbar, Treffer zur Thriller-Ausgabe nicht eindeutig zuordenbar.	https://invocation.co/tracks/track/voice-over-intro-rod-temperton-interview-1/credits
+6299	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://invocation.co/tracks/track/voice-over-intro-rod-temperton-interview-1/credits
 6300	set	Spoken Word	Titelliste bestätigt viertes Jones-Interview mit Voice-over als Spur 19.	https://www.youtube.com/watch?v=yEdyrq-Rffc
 6301	keep	trance	Beatport führt Tiëstos Original Mix als Trance mit Unterkategorie Progressive Trance.	https://www.beatport.com/track/ten-seconds-before-sunrise/18141223
 6302	set	Dance-Pop	Songartikel klassifiziert das Duett mit Janet Jackson als Dance-Pop.	https://en.wikipedia.org/wiki/Scream_%28Michael_Jackson_and_Janet_Jackson_song%29
@@ -30,6 +30,6 @@
 6311	set	Orchestral Pop	Artikel zum Jackson-Filmtitel nennt Orchestral Pop.	https://en.wikipedia.org/wiki/Childhood_%28Michael_Jackson_song%29
 6312	set	Funk Rock	Songartikel klassifiziert das Stück als Funk Rock.	https://en.wikipedia.org/wiki/Tabloid_Junkie
 6313	keep	Pop	Audiomack nennt Pop direkt für diese Aufnahme.	https://audiomack.com/michael-jackson/song/2-bad
-6314	open		Künstlerupload bestätigt den Titel, Albumkategorien und Groove Armada ausgeschlossen.	https://www.youtube.com/watch?v=Z_dznlX3EAA
-6315	open		Rezension beschreibt Ballade mit Operneinleitung, keine eindeutige Genreangabe.	https://www.worldradiohistory.com/Archive-All-Music/Billboard/90s/1995/BB-1995-05-20.pdf#page=14
+6314	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=Z_dznlX3EAA
+6315	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.allmusic.com/song/little-susie-mt0011960476
 6316	keep	Pop	Audiomack klassifiziert die Jackson-Version einzeln als Pop.	https://audiomack.com/michael-jackson/song/smile
