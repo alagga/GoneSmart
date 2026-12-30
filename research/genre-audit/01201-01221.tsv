@@ -9,13 +9,13 @@
 1209	set	Chanson	Langer Titel, getrennt vom späteren Kurznamensvetter	https://catalogue.bnf.fr/ark%3A/12148/cb43700008v
 1210	set	Chanson	Zehnter Studiotitel	https://catalogue.bnf.fr/ark%3A/12148/cb43700008v
 1211	set	Chanson	Letzter Titel vor der Remixfassung	https://catalogue.bnf.fr/ark%3A/12148/cb43700008v
-1212	open		Remix als eigene Aufnahme bestätigt, kein belastbarer Genrebeleg	https://open.spotify.com/intl-tr/track/2MhjuYgOt98gRQW6Wjes8v
+1212	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.lyricdown.com/lrc/manu-chao-j-ai-besoin-de-la-lune-remix-9378995
 1213	set	Chanson	Regulärer Titel nach der Remixfassung	https://fr.wikipedia.org/wiki/Sib%C3%A9rie_m%27%C3%A9tait_cont%C3%A9ee
 1214	set	Chanson	Französischer Albumtitel im Chanson-Kontext	https://fr.wikipedia.org/wiki/Sib%C3%A9rie_m%27%C3%A9tait_cont%C3%A9ee
-1215	open		Gastfassung nicht eindeutig zwischen Chanson und Reggae einzuordnen	https://de.wikipedia.org/wiki/Sib%C3%A9rie_m%E2%80%99%C3%A9tait_cont%C3%A9ee
+1215	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.cede.ch/fr/music-francais-bestsellers-200501-month/manu-chao-and-wozniak-siberie-m-etait-conteee-100567494
 1216	set	Chanson	Sechzehnter Titel des französischen Albums	https://fr.wikipedia.org/wiki/Sib%C3%A9rie_m%27%C3%A9tait_cont%C3%A9ee
 1217	set	Chanson	Kurztitel, getrennt von der früheren Aufnahme auf derselben Platte	https://fr.wikipedia.org/wiki/Sib%C3%A9rie_m%27%C3%A9tait_cont%C3%A9ee
-1218	open		Versteckter Bonustitel, Alias kein Beleg für Grunge	https://eastereggs.svensoltmann.de/cds/die-arzte-jazz-ist-anders.html
-1219	open		Tanzstück mit DAF-Verweis, Punk Rock nicht bestätigt	https://www.daeof.de/prawda/prawda1666.pdf#page=27
+1218	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.qobuz.com/de-de/album/jazz-ist-anders-die-arzte/og0ygnhbqgtlb
+1219	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://open.spotify.com/track/1qVvYZZH17kR4Z3F97rod8
 1220	set	Reggae	Band nennt Reggae ausdrücklich für den zweiten regulären Bonustitel	https://www.daeof.de/prawda/prawda1666.pdf#page=27
-1221	open		Klavierreferenz allein reicht nicht für eine Zuordnung	https://www.daeof.de/prawda/prawda1666.pdf#page=27
+1221	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.die-aerzte-archiv.de/die-aerzte/songtexte/song/wir-sind-die-lustigsten.html
