@@ -1,0 +1,20 @@
+name: Withdraw superseded GoneSmart 0.6.0 build 51
+on:
+  push:
+    branches: ['integration/feature-testing']
+    paths: ['.github/workflows/correct-060.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'alagga/GoneSmart' && github.event.before == 'dc2dfce5e4923b272dbd38abc153858e5d408e60' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Withdraw only the original release, retaining source tag until replacement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/alagga/GoneSmart/releases/tags/v0.6.0 --jq .id)" = 504612054
+          test "$(gh api repos/alagga/GoneSmart/git/ref/tags/v0.6.0 --jq .object.sha)" = "d8b764b2d3291d7e53cd171f8da68295263770eb"
+          gh api --method DELETE repos/alagga/GoneSmart/releases/504612054
