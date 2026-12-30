@@ -1,0 +1,22 @@
+name: Dispatch verified 0.6.0 release
+on:
+  push:
+    branches: ['integration/feature-testing']
+    paths: ['.github/workflows/dispatch-060.yml']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  dispatch:
+    if: github.repository == 'alagga/GoneSmart' && github.event.before == '0a17811d165cbd70ec4db989400d9ec2bb88b17a' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm main and dispatch existing stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          test "$(gh api repos/alagga/GoneSmart/commits/main --jq .sha)" = "4e6d4f7d958cd132d1281c63cde1e8b07d367d35"
+          test "$(gh api repos/alagga/GoneSmart/actions/runs/52854678364 --jq '.head_sha + ":" + .conclusion')" = "4e6d4f7d958cd132d1281c63cde1e8b07d367d35:success"
+          test "$(gh api repos/alagga/GoneSmart/git/matching-refs/tags/v0.6.0 --jq 'length')" = 0
+          gh workflow run release.yml --repo alagga/GoneSmart --ref main -f prerelease=false
