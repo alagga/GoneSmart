@@ -1,27 +1,27 @@
 3440	set	House	Release coverage explicitly identifies electronic house on the album track. Club remix excluded.	https://www.broadwayworld.com/bwwmusic/article/Above-Beyond-Debuts-Second-Artist-Album-Group-Therapy-20110606
-3441	open		Original mix identified on Bandcamp. Same-title Beatport hits refer to other artists.	https://aboveandbeyond.bandcamp.com/track/eternal-original-mix
+3441	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://aboveandbeyond.bandcamp.com/album/group-therapy
 3442	set	Orchestral	Review describes the original opening instrumental as orchestral piano music.	https://www.broadwayworld.com/bwwmusic/article/Above-Beyond-Debuts-Second-Artist-Album-Group-Therapy-20110606
-3443	open		Original mix confirmed. M.O.S. remix excluded. Primary genre uncertain.	https://aboveandbeyond.bandcamp.com/track/prelude-original-mix
+3443	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://audiomack.com/above-beyond-pres-oceanlab/song/prelude-original-mix
 3444	set	trance	AllMusic specifically describes the original vocal track as dream trance.	https://www.allmusic.com/album/group-therapy-mw0002138883
-3445	open		Bedford Original Mix matched. Insufficient track-specific genre evidence.	https://www.youtube.com/watch?v=TDUQfchvAcQ
+3445	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=TDUQfchvAcQ
 3446	set	trance	AllMusic explicitly identifies a dream trance arrangement on this album cut.	https://www.allmusic.com/album/group-therapy-mw0002138883
 3447	set	Dance	Review describes a Balearic club track on Group Therapy. Acoustic release excluded.	https://www.allmusic.com/album/group-therapy-mw0002138883
-3448	open		Bedford album original located. Dance / Pop listings may refer to a separate acoustic release.	https://aboveandbeyond.bandcamp.com/track/thing-called-love-original-mix
+3448	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/t/5059190?currency=EUR
 3449	set	Acid House	AllMusic identifies acid house beats specifically on this track.	https://www.allmusic.com/album/group-therapy-mw0002138883
-3450	open		Bandcamp confirms Original Mix. Acoustic and remixed listings excluded.	https://aboveandbeyond.bandcamp.com/track/love-is-not-enough-original-mix
-3451	open		Johnston Original Mix identified. Primary genre still unclear.	https://aboveandbeyond.bandcamp.com/track/only-a-few-things-original-mix
+3450	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://anjunabeats.com/us/products/80187-group-therapy
+3451	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=MrGJRTb2XOY
 3452	set	Dance	Review identifies this album cut as a Balearic club track.	https://www.allmusic.com/album/group-therapy-mw0002138883
-3453	open		Original Johnston vocal version located. Same-title acoustic listing unresolved.	https://www.youtube.com/watch?v=FpH_kQtp5kc
+3453	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/you-got-to-go-original-mix/5059188
 3454	keep	Pop-punk	Review specifically describes the opener as catchy pop-punk.	https://www.gigwise.com/reviews/4147/simple-plan---still-not-getting-any%E2%80%A6-lavaatlantic-records-released-280205/
 3455	keep	Pop-punk	Review identifies the second track as pop-punk.	https://www.gigwise.com/reviews/4147/simple-plan---still-not-getting-any%E2%80%A6-lavaatlantic-records-released-280205/
-3456	open		Review singles out the slower third track without establishing its genre.	https://www.gigwise.com/reviews/4147/simple-plan---still-not-getting-any%E2%80%A6-lavaatlantic-records-released-280205/
-3457	open		Review discusses the song's lyrics. Genre attribution remains album-level.	https://www.musicomh.com/reviews/albums/simple-plan-still-not-getting-any
-3458	open		Song commentary concerns anthem writing. Style unresolved.	https://www.gigwise.com/reviews/4147/simple-plan---still-not-getting-any%E2%80%A6-lavaatlantic-records-released-280205/
-3459	open		Review identifies singalong choruses without settling track genre.	https://www.phase9.tv/simpleplan-stillnotgettingany-a/
-3460	open		Review notes nu metal electronics. Primary genre unclear.	https://www.phase9.tv/simpleplan-stillnotgettingany-a/
+3456	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/perfect-world/26449477
+3457	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://lyricsweb.com/song/simple-plan/simple-plan-thank-you
+3458	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/me-against-the-world/26449474
+3459	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/crazy/26449470
+3460	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/jump/26449471
 3461	set	Pop Rock	Review specifically identifies this recording as a pop rock ballad.	https://www.gigwise.com/reviews/4147/simple-plan---still-not-getting-any%E2%80%A6-lavaatlantic-records-released-280205/
 3462	set	Pop Rock	Review describes this guitar-led ballad as pop rock.	https://www.gigwise.com/reviews/4147/simple-plan---still-not-getting-any%E2%80%A6-lavaatlantic-records-released-280205/
-3463	open		String flourishes documented for the studio track. Genre uncertain.	https://www.phase9.tv/simpleplan-stillnotgettingany-a/
+3463	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.wikidata.org/wiki/Q110690875
 3464	set	Pop Rock	Review identifies the studio closer as a pop rock ballad.	https://www.gigwise.com/reviews/4147/simple-plan---still-not-getting-any%E2%80%A6-lavaatlantic-records-released-280205/
-3465	open		Japanese bonus live performance confirmed. Studio single classification excluded.	https://eil.com/shop/moreinfo.asp?catalogid=305890
+3465	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=UyTbAcHKrkk
 3466	set	Pop	1991 single catalogue specifies Pop, corroborated by the album track's dance listing.	https://www.musik-sammler.de/release/pur-lena-single-cd-395940/
