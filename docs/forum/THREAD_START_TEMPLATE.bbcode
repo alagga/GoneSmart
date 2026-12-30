@@ -17,14 +17,16 @@ I'll keep this first post updated and use the thread replies for future releases
 
 [b]What is GoneSmart?[/b]
 
-GoneSmart keeps GMMP as the actual music player and adds extra functionality around it. Smart Auto-DJ combines relationships from your own normal GMMP playlists with ListenBrainz and Last.fm, then matches recommendations against music that already exists in your local GMMP library. Your complete music library is not uploaded to those services.
+GoneSmart keeps GMMP as the actual music player and adds extra functionality around it. Smart Auto-DJ can build mixes entirely on your device. Optional online providers use track information for recommendations. The QoL tab also includes local MP3 library tools.
 
 
 [b]Main features[/b]
 
 [b]Smart Auto-DJ[/b]
 • Session-aware recommendations based on the current and recently selected tracks
-• Local Playlist Affinity + ListenBrainz + Last.fm
+• Local Audio uses an on-device AI model after a one-time download and scan
+• Local playlists, albums, folders, metadata and listening habits
+• Optional ListenBrainz, Last.fm and ReccoBeats with a source comparison tool
 • Smart defaults plus optional Custom provider controls
 • Controlled variety, improved remix/genre matching and asynchronous recommendation caching
 • Only selects music that exists in your GMMP library
@@ -47,6 +49,13 @@ GoneSmart keeps GMMP as the actual music player and adds extra functionality aro
 • Flip the current queue
 • Play normal playlists or Smart Playlists from last track to first
 • Track Auto-DJ – start a new Smart Auto-DJ session directly from an individual song
+
+[b]Library tools[/b]
+• ID3 Tag Checker for titles, credits, albums and years
+• Genre Checker for duplicate styles, separators and missing genres
+• Local scans, optional new-import rules, AI file exchange and searchable undo history
+• Read-only Date Added Reconstruction preview
+• Back up your music separately. Tag backups contain private paths and history, not audio.
 
 [b]GMMP Wrapped[/b]
 • Local all-time, monthly and yearly listening recaps when data is available
@@ -85,16 +94,14 @@ If you run into something that looks like a GMMP bug, please disable GoneSmart f
 GoneSmart integrates with GMMP internals, so a future GMMP update can temporarily break compatibility. I recommend disabling automatic Play Store updates for GMMP and checking the tested GMMP version here or on GitHub before updating manually. GoneSmart also warns when it detects a different GMMP version.
 
 
-[b]What's new in 0.5.1[/b]
+[b]What's new in {{VERSION}}[/b]
 
-GMMP Wrapped, a new QoL tab and more consistent companion-app controls. This is a focused follow-up to v0.5.0.
+Build offline mixes by sound, compare recommendation sources and clean up your MP3 library. Fully restart GMMP after installing the update.
 
 [b]What's next[/b]
 
-Library metadata tools: ID3 and genre checks and Date Added Reconstruction (in development).
-Local Folder Affinity: exploring local music folder structure as an additional Smart Auto-DJ recommendation signal.
 Smart Playlist Affinity: exploring optional Smart Playlist-based recommendations.
-These ideas are not included in the current release.
+This idea is still under consideration.
 
 
 [b]Feedback & bug reports[/b]

@@ -26,22 +26,18 @@
 
 ---
 
-> [!IMPORTANT]
-> **Last.fm access is limited.** Smart DJ works without Last.fm. If the service reports error 33, the API key owner needs Pro. [Last.fm announcement](https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188).
-
----
-
 ## What is GoneSmart?
 
-GoneSmart is a **libxposed module and companion app for [GoneMAD Music Player](https://gonemadmusicplayer.blogspot.com/)**. It extends GMMP in three main areas:
+GoneSmart is a **libxposed module and companion app for [GoneMAD Music Player](https://gonemadmusicplayer.blogspot.com/)**. It extends GMMP in four main areas:
 
 - **Smart Auto-DJ** — session-aware music recommendations that are matched against the tracks you already keep in your local GMMP library.
+- **Library tools** — review and edit MP3 tags and genres, check new imports and restore earlier values.
 - **Audio Profiles** — optional per-output GMMP Equalizer and Effects overrides for Bluetooth devices, with the normal no-Bluetooth GMMP state kept as Standard.
 - **UI and workflow extensions** — optional playlist, Smart-Playlist and playback tools that add capabilities such as folders, multi-selection, Playlist Link, Queue Flip and Track Auto-DJ.
 
 The goal is to keep **GMMP as the player** while adding focused features around it. GoneSmart does not replace GMMP's library or playback engine.
 
-**Coming in v0.6** — Find similar songs in your own library by sound, tags and listening habits. Compare sources and see which ones find music you own.
+**New in v0.6.0** — Find similar songs by sound with an on-device AI model and review your library in two local tag checkers. [Release notes](RELEASE_NOTES.md)
 
 The matching system is especially tuned for electronic-music libraries, where Original / Radio Edit / Extended Mix / Club Mix / Remix variants, featured artists, aliases and inconsistent release naming are common. GoneSmart is not limited to electronic music, though, and feedback from other genres is welcome.
 
@@ -102,6 +98,9 @@ This section is the short overview. Each major feature links directly to a more 
 | Playlist Link | Use a normal playlist as a live source inside a Smart Playlist |
 | Flip queue / Play flipped | Reverse the current queue or play a Playlist / Smart Playlist from end to start |
 | Track Auto-DJ | Start a fresh Smart Auto-DJ session directly from an individual song |
+| ID3 Tag Checker | Review titles, credits, albums and years. Search old values and undo selected changes. |
+| Genre Checker | Clean up genre labels, preserve custom styles and check new imports. |
+| Date Added Reconstruction | Preview possible dates for older imports without writing them. |
 | Audio Profiles | Remember Equalizer and Effects overrides per Bluetooth output and restore Standard automatically |
 | GMMP-style UI | Added actions follow GMMP's active look, theme and available native wording where possible |
 | Independent controls | UI extensions can be enabled separately from the normal Smart Auto-DJ settings |
@@ -280,6 +279,12 @@ Bluetooth profiles can override the Equalizer, including GMMP presets, PRE and t
 
 See [docs/AUDIO_PROFILES.md](docs/AUDIO_PROFILES.md) for behavior, controls and known route limitations.
 
+### Library tools
+
+Open **QoL** and choose **ID3 Tag Checker** or **Genre Checker**. A scan is local and leaves files untouched. Inspect the old and new values before confirming **Set tags** on eligible MP3s. Swipe left to ignore a suggestion. Use **Undo history** to search previous values and restore selected fields.
+
+**New imports** is optional in each checker. **AI check** lets you export metadata to a service of your choice. Keep your own audio backup. See the [checker guide](docs/FAQ.md#id3-tag-checker-and-genre-checker) for file formats, privacy, automation and recovery.
+
 ### GMMP Wrapped
 
 Open **QoL → GMMP Wrapped** to explore your local listening history. See favorite songs, artists, albums and genres, total plays, estimated minutes and Music Age when release-year coverage supports it. Pick from four Standard and three Parody designs, swipe through the story and share individual cards as images. All-time uses cumulative GMMP counters; monthly and yearly recaps use available snapshots. Incomplete periods are marked, and plays before the first usable baseline cannot be reconstructed.
@@ -364,7 +369,7 @@ No. Provider requests use the seed metadata needed to find similar music. Matchi
 GoneSmart conditionally expands to bounded artist-level provider evidence. A partial smart pool is valid; native fallback is used according to the configured zero-suitable-track policy.
 
 **Does changing a setting require restarting GMMP?**
-Normally no. Most settings apply live. Restarting GMMP is mainly useful after module updates or for troubleshooting.
+Most settings apply live. Fully restart GMMP after updating the module.
 
 **Does GoneSmart work offline?**
 Yes. All local sources work offline after setup. Local Audio needs a one-time model download.
@@ -387,9 +392,13 @@ More detail: [docs/FAQ.md](docs/FAQ.md).
 
 ## Roadmap
 
+### 0.6.0
+
+Local Audio, offline Smart DJ sources, ReccoBeats and library tools. See the [release notes](RELEASE_NOTES.md).
+
 ### 0.5.1
 
-GMMP Wrapped, the new Quality of Life tab and consistent companion controls. See [release notes](RELEASE_NOTES.md).
+GMMP Wrapped, the new Quality of Life tab and consistent companion controls. See [v0.5.1 notes](https://github.com/alagga/GoneSmart/releases/tag/v0.5.1).
 
 ### 0.5.0
 
@@ -397,7 +406,6 @@ A major stability and usability update: faster asynchronous Auto-DJ, more reliab
 
 ### Outlook
 
-- **Library metadata tools** — ID3 and genre checks, and Date Added Reconstruction (in development).
 - **Smart Playlist Affinity** — explore optional Smart Playlist-based recommendations.
 - Evaluate additional recommendation sources and continue improving semantic GMMP compatibility.
 

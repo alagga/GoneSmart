@@ -50,7 +50,10 @@ internal object ModuleRevisionCheck {
     fun consume(intent: Intent): Boolean {
         val request = pending ?: return false
         if (!TagAuditTransferPolicy.matches(request.token,intent.getStringExtra("nonce"))) return false
-        if (intent.getBooleanExtra("ack", false) && intent.getBooleanExtra(ONLY, false)) {
+        if (intent.getBooleanExtra("ack",false) &&
+            (intent.getBooleanExtra(ONLY,false) ||
+                (intent.getStringExtra("command")==LEGACY_COMMAND &&
+                    intent.getStringExtra("payloadHash")==TagTestTransaction.hash(EMPTY.toByteArray())))) {
             val loaded = intent.getStringExtra("moduleRevision")
             main.post { request.complete(loaded) }
         }

@@ -42,7 +42,12 @@ Reference implementation: `MainActivity.kt`. Retain the agreed visual language a
 - **Cards:** broad dark `COLOR_SURFACE` cards with **24 dp corner radius**, no exaggerated shadow/stroke. Clear hierarchy, not a dense developer preference screen. Text labels remain off-white; explanatory descriptions are subdued but readable. Existing info-card heading 17 sp bold and body 14 sp.
 - **Buttons (shared compact standard, 2026-11-30):** use `CompanionActionButtons.kt` for all companion action/selector/tab controls. The former 58 dp primary / 54 dp secondary heights and 24 dp button radius are superseded; card radii are unchanged.
 - **Status:** show honest Xposed/GMMP compatibility, GoneSmart readiness, updates and the actionable **Open GMMP**, **Restart GMMP**, **Add to Obtainium**, **Check for updates** and **GitHub releases** links. No manual "Apply" requirement for ordinary live settings.
+- **Loaded build:** on Home, compare the live injected Git revision against the installed companion. Reuse the wrapping player row, aggregate health and existing Restart GMMP action. Show the restart instruction in red only for a confirmed mismatch. Unanswered or indeterminate checks for a running player stay amber. Discard replies when leaving Home. Never start, stop or restart playback to check status. A mismatch goes to Logcat once per transition. The transient status already appears on Home, so it needs no persistent event in Logs. Companion-only English wording, no new translations required. Device acceptance pending for an update during playback, returning after restart and large fonts.
 - **Home stays general.** The maintainer explicitly asked not to overload Home with Smart-DJ tuning. Home is for module/player status, updates, feature overview and global live-settings guidance. Smart-DJ-specific controls and explanations belong on **Smart DJ**; GMMP UI tweaks belong on **UI**; listening recaps belong on **QoL**; event history belongs on **Logs**; user-facing feature details/FAQs belong on **Help**.
+
+### Smart DJ detail pages
+
+Local Audio and Test recommendation sources use the same 64 dp Material toolbar, arrow, system Back behavior and 24 dp body inset as the library tools. Hide the main header and bottom navigation while either detail page is open. Back restores the original Smart DJ page and scroll position. The Local Audio row uses the same trailing chevron as Wrapped. Its status stays visible on Smart DJ. Use a single Local Audio page with the switch and a compact Music folders status row above scanning. Folder grants open in a dialog. Use the shared category controls for the statistics period, with 32 dp visible pills inside touch targets of at least 48 dp. Keep Test recommendation sources after both provider groups and immediately before Provider statistics. Device checks remain pending for narrow screens, large text and rotation.
 
 ### 3.0. Shared companion button contract (mandatory)
 
@@ -202,6 +207,14 @@ The maintainer accepted the current design on 2026-12-06. The setup has a 170 dp
 Top 5 genre starts visible in each session and can be toggled directly or via the top-right hint; its standalone page stays present. Standard has 12 pages plus optional Music Age; Parody has one additional offline-joke page. All three Parody identities use original geometry and typography, not brand logos. Not Apple Music summary uses two content-aligned glass panels; Music Age uses a single content-aligned panel with no crossing ribbon.
 
 Music Age is left-aligned like other statistics; exactly one small free-standing era symbol sits to the right of the age and fades in. No boxed icon, media timeline, cover or morph. The main age remains the focal point. All seven themes share this layout and final export. See [GMMP_WRAPPED.md](GMMP_WRAPPED.md) and [GMMP_WRAPPED_HISTORY.md](GMMP_WRAPPED_HISTORY.md) for current behavior and superseded designs respectively. Full device/font-scale and accessibility verification remains separate from the maintainer's accepted visual baseline.
+
+### History navigation
+
+Keep history, batch browsing and search in one full-screen tool. Keep the query and field control visible above the list. Use the same row styling for browsing and searching, text and color for status, and a separate confirmation for writes. Back clears filters before leaving a batch.
+
+### Companion dialogs
+
+Use `CompanionDialogBuilder` for all companion AppCompat alerts, including those created before `show()`. Use one dark SURFACE window with a single outer radius, theme margins, 24 dp inset hairlines and wrapping text. Keep list rows flat and at least 48 dp high. Draw inset separators only between adjacent menu or dialog list entries. Never draw a line above the first or below the last entry, including in bottom padding, above actions or during overscroll. Empty and single-item lists have no separators. Use the shared dialog divider for action menus, choice lists and adapter-backed lists. Check wrapped labels and scroll to both ends. Use the shared history rows with trailing chevrons for drill-down lists, text plus color for states and standard selection controls for choices. No tiled rounded cards against gray dialog chrome. Preserve Back, Cancel, keyboard focus, disabled controls and long labels. Check compact screens and large font sizes. Full-screen tools and stories keep their own layout. System pickers and GMMP-owned dialogs keep their host theme.
 
 ## Smart DJ sources
 

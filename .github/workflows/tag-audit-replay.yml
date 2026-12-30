@@ -1,0 +1,36 @@
+name: Tag audit replay sources
+on:
+  push:
+    branches: ['feature/id3-tag-checker']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay-sources:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Package exact current and previous policy sources
+        env:
+          PREVIOUS: ${{ github.event.before }}
+        run: |
+          mkdir -p replay-source/current replay-source/baseline
+          for file in app/src/main/java/io/github/alagga/gonesmart/MetadataTextRules.kt app/src/main/java/io/github/alagga/gonesmart/TagAuditArtistEvidence.kt app/src/main/java/io/github/alagga/gonesmart/TagAuditCreditRules.kt app/src/main/java/io/github/alagga/gonesmart/TagAuditGenrePolicy.kt app/src/main/java/io/github/alagga/gonesmart/TagAuditImportPolicy.kt app/src/main/java/io/github/alagga/gonesmart/TagAuditPolicy.kt app/src/main/java/io/github/alagga/gonesmart/TagAuditRecordingEvidence.kt app/src/main/java/io/github/alagga/gonesmart/TagAuditRemixRules.kt app/src/main/java/io/github/alagga/gonesmart/TagAuditTextCleanup.kt app/src/main/java/io/github/alagga/gonesmart/TagReviewPolicy.kt app/src/main/java/io/github/alagga/gonesmart/GenreOnlinePolicy.kt app/src/main/java/io/github/alagga/gonesmart/ExternalGenrePolicy.kt app/src/main/java/io/github/alagga/gonesmart/LastFmClient.kt; do
+            mkdir -p "replay-source/current/$(dirname "$file")" "replay-source/baseline/$(dirname "$file")"
+            cp "$file" "replay-source/current/$file"
+            if [ -n "$PREVIOUS" ] && git cat-file -e "$PREVIOUS:$file" 2>/dev/null; then
+              git show "$PREVIOUS:$file" > "replay-source/baseline/$file"
+            else
+              cp "$file" "replay-source/baseline/$file"
+            fi
+          done
+          cp scripts/replay_tag_audit.py scripts/TagAuditReplay.kt replay-source/
+          git rev-parse HEAD > replay-source/current/revision.txt
+          printf '%s\n' "$PREVIOUS" > replay-source/baseline/revision.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tag-audit-replay-sources
+          path: replay-source/
+          retention-days: 7

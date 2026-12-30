@@ -2,7 +2,7 @@
 
 **Purpose:** Canonical entry point for assistants and contributors. Read this file before changing code, then inspect the relevant source, current branch head, compatibility docs and exact-head CI.
 
-**Last consolidated:** 2026-12-07 (v0.5.1 release audit). **Release line:** 0.5.1 (Wrapped-only release preparation). **Accepted GMMP target:** 4.2.1. **Integration status:** the maintainer accepts the combined async Auto-DJ, Bluetooth Audio Profiles and native folder UI behavior for stable release preparation. Exact-head feature CI, reviewed integration to main, exact merged-main CI and signed publication remain separate gates. See `docs/RELEASE_050_STABLE_AUDIT.md` for current evidence and limitations.
+**Release preparation:** v0.6.0, versionCode 51, target GMMP 4.2.1. The published baseline remains v0.5.1 until publication. See [release audit](docs/RELEASE_060_AUDIT.md) and [checker audit](docs/CHECKER_AUDIT_060.md). The older Wrapped-only scope is historical.
 
 **2026-10-18 Bluetooth Audio Profiles RC follow-up:** The maintainer device-accepted address-backed identification of two same-name Esinkin receivers and explicit deletion of saved/legacy duplicate Bluetooth profiles on `fix/audio-profiles-device-identity`. The implementation head `6aa7a92` passed Build #1426. Treat this as historical acceptance evidence and preserve the behavior integrated into v0.5.0. See `docs/AUDIO_PROFILES_COMPLETION.md` for evidence and acceptance details.
 
@@ -10,14 +10,53 @@
 
 - Current explicit maintainer instructions override this file.
 - Communicate with the maintainer in **German**. Public repository documentation and the companion UI remain English.
+- **User-facing copy:** write settings, descriptions, dialogs, status messages and Help for the end user. Explain what a feature does, when it is useful and what changing a setting means in concise, plain language. Do not expose implementation details (internal hooks, request scheduling, scoring internals, storage/cache architecture or compatibility probes) unless the user needs them for an informed choice or a diagnostic action. Put developer detail in Logcat and technical documentation. Keep actual user controls, default values, limitations and actionable error guidance clear. Review new or changed UI copy during every feature audit; preserve GMMP localization rules.
 - Work from the actual GitHub repository; never reconstruct current code from chat snippets alone.
 - Check the current branch head before editing and do not overwrite commits that appeared during the task.
 - **Do not create temporary branches unless the maintainer explicitly asks for one.** Work on the active feature branch. If one-off CI/helper infrastructure is unavoidable, remove it in the same task and leave no release-tree residue.
 - Minimize device-test rounds. Mine existing logs fully, add host tests and bundle related fixes instead of shipping one probe APK per hypothesis.
 - After code changes, the branch is not green until the normal Build workflow succeeds on the **exact head**: unit tests, Debug APK, unsigned Release smoke test and Debug APK upload.
 - Do not merge to `main`, tag or publish a release unless explicitly requested.
+- Deliver only the newest exact-head successful Debug APK, as an actual APK attachment (not ZIP or an older build). Verify full normal Build before delivery.
+
+### Parallel feature development and combined device testing
+
+- `feature/gmmp-wrapped-snapshots`: Wrapped-only work.
+- `feature/id3-tag-checker`: tag audit and its shared metadata improvements; based on Wrapped for the QoL entry point.
+- `feature/smart-autodj-local-affinity`: Local Affinity and match-history work.
+- `integration/feature-testing`: combined device-test APK. Merge updated feature heads into it with real merge commits; do not merge it back into individual feature branches or main wholesale without explicit maintainer approval. Feature changes belong on the corresponding feature branch; integration-only conflict resolutions and CI wiring belong here. Use normal exact-head Build gates.
+
+### Continuous integration of feature work (maintainer request, 2026-12-02)
+
+- After **every new feature-branch commit**, merge that feature head into
+  `integration/feature-testing` with a real, non-squashed merge commit.
+  Preserve the integration branch's other changes and the shared companion
+  UI factory; resolve conflicting files by retaining both feature behaviors
+  and integration UI conventions. Never replace the integration tree with a
+  single feature branch, and do not merge integration into individual branches.
+- Run the normal **exact-head Build on the merged integration branch**
+  (unit tests, debug APK, unsigned release smoke and debug APK artifact).
+  Verify that the run SHA equals the current integration head, inspect
+  failures, and deliver **only that successful integration APK as an APK,
+  not a ZIP or old artifact**. If CI has not run, is blocked, or fails,
+  explicitly report that and do not pretend a valid APK exists. Keep the
+  feature branch separate, and never merge to `main` without request.
+- This is a per-edit workflow for future GoneSmart work, not an unattended
+  background monitor. Document relevant status in feature handoff docs.
+
+### Music-library maintenance continuation
+
+Before working on the ID3 Tag Checker, shared metadata normalization or Date Added Reconstruction, read [the durable implementation contract and open-task checklist](docs/LIBRARY_MAINTENANCE_HANDOFF.md) together with [ID3 Tag Checker](docs/ID3_TAG_CHECKER.md) and [Date Added Reconstruction](docs/DATE_ADDED_RECONSTRUCTION.md). Keep the handoff current when requirements or implementation status change. Preview is not write authority; no Apply without verified native writer and durable undo.
+
+For ID3 name recognition, use the live GMMP artist and album-artist relations plus bounded local recording/credit evidence. Never ship a hardcoded whitelist or alias list of individual performers or groups. Unknown compounds remain review when the catalogue cannot establish their identity. Run the actual production-policy JVM replay against identical private export inputs, inspect changed Safe proposals and regressions before build, and never commit the private catalogue.
+
+### Companion dialogs
+
+Use `CompanionDialogBuilder` for all companion AppCompat alerts, including those created before `show()`. Use one dark SURFACE window with a single outer radius, theme margins, 24 dp inset hairlines and wrapping text. Keep list rows flat and at least 48 dp high. Draw inset separators only between adjacent menu or dialog list entries. Never draw a line above the first or below the last entry, including in bottom padding, above actions or during overscroll. Empty and single-item lists have no separators. Use the shared dialog divider for action menus, choice lists and adapter-backed lists. Check wrapped labels and scroll to both ends. Use the shared history rows with trailing chevrons for drill-down lists, text plus color for states and standard selection controls for choices. No tiled rounded cards against gray dialog chrome. Preserve Back, Cancel, keyboard focus, disabled controls and long labels. Check compact screens and large font sizes. Full-screen tools and stories keep their own layout. System pickers and GMMP-owned dialogs keep their host theme.
 
 ### Mandatory companion UI consistency
+
+- Companion activities are portrait-only (manifest); do not introduce landscape-specific layouts. GMMP itself remains unrestricted. For library scans use exact determinate progress whenever the count is available; preserve the unknown-count fallback. Use explicit bounded result exports, never per-track routine log spam.
 
 Before implementing or changing any companion screen, read [DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and inspect the current shared `CompanionActionButtons.kt` implementation and existing Home, Audio Profiles, Wrapped and QoL layouts. Reuse shared components, not visual approximations or copied per-screen styles. On older parallel branches without the factory, consult `integration/feature-testing` and integrate the shared component deliberately before adding UI; do not merge unrelated integration features wholesale.
 
@@ -186,7 +225,7 @@ GoneSmart has two deliberate diagnostic layers and every feature audit must revi
 Every device-debug build exposes the exact local Git revision through `BuildConfig.GIT_REVISION`; local uncommitted source is suffixed `-dirty`. Startup and feature-local Playlist Link diagnostics include that revision. Before interpreting a device failure or asking for another probe build, verify that a revision-bearing boundary reached by the captured flow matches the intended branch head. Package-filtered Logcat can miss early startup lines, so a later editor/presenter/dispatch marker is equally authoritative. An actual mismatch, or the absence of any revision marker from a boundary the flow demonstrably reached, leaves build identity unverified.
 
 - **Companion Logs tab:** bounded, copyable, high-signal support history. Record meaningful state changes, verified user actions, fallbacks/degraded states, feature-unavailable conditions and failures with enough context to identify the broad failure class. Routine per-track/per-refill success, candidate lists, reflection inventories and other hot-path detail do not belong here. Keep categories, duplicate suppression, retention, Copy/Clear behavior, Help copy and the displayed Logcat-filter guidance current as features evolve.
-- **Android Logcat:** detailed developer diagnostics. Normal logs record meaningful runtime decisions, resolver success/failure, verified mutation/rollback, Track Auto-DJ phases, provider/fallback decisions and useful latency summaries. Accepted-version normal logs use compact summaries rather than per-candidate recommendation/result dumps. Stable GoneSmart-family tags should make feature-specific filtering practical; whenever tags are added/renamed/retired, update the companion Logs/Help guidance in the same change.
+- **Android Logcat:** detailed developer diagnostics. Normal logs record meaningful runtime decisions, resolver success/failure, verified mutation/rollback, Track Auto-DJ phases, provider/fallback decisions and useful latency summaries. Accepted-version normal logs use compact summaries rather than per-candidate recommendation/result dumps. Explicitly opted-in long-term match history is a separate bounded, private diagnostic export; never write candidate details to normal logs or the support timeline, and keep capture failures independent of feature behavior. Stable GoneSmart-family tags should make feature-specific filtering practical; whenever tags are added/renamed/retired, update the companion Logs/Help guidance in the same change.
 - A "last five minutes" snapshot only requests that range from Android's bounded Logcat ring. Exports must state first/last actually observed timestamps and not claim complete coverage. Keep optional continuous recording user-initiated; retain the separate companion event timeline as a useful fallback when old Logcat messages were evicted.
 
 Broad class/method/recycler inventories and detailed candidate/result dumps are gated to unknown/failing compatibility or explicit debug boundaries. Do not hide native GMMP tags such as `w6`; remove GoneSmart-caused unnecessary work instead.
@@ -385,3 +424,7 @@ After 0.4.0, new features should start on a normal named feature branch from the
 ## 0.5.1 release isolation (2026-12-06)
 
 The maintainer accepted Wrapped and its current visual design and authorized a focused release with QoL navigation and shared companion button design. Do not merge integration/feature-testing wholesale: ID3/genre/date-added and Local Library Affinity remain in development. Preserve main history and the current download badge. Exact feature and main Build, then signed Release APK are separate gates.
+
+## Released Wrapped baseline (2026-12-13)
+
+The published v0.5.1 source is the baseline of `integration/feature-testing`. Keep experimental ID3/genre/date-added, Local Library Affinity, match history and diagnostics in integration; do not publish the combined build. The Wrapped-only branch is historical after its merge into main. Preserve branch-specific behavior on future merges and use exact-head Build.

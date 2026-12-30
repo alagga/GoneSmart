@@ -92,8 +92,8 @@ android {
         applicationId = "io.github.alagga.gonesmart"
         minSdk = 26
         targetSdk = 37
-        versionCode = 50
-        versionName = "0.5.1"
+        versionCode = 51
+        versionName = "0.6.0"
 
         testInstrumentationRunner =
             "androidx.test.runner.AndroidJUnitRunner"
@@ -154,6 +154,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.material)
     implementation("androidx.work:work-runtime:2.10.1")
+    implementation("com.google.code.gson:gson:2.13.2")
     // Keep RecyclerView aligned with the version used by the accepted GMMP
     // host runtime. Playlist ItemAnimator and Files quickNav EdgeEffectFactory
     // execute on GMMP's host-process RecyclerView implementation at runtime.

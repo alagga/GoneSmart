@@ -8,16 +8,12 @@ Includes the accepted Bluetooth Audio Profiles and recommendation-provider work 
 
 ## 0.5.1: GMMP Wrapped
 
-The QoL tab offers a local listening recap with available monthly/yearly periods and All-time, incomplete-period warnings, seven designs, Music Age and shareable still images. Maintainer accepted the device appearance on 2026-12-06. See [feature design and limitations](GMMP_WRAPPED.md). The release is gated on exact-head CI and signed publication.
+The QoL tab offers a local listening recap with available monthly/yearly periods and All-time, incomplete-period warnings, seven designs, Music Age and shareable still images. Maintainer accepted the device appearance on 2026-12-06. See [feature design and limitations](GMMP_WRAPPED.md). Released as [v0.5.1](https://github.com/alagga/GoneSmart/releases/tag/v0.5.1).
 
-## Planned for v0.6
+## 0.6.0
 
-- Discover similar songs offline by sound, tags, albums, folders and listening habits.
-- Compare sources and see which ones find matches in your library.
-
-## In development (excluded from v0.5.1)
-
-- Library metadata tools: ID3 and genre checks, and Date Added Reconstruction.
+- Find similar songs locally by sound, tags, albums, folders and listening habits. Compare recommendation sources and optionally enable ReccoBeats.
+- Edit MP3 metadata and genres in separate checkers, review new imports and restore earlier values. Preview Date Added without changing it. See the [FAQ](FAQ.md#id3-tag-checker-and-genre-checker).
 
 ## Further ideas
 - Evaluate SoundCloud as an additional recommendation provider if safe distributed-client authentication is feasible.

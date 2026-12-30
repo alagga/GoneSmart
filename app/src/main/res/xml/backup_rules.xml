@@ -7,5 +7,11 @@
         <exclude domain="database" path="audio-effnet-v1.db-wal" />
         <exclude domain="database" path="audio-effnet-v1.db-shm" />
         <exclude domain="sharedpref" path="audio-effnet-v1.xml" />
+        <exclude domain="database" path="genre_audit.db" />
+        <exclude domain="database" path="genre_audit.db-wal" />
+        <exclude domain="database" path="genre_audit.db-shm" />
+        <exclude domain="database" path="metadata_audit.db" />
+        <exclude domain="database" path="metadata_audit.db-wal" />
+        <exclude domain="database" path="metadata_audit.db-shm" />
     <exclude domain="sharedpref" path="gonesmart_diagnostics.xml" />
 </full-backup-content>

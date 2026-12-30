@@ -20,7 +20,6 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
 import com.google.android.material.appbar.MaterialToolbar
@@ -315,7 +314,7 @@ class WrappedActivity : AppCompatActivity() {
             .removeSuffix(" (incomplete)")
         val message = WrappedSnapshotPolicy.incompleteWarningMessage(period, periodName)
             ?: return
-        AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle("Incomplete listening period")
             .setMessage(message)
             .setPositiveButton("OK", null)

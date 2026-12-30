@@ -19,7 +19,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Space
 import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
 import com.google.android.material.appbar.MaterialToolbar
@@ -539,7 +538,7 @@ class AudioProfilesActivity : AppCompatActivity() {
             return
         }
 
-        AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle(field.title)
             .setItems(items) { _, which ->
                 val selected = items[which]
@@ -555,7 +554,7 @@ class AudioProfilesActivity : AppCompatActivity() {
     }
 
     private fun showNoLearnedPresetsDialog() {
-        AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle("No native presets found")
             .setMessage(
                 "GoneSmart reads complete preset curves directly from GMMP's own preset storage. " +
@@ -566,7 +565,7 @@ class AudioProfilesActivity : AppCompatActivity() {
     }
 
     private fun showNativeValuesMissingDialog(group: AudioProfileGroup) {
-        AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle("Standard values not ready yet")
             .setMessage(
                 "GoneSmart has not yet captured every Standard GMMP value needed for ${group.title}. " +
@@ -589,7 +588,7 @@ class AudioProfilesActivity : AppCompatActivity() {
     private fun isStandardReady(): Boolean = repository.isStandardReady()
 
     private fun showHelpDialog() {
-        AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle("Audio profiles")
             .setMessage(
                 "Standard is your normal GMMP Equalizer and Effects state with no Bluetooth output. " +
@@ -618,7 +617,7 @@ class AudioProfilesActivity : AppCompatActivity() {
         val labels = routes.map { route ->
             routeLabel(route, includeCustomCount = true, includeChevron = false)
         }.toTypedArray()
-        AlertDialog.Builder(this)
+        CompanionDialogBuilder(this)
             .setTitle("Audio output")
             .setItems(labels) { _, which ->
                 selectedRouteId = routes[which].id
@@ -668,7 +667,7 @@ class AudioProfilesActivity : AppCompatActivity() {
             isEnabled = repository.overrideCount(route.id) > 0
             alpha = if (isEnabled) 1f else 0.45f
             setOnClickListener {
-                AlertDialog.Builder(this@AudioProfilesActivity)
+                CompanionDialogBuilder(this@AudioProfilesActivity)
                     .setTitle("Reset ${route.label}?")
                     .setMessage("All saved Bluetooth overrides for this output will be removed. Standard is not changed.")
                     .setPositiveButton("Reset") { _, _ ->
@@ -685,7 +684,7 @@ class AudioProfilesActivity : AppCompatActivity() {
             isEnabled = !route.active
             alpha = if (isEnabled) 1f else 0.45f
             setOnClickListener {
-                AlertDialog.Builder(this@AudioProfilesActivity)
+                CompanionDialogBuilder(this@AudioProfilesActivity)
                     .setTitle("Delete saved profile?")
                     .setMessage(
                         "Remove ${route.label} and all of its saved Equalizer and Effects overrides from GoneSmart? " +
