@@ -5,8 +5,8 @@
 3021	set	Dance Pop	Beatport classifies the Run Rivers Original Mix as Dance / Pop; Laura van Dam release is separate.	https://www.beatport.com/artist/andrew-bayer/98835/tracks?page=6&per_page=25&preorders=false
 3022	set	Dance Pop	Beatport lists Dance / Pop for the Original Mix; the Elevven remix is separate.	https://www.beatport.com/artist/thedjlist/98835/tracks?page=2&per_page=150
 3023	set	Dance Pop	Track page classifies the OLAN Original Mix as Dance / Pop; Farius remix excluded.	https://www.beatport.com/track/under-pressure/16755858
-3024	open		Original Mix identified; nearby genre text does not securely identify the interlude's style.	https://www.beatport.com/artist/andrew-bayer/98835/tracks?page=2&per_page=100
-3025	open		Beatport identifies the original interlude; style evidence inconclusive.	https://www.beatport.com/artist/andrew-bayer/98835/tracks?facets%5B0%5D=artistName%3AJames+Grant&page=2&perPage=50&per_page=150&preorders=false&sortBy=publishDate+DESC%2C+releaseId+DESC
+3024	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://music.apple.com/us/song/1626484551
+3025	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://hmv.com/store/music/vinyl/duality-%285%29
 3026	set	Pop	Label describes the Asbjørn album closer as pop with a dramatic string arrangement.	https://www.youtube.com/watch?v=yiEEgFquboI
 3027	keep	Metal	Opening Download performance; core heavy-metal arrangement.	https://www.youtube.com/watch?v=bwWbxNj5yC8
 3028	keep	Metal	Download performance matched; EMP identifies this edition and its track under Nu Metal.	https://www.youtube.com/watch?v=6zuli9yjIJE
