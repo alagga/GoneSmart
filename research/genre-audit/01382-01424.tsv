@@ -11,33 +11,33 @@
 1392	keep	Rock	Elfter Titel, Mischstil des Albums	https://www.allmusic.com/album/folie-%C3%A0-deux-mw0000799693
 1393	keep	Rock	Vorletzter Studiotitel, Oberbegriff beibehalten	https://www.allmusic.com/album/folie-%C3%A0-deux-mw0000799693
 1394	keep	Rock	Schluss des regulären Programms	https://www.allmusic.com/album/folie-%C3%A0-deux-mw0000799693
-1395	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.mobiles24.co/downloads/s/425530-3-i_dont_care_machine_shop_remix_v1
-1396	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://eil.com/shop/moreinfo.asp?catalogid=461814
-1397	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/pavlove/21469235
-1398	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.lyricdown.com/lrc/fall-out-boy-americas-suitehearts-acousti-2552742
-1399	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://chordify.net/chords/fall-out-boy-songs/what-a-catch-donnie-acoustic-version-chords
+1395	open		Einzelprüfung A: Machine Shop ist als Bearbeitung auf Platz 14 erfasst. Der Rock-Tag der Ausgangsfassung ist für diesen Mix ungeklärt.	https://musicbrainz.org/release/d7f6dc02-5f1c-42a7-a042-a5ce5df18247
+1396	open		Einzelprüfung A: Die Single trennt Albumversion und South Rakkas. Die Auflistung enthält keinen eigenen Stil für die Bearbeitung.	https://eil.com/shop/moreinfo.asp?catalogid=461814
+1397	set	Pop-punk	Einzelprüfung A: Die Rezension hebt gerade diesen Bonustitel als Rückkehr zum frühen Pop-Punk der Gruppe hervor.	https://www.sputnikmusic.com/review/28365/Fall-Out-Boy-Folie-a-Deux/
+1398	open		Einzelprüfung A: Der abgeschnittene Zusatz passt zur 3:40-Akustikfassung auf Platz 17. Die Instrumentierung allein bestätigt Rock nicht.	https://www.musik-sammler.de/release/fall-out-boy-folie-a-deux-cd-1027135/
+1399	open		Einzelprüfung A: Die vierminütige Akustikfassung ist separat gelistet. Die Emocore-Rubrik der CD ist dafür zu allgemein.	https://www.musik-sammler.de/release/fall-out-boy-folie-a-deux-cd-1027135/
 1400	set	Hard Rock	Cover mit John Mayer im eigenen Singleabschnitt als Hard Rock geführt	https://en.wikipedia.org/wiki/Beat_It
-1401	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://musify.club/de/track/die-arzte-lady-hidden-track-17524989
+1401	keep	Punk Rock	Einzelprüfung A: Der als Hidden Track ausgewiesene Titel wird einzeln als Punkrock geführt.	https://musify.club/de/track/die-arzte-lady-hidden-track-17524989
 1402	keep	Punk Rock	Regulärer Auftakt der Punkrock-CD	https://www.musik-sammler.de/release/die-%C3%A4rzte-13-cd-1000762/
 1403	keep	Punk Rock	Zweiter Titel der regulären Titelfolge	https://www.musik-sammler.de/release/die-%C3%A4rzte-13-cd-1000762/
 1404	set	Country Rock	Eigenständiger Stilbeleg für die zweite Single	https://en.wikipedia.org/wiki/Goldenes_Handwerk
 1405	keep	Punk Rock	Vierte reguläre Albumaufnahme	https://www.musik-sammler.de/release/die-%C3%A4rzte-13-cd-1000762/
 1406	keep	Punk Rock	Fünfter Titel, kein abweichender Versionsvermerk	https://www.musik-sammler.de/release/die-%C3%A4rzte-13-cd-1000762/
-1407	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.bademeister.com/diskografie/12-lovesong
+1407	set	Alternative Rock	Einzelprüfung A: Die separate Songbeschreibung klassifiziert die dritte Single aus 13 als Alternative Rock.	https://en.wikipedia.org/wiki/1/2_Lovesong
 1408	keep	Punk Rock	Siebter Haupttitel im Punkrock-Katalog	https://www.musik-sammler.de/release/die-%C3%A4rzte-13-cd-1000762/
 1409	keep	Punk Rock	Achte Hauptaufnahme, kein sicherer Gegenbeleg	https://www.musik-sammler.de/release/die-%C3%A4rzte-13-cd-1000762/
 1410	keep	Punk Rock	Single als Punkrock geführt	https://de.wikipedia.org/wiki/Rebell_%28Lied%29
-1411	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.die-aerzte-archiv.de/die-aerzte/songtexte/song/der-graf.html
+1411	open		Einzelprüfung A: Die Besprechung beschreibt Belas Schwarzromantik. Die thematische Einordnung bestätigt den Punk-Rock-Tag nicht.	https://www.hhv.de/records/artikel/die-arzte-13-994867
 1412	keep	Punk Rock	Elfter Titel des regulären Programms	https://www.musik-sammler.de/release/die-%C3%A4rzte-13-cd-1000762/
 1413	keep	Punk Rock	Zwölfter Titel der Punkrock-CD	https://www.musik-sammler.de/release/die-%C3%A4rzte-13-cd-1000762/
 1414	set	Pop-punk	Einzelquelle zur Single nennt Pop-Punk	https://de.wikipedia.org/wiki/M%C3%A4nner_sind_Schweine_%28Lied%29
 1415	keep	Punk Rock	Vierzehnte reguläre Studioaufnahme	https://www.musik-sammler.de/release/die-%C3%A4rzte-13-cd-1000762/
 1416	keep	Punk Rock	Vorletzter Abschnitt des regulären Programms	https://www.musik-sammler.de/release/die-%C3%A4rzte-13-cd-1000762/
 1417	keep	Punk Rock	Sechzehnter Haupttitel der Punkrock-CD	https://www.musik-sammler.de/release/die-%C3%A4rzte-13-cd-1000762/
-1418	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.lpb-bw.de/fileadmin/lpb_hauptportal/pdf/planspiel/planspiel_soundcheck.pdf#page=61
+1418	open		Einzelprüfung A: Die Rezension nennt einen Protestsong im Stil der 68er. Die satirische Form lässt die Musikrichtung offen.	https://www.musicmaniac.at/interpreten/die-%C3%A4rzte/die-%C3%A4rzte-13/
 1419	set	Chanson	Eröffnungsstück im französischen Chanson-Katalog	https://www.musicmaniarecords.be/112-manu-chao/9057-siberie-metait-conteee/
 1420	set	Chanson	Zweiter Titel, abweichende Abkürzung der Straße	https://www.musicmaniarecords.be/112-manu-chao/9057-siberie-metait-conteee/
 1421	set	Chanson	Walzertitel der französischen Veröffentlichung	https://fr.wikipedia.org/wiki/Sib%C3%A9rie_m%27%C3%A9tait_cont%C3%A9ee
-1422	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://chordify.net/fr/chords/manu-chao-songs/les-mille-paillettes-chords
+1422	open		Einzelprüfung A: Die Kritik beschreibt das Pariser Motiv der Nummer. Eine konkrete Genreangabe für die Kioskausgabe fehlt.	https://www.allmusic.com/album/mw0000335090
 1423	set	Chanson	Französischsprachige Fassung ohne Remixvermerk	https://fr.wikipedia.org/wiki/Sib%C3%A9rie_m%27%C3%A9tait_cont%C3%A9ee
 1424	set	Chanson	Kurztitel, kein Hinweis auf Bearbeitung	https://fr.wikipedia.org/wiki/Sib%C3%A9rie_m%27%C3%A9tait_cont%C3%A9ee
