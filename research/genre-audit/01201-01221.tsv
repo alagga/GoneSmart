@@ -9,13 +9,13 @@
 1209	set	Chanson	Langer Titel, getrennt vom späteren Kurznamensvetter	https://catalogue.bnf.fr/ark%3A/12148/cb43700008v
 1210	set	Chanson	Zehnter Studiotitel	https://catalogue.bnf.fr/ark%3A/12148/cb43700008v
 1211	set	Chanson	Letzter Titel vor der Remixfassung	https://catalogue.bnf.fr/ark%3A/12148/cb43700008v
-1212	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.lyricdown.com/lrc/manu-chao-j-ai-besoin-de-la-lune-remix-9378995
+1212	open		Einzelprüfung A: Die Textquelle nennt Remix, ohne Bearbeiter oder Stil auszuweisen. Das Original wurde ausgeschlossen.	https://www.lyricdown.com/lrc/manu-chao-j-ai-besoin-de-la-lune-remix-9378995
 1213	set	Chanson	Regulärer Titel nach der Remixfassung	https://fr.wikipedia.org/wiki/Sib%C3%A9rie_m%27%C3%A9tait_cont%C3%A9ee
 1214	set	Chanson	Französischer Albumtitel im Chanson-Kontext	https://fr.wikipedia.org/wiki/Sib%C3%A9rie_m%27%C3%A9tait_cont%C3%A9ee
-1215	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.cede.ch/fr/music-francais-bestsellers-200501-month/manu-chao-and-wozniak-siberie-m-etait-conteee-100567494
+1215	open		Einzelprüfung A: Die Ausgabe mit Aldo La Classe ist aus dem Albumkontext allein nicht stilistisch bestimmbar.	https://chalavera.cl/producto/manu-chao-siberie-metait-conteee-2lp-vinilo/ https://www.goldenmp3.ru/manu-chao/siberie-metait-conteee
 1216	set	Chanson	Sechzehnter Titel des französischen Albums	https://fr.wikipedia.org/wiki/Sib%C3%A9rie_m%27%C3%A9tait_cont%C3%A9ee
 1217	set	Chanson	Kurztitel, getrennt von der früheren Aufnahme auf derselben Platte	https://fr.wikipedia.org/wiki/Sib%C3%A9rie_m%27%C3%A9tait_cont%C3%A9ee
-1218	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.qobuz.com/de-de/album/jazz-ist-anders-die-arzte/og0ygnhbqgtlb
-1219	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://open.spotify.com/track/1qVvYZZH17kR4Z3F97rod8
+1218	open		Einzelprüfung A: Als versteckter Titel 2-0 mit Alternativnamen erfasst. Der Albumstil ist kein Beleg für das Bonusstück.	https://www.chartsurfer.de/artist/die-aerzte/jazz-ist-anders-album_frcvhg.html
+1219	keep	Punk Rock	Einzelprüfung A: Der 2:29-Titel ist mit Rock und Punk gelistet. Der offizielle Upload bestätigt sind statt waren im Titel.	https://songs.klang.io/en/s/Die%20%C3%84rzte/Wir%20sind%20die%20Besten/tnee34Y1R3o https://www.youtube.com/watch?v=tnee34Y1R3o
 1220	set	Reggae	Band nennt Reggae ausdrücklich für den zweiten regulären Bonustitel	https://www.daeof.de/prawda/prawda1666.pdf#page=27
-1221	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.die-aerzte-archiv.de/die-aerzte/songtexte/song/wir-sind-die-lustigsten.html
+1221	open		Einzelprüfung A: Die Kritik beschreibt Rods Beitrag als bombastisch, benennt aber keinen eindeutigen Stil für den Bonustitel.	https://www.musikexpress.de/reviews/die-aerzte-jazz-ist-anders-2/ https://www.bademeister.com/diskografie/jazz-ist-anders
