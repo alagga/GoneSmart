@@ -1,8 +1,8 @@
 1314	set	Reggae	Albumfassung als reggaegeprägt besprochen	https://www.allmusic.com/album/politik-kills-mw0000787994
-1315	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://manuchao.bandcamp.com/track/politik-kills-chris-blackwell-paul-groucho-smykle-remix
+1315	open		Einzelprüfung A: Die 2:45-Fassung von Blackwell und Smykle ist separat ausgewiesen. Für diesen Mix fehlt eine eigene Stilangabe.	https://manuchao.bandcamp.com/album/politik-kills
 1316	set	Electronica	David-B.-Version einzeln als Electronica besprochen	https://www.allmusic.com/album/politik-kills-mw0000787994
 1317	set	Dub	Bovell-Version mit Johnson ausdrücklich als Dub eingeordnet	https://www.allmusic.com/album/politik-kills-mw0000787994
-1318	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.artofthemix.org/mix/298868532/
+1318	open		Einzelprüfung A: AllMusic nennt Prince Fattys Instrumental, ordnet klassischen Dub aber ausdrücklich dem Bovell-Mix zu.	https://www.allmusic.com/album/politik-kills-mw0000787994
 1319	set	Dub	Vokalmix ausdrücklich als Dub-Reggae beschrieben	https://www.artofthemix.org/mix/298868532/
 1320	set	Dancehall	Barriobeat-Fassung im Einzelreview als Dancehall beschrieben	https://www.allmusic.com/album/politik-kills-mw0000787994
 1321	set	Christmas	Swingender Weihnachtsstandard	https://music.apple.com/us/album/elvis-christmas-album/676288305
@@ -19,7 +19,7 @@
 1332	set	Christmas	Swingende Interpretation des Weihnachtsstandards	https://music.apple.com/us/album/elvis-christmas-album/676288305
 1333	set	Gospel	Geistlicher Titel mit Gospelbeleg	https://audiomack.com/elvispresley/song/it-is-no-secret-what-god-can-do-1400646
 1334	set	Christmas	Festtagsaufnahme des Albums von 1971	https://www.youtube.com/watch?v=pukLyZfToqw
-1335	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.qobuz.com/de-de/album/offizieller-arztesoundtrack-zum-film-richy-guitar-die-arzte/gnraohnm6jaia
+1335	open		Einzelprüfung A: Farin nennt Surf als Einfluss der Erkennungsmelodie. Das Instrumental ist damit nicht eindeutig als Punk Rock belegt.	https://www.daeof.de/prawda/prawda3.pdf#page=84
 1336	keep	Punk Rock	Wiederveröffentlichung des ersten Gesangsstücks	https://www.musik-sammler.de/release/die-%C3%A4rzte-devil-cd-19695/
 1337	keep	Punk Rock	Debütfassung ohne Bullenstaat-Zusatz	https://www.musik-sammler.de/release/die-%C3%A4rzte-devil-cd-19695/
 1338	keep	Punk Rock	Vierter Titel der Neuauflage	https://www.musik-sammler.de/release/die-%C3%A4rzte-devil-cd-19695/
@@ -31,9 +31,9 @@
 1344	keep	Punk Rock	Zehnter Titel des Punkalbums	https://www.musik-sammler.de/release/die-%C3%A4rzte-devil-cd-19695/
 1345	keep	Punk Rock	Single als Punkrock und Pop-Punk geführt	https://de.wikipedia.org/wiki/Zu_sp%C3%A4t_%28Lied%29
 1346	keep	Punk Rock	Vorletzter Titel des ursprünglichen Programms	https://www.musik-sammler.de/release/die-%C3%A4rzte-devil-cd-19695/
-1347	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=0eQWwdz-KZY
-1348	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.zidz.com/munity_user.php?me=281&show=steckbrief
-1349	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=Wc_t9DCr7Jc
-1350	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.plattentests.de/mobile/search.php?search-term=AnD
-1351	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://meinsammelsuriumblog.wordpress.com/category/die-aerzte/
-1352	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.die-aerzte-archiv.de/die-aerzte/songtexte/song/fuesse-vom-tisch.html
+1347	open		Einzelprüfung A: Die Kritik behandelt die frühere Indizierung des Liedes. Daraus folgt keine musikalische Einordnung als Punk Rock.	https://laut.de/Die-Aerzte/Alben/Devil-10162
+1348	open		Einzelprüfung A: Die Schreibvariante entspricht beim Reissue dem Bonusstück mit Axel Knabben. Für diese Fassung fehlt eine Stilangabe.	https://www.bademeister.com/diskografie/devil
+1349	open		Einzelprüfung A: Die Band kennzeichnet Titel 15 als Richy-Guitar-Version. Die Genrezuordnung der regulären Aufnahme reicht nicht.	https://www.bademeister.com/diskografie/devil
+1350	open		Einzelprüfung A: Die Soundtrack-Single nennt Axel Knabben. Eine Gleichsetzung mit dem eröffnenden Instrumental wäre unsicher.	https://www.bademeister.com/diskografie/offizieller-soundtrack-zum-film-richy-guitar
+1351	open		Einzelprüfung A: Die Band bestätigt die separate Unikum-Tapeaufnahme, beschreibt aber nur den Text und keine Stilmerkmale.	https://www.bademeister.com/songs/claudia-hat-nen-schaeferhund-vom-unikum-tapesampler
+1352	open		Einzelprüfung A: Die Rezension bespricht die bisher unveröffentlichte Zugabe, ohne deren Genre zu bestimmen.	https://www.burnyourears.de/reviews/genres/punk-rock/8756-die-%C3%A4rzte-devil-re-issue.html
