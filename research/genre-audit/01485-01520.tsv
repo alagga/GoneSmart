@@ -4,33 +4,33 @@
 1488	keep	Punk Rock	Vierte Studioaufnahme auf der Punk-CD	https://www.chartsurfer.de/artist/die-aerzte/planet-punk-album_frhcgg.html
 1489	keep	Punk Rock	Fünfter Titel ohne gesicherte abweichende Stilzuordnung	https://www.chartsurfer.de/artist/die-aerzte/planet-punk-album_frhcgg.html
 1490	keep	Punk Rock	Sechster Titel im Punkprogramm	https://www.chartsurfer.de/artist/die-aerzte/planet-punk-album_frhcgg.html
-1491	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.die-aerzte-archiv.de/die-aerzte/songtexte/song/rod-loves-you.html
+1491	set	Disco	Einzelprüfung A: Rod bezeichnet Rod Loves You selbst als Disco-Single. Das spricht gegen Punk Rock.	https://www.tt.com/artikel/4660228/rockmaschine-doktorspiele
 1492	keep	Punk Rock	Achter Titel des Punk-Revival-Albums	https://www.allmusic.com/album/planet-punk-mw0000337613
-1493	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.die-aerzte-archiv.de/die-aerzte/songtexte/song/vermissen-baby.html
-1494	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.die-aerzte-archiv.de/die-aerzte/songtexte/song/nazareth.html
+1493	open		Einzelprüfung A: Die Kritik hört in Vermissen, Baby eine Metal-Parodie. Damit bleibt Punk Rock ebenso unsicher wie eine wörtliche Metal-Einstufung.	https://www.musicmaniac.at/interpreten/die-%C3%A4rzte/die-%C3%A4rzte-planet-punk/
+1494	open		Einzelprüfung A: Rod beschreibt Nazareth als 6/8-Walzer mit Spinett. Das klärt die Taktart, aber nicht die Zuordnung zu Punk Rock.	https://www.daeof.de/prawda/prawda5.pdf#page=82
 1495	keep	Punk Rock	Albumversion der Single, kein Remixzusatz	https://www.allmusic.com/album/planet-punk-mw0000337613
 1496	keep	Punk Rock	Zwölfte Studioaufnahme im Punkkontext	https://www.allmusic.com/album/planet-punk-mw0000337613
 1497	keep	Punk Rock	Dreizehnter Titel des Punk-Revival-Albums	https://www.allmusic.com/album/planet-punk-mw0000337613
-1498	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.die-aerzte-archiv.de/die-aerzte/songtexte/song/die-traurige-ballade-von-susi-spakowski.html
+1498	open		Einzelprüfung A: Qobuz führt die Susi-Spakowski-Ballade in der Titelliste, weist Rock jedoch für Planet Punk aus. Punk Rock bleibt für die Ballade unbelegt.	https://www.qobuz.com/de-de/album/planet-punk-die-arzte/v2es0f4nzapmc
 1499	keep	Punk Rock	Stück in der Punkrock-Rezension hervorgehoben	https://www.visions.de/review/die-aerzte-planet-punk/
 1500	keep	Punk Rock	Vorletzte Studioaufnahme der Platte	https://www.allmusic.com/album/planet-punk-mw0000337613
 1501	keep	Punk Rock	Abschlusstitel im Punk-Revival-Kontext	https://www.allmusic.com/album/planet-punk-mw0000337613
 1502	keep	Alternative	Ruhiger Albumtitel, Alternative als Oberbegriff	https://www.allmusic.com/album/dance-fever-mw0003683935
-1503	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://audiomack.com/florenceandthemachine/song/cassandra-acoustic
+1503	set	Pop	Einzelprüfung A: Audiomack klassifiziert die von Halliday und Welch produzierte Akustikfassung von Cassandra eigens als Pop statt Alternative.	https://audiomack.com/florenceandthemachine/song/cassandra-acoustic
 1504	keep	Alternative	Bandfassung ohne Akustikzusatz	https://www.allmusic.com/album/dance-fever-mw0003683935
 1505	keep	Alternative	Reguläre Albumaufnahme mit rhythmischem Schwerpunkt	https://www.allmusic.com/album/dance-fever-mw0003683935
 1506	keep	Alternative	Studioaufnahme, keine eigene Dance-Version angegeben	https://www.allmusic.com/album/dance-fever-mw0003683935
 1507	keep	Alternative	Gitarrenorientierte Aufnahme im Alternative-Kontext	https://www.allmusic.com/album/dance-fever-mw0003683935
-1508	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://audiomack.com/florenceandthemachine/song/free-acoustic
+1508	set	Pop	Einzelprüfung A: Für Free nennt der separate Eintrag zur Akustikaufnahme vom 18. Mai 2022 ausdrücklich Pop. Alternative ist dort nicht ausgewiesen.	https://audiomack.com/florenceandthemachine/song/free-acoustic
 1509	set	Pop Rock	Single im Einzelbeleg unter Pop und Rock	https://en.wikipedia.org/wiki/Free_%28Florence_and_the_Machine_song%29
 1510	keep	Alternative	Albumfassung, kein gesicherter engerer Stil	https://www.allmusic.com/album/dance-fever-mw0003683935
 1511	keep	Alternative	Kurzer Titel des Hauptprogramms	https://www.allmusic.com/album/dance-fever-mw0003683935
 1512	set	Pop Rock	Eröffnungssingle ausdrücklich als Pop Rock geführt	https://en.wikipedia.org/wiki/King_%28Florence_and_the_Machine_song%29
-1513	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://audiomack.com/florenceandthemachine/song/morning-elvis-acoustic
+1513	set	Pop	Einzelprüfung A: Groove führt Morning Elvis mit dem Zusatz Acoustic und den Tags Acoustic und Pop. Pop beschreibt hier den Stil, Acoustic die Ausführung.	https://groove.pl/florence-the-machine/morning-elvis-acoustic/piosenka/
 1514	keep	Alternative	Schlussstück der regulären Ausgabe	https://www.allmusic.com/album/dance-fever-mw0003683935
-1515	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=x4MPD6lhIKw
+1515	open		Einzelprüfung A: Universal bestätigt My Love in der Akustikfassung mit Welch als Streicherarrangeurin. Die Credits belegen Alternative für diese Aufnahme nicht.	https://www.youtube.com/watch?v=x4MPD6lhIKw
 1516	set	Disco; House	Singlefassung mit Disco und House im Titelbeleg	https://en.wikipedia.org/wiki/My_Love_%28Florence_and_the_Machine_song%29
-1517	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=ZKb7O42PTUk
-1518	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=Ug-b68oX8dM
-1519	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=jtAdRW1-crg
+1517	open		Einzelprüfung A: Bei Prayer Factory beschreibt die Rezension einen durch Fingerschnippen geprägten Beat. Daraus lässt sich Alternative nicht sicher bestätigen.	https://spillmagazine.com/spill-album-review-florence-the-machine-dance-fever/
+1518	open		Einzelprüfung A: Die gefilterte Stimme im einminütigen Zwischenspiel Restraint ist beschrieben, ein eigener Stil für das Stück bleibt offen.	https://www.nme.com/reviews/florence-the-machine-dance-fever-3223402
+1519	open		Einzelprüfung A: Die Quelle identifiziert Search And Destroy als Stooges-Cover von Florence. Die abweichende Instrumentierung belegt Alternative nicht eindeutig.	https://stereogum.com/2187105/florence-and-the-machine-search-and-destroy-stooges-cover/music
 1520	keep	Alternative	Vorletzter Titel der regulären Ausgabe	https://www.allmusic.com/album/dance-fever-mw0003683935
