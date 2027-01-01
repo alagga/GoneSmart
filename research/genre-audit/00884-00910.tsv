@@ -4,16 +4,16 @@
 887	keep	Pop	Pop für den Einzeltitel ausgewiesen	https://en.wikipedia.org/wiki/Tears_in_the_Morning
 888	set	Rock	Einzeltitel als Rock katalogisiert	https://cs.uwaterloo.ca/~dtompkin/music/track/BEACHBYS_G1D/BEACHBYS_G1D-01.html
 889	keep	Pop	Nostalgische Popballade	https://en.wikipedia.org/wiki/Disney_Girls_%281957%29
-890	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/long-promised-road/20835250
+890	keep	Pop	Einzelprüfung A: Zwei Capitol-Einträge des Original Mix mit 3:30 und 3:32 stimmen in Pop überein.	https://www.beatport.com/track/long-promised-road/20835250 https://www.beatport.com/track/long-promised-road/20834774
 891	keep	Pop	Ballade der Band, Pop als Oberbegriff	https://www.allmusic.com/song/forever-mt0004424633
 892	keep	Pop	Titelsong im kunstvollen Pop-Kontext des Albums	https://music.apple.com/us/album/surfs-up/1440873813
 893	keep	Pop	Albumfassung, Pop als gemeinsamer Oberbegriff	https://theshfl.com/album/Surfs-Up?suggestions=1
 894	set	Pop Rock	Einzeltitel unter Rock und Pop geführt	https://en.wikipedia.org/wiki/Marcella_%28song%29
 895	set	Hard Rock	Hard-Rock-Bearbeitung auf dem Album	https://en.wikipedia.org/wiki/Student_Demonstration_Time
 896	keep	Pop	Pop für die Single bestätigt	https://en.wikipedia.org/wiki/Lady_Lynda
-897	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://en.wikipedia.org/wiki/California_Saga/California
+897	set	Rock	Einzelprüfung A: Der dritte, von Jardine geschriebene Teil der Suite ist separat als Rock klassifiziert.	https://en.wikipedia.org/wiki/California_Saga/California
 898	keep	Pop	Pop für die Aufnahme von 1979 bestätigt	https://en.wikipedia.org/wiki/Sumahama
-899	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://en.wikipedia.org/wiki/Rock_and_Roll_Music_%28song%29
+899	set	Rock & Roll	Einzelprüfung A: Die 2:29 lange Beach-Boys-Single von 1976 ist eigens als Rock and Roll dokumentiert.	https://en.wikipedia.org/wiki/Rock_and_Roll_Music_%28song%29
 900	set	Disco	4:33 auf CD 3 laut Jungle Records, Single-Edit der Disco-Neuaufnahme	https://en.wikipedia.org/wiki/Here_Comes_the_Night_%28The_Beach_Boys_song%29
 901	keep	Pop	Pop als Oberbegriff der Filmsingle	https://www.allmusic.com/song/kokomo-mt0005971032
 902	set	Hip Hop	Gemeinsame Aufnahme mit Rap-Gruppe, gesonderter Singlebeleg	https://www.audiophileusa.com/product/wipeout-p194662.html
