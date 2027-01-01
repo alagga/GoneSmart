@@ -2,34 +2,34 @@
 1238	set	R&B	Langsamer Titel des Debüts, frühe R&B-Seite	https://www.allmusic.com/album/mw0000199608
 1239	set	Rock & Roll	Rock-and-Roll-Single, Studiofassung	https://en.wikipedia.org/wiki/Ready_Teddy
 1240	set	Rock & Roll	Stil der Single im Titelkatalog	https://www.allmusic.com/song/shes-got-it-mt0044622118
-1241	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/baby/21971702
+1241	open		Einzelprüfung A: Specialty listet 2:06 unter Rock, AllMusic auch 4:19. Welche Aufnahme die Sammlung enthält, bleibt offen.	https://www.beatport.com/track/baby/21971702
 1242	set	Rock & Roll	Single unter Rock and Roll und Rhythm and Blues	https://www.vinylidentification.com/p/lua3RJsY813DgHgAcuaJ
 1243	set	R&B	Ballade der frühen R&B-Aufnahmen	https://www.allmusic.com/album/mw0000199608
-1244	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/by-the-light-of-the-silvery-moon/21971744
+1244	keep	Rock	Einzelprüfung A: Specialty führt die Aufnahme mit 2:07 und 88 BPM einzeln als Rock.	https://www.beatport.com/track/by-the-light-of-the-silvery-moon/21971744
 1245	set	Rock & Roll	Balladen-Single als Rock and Roll geführt	https://en.wikipedia.org/wiki/Send_Me_Some_Lovin%27
-1246	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=-MxSqIhE-Ms
+1246	open		Einzelprüfung A: Der umgestellte Doppeltitel passt, die Rock-Klassifizierung gilt aber ausdrücklich Take 6.	https://www.beatport.com/track/ill-never-let-you-go-boo-hoo-hoo-hoo/21971750
 1247	set	Rock & Roll	Einzeltitel im Rock-and-Roll-Katalog	https://www.allmusic.com/song/heeby-jeebies-mt0044622105
 1248	set	Rock & Roll	Frühe Single in musikhistorischer Einordnung	https://theartofrockmusic.voices.wooster.edu/wp-content/uploads/sites/180/2015/01/Tutti-Frutti-Little-Richard-1955.pdf#page=1
 1249	set	Rock & Roll	Single als Beispiel für schnellen Rock and Roll	https://au.rollingstone.com/music/music-lists/little-richard-20-essential-songs-10851/all-around-the-world-1956-10858/
 1250	set	Rock & Roll	Rock-and-Roll-Bearbeitung des Standards	https://www.allmusic.com/album/baby-face-mw0000689063
 1251	set	Rock & Roll	Verkürzter Titel der R&B- und Rock-and-Roll-Single	https://en.wikipedia.org/wiki/Hey-Hey-Hey-Hey%21
 1252	set	Rock & Roll	Einzelwertung des Titels bei AllMusic	https://www.allmusic.com/song/ooh-my-soul-mt0044622098
-1253	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://fidelitymastersmusic.bandcamp.com/track/chicken-little-baby
+1253	open		Einzelprüfung A: Die Wiederveröffentlichung führt das Stück in einer Rock’n’Roll-Sammlung, ohne den einzelnen Take stilistisch zu beschreiben.	https://fidelitymastersmusic.bandcamp.com/track/chicken-little-baby
 1254	set	Rock & Roll	Filmtitel im Einzelkatalog	https://www.allmusic.com/song/the-girl-cant-help-it-mt0044622104
-1255	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://en.wikipedia.org/wiki/Shake_a_Hand
-1256	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.latimes.com/archives/la-xpm-1989-12-29-ca-1332-story.html
-1257	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.worldradiohistory.com/Archive-All-Music/Cash-Box/Cash-Box/60s/1960/CB-1960-05-07.pdf#page=8
-1258	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=jRjeLuTb_S8
+1255	open		Einzelprüfung A: Cash Box beschreibt Richards langsamen gleichmäßigen Beat. Das reicht nicht zur Bestätigung des Rock-Tags.	https://www.worldradiohistory.com/Archive-All-Music/Cash-Box/Cash-Box/50s/1959/CB-1959-06-06.pdf#page=47
+1256	open		Einzelprüfung A: Die Dokumentation unterscheidet das langsame Blues-Demo aus Macon und Take 10 aus New Orleans. Die Zuordnung fehlt.	https://livrepository.liverpool.ac.uk/3175210/2/DX219914_2.pdf#page=141
+1257	open		Einzelprüfung A: Die Besprechung beschreibt eine mittelschnelle Trennungsballade mit Tenorsaxofon. Ein eindeutiger Stil folgt daraus nicht.	https://plainorpan.com/2013/11/
+1258	set	Rhythm & Blues	Einzelprüfung A: Der Einzelkommentar nennt ausdrücklich Rhythm and Blues mit markanten Bläsern und Vibrato.	https://theseconddisc.com/2015/06/10/review-little-richard-directly-from-my-heart/
 1259	set	Rock & Roll	Studiotitel, Livefassung separat	https://en.wikipedia.org/wiki/Long_Tall_Sally
 1260	set	Rock & Roll	Single unter Blues und Rock and Roll geführt	https://punktofunkheaven.co.uk/products/little-richard-poor-boy-paul-wonderin-vinyl-7-45-rpm-single
-1261	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=2GRiy8PaqHk
-1262	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://music.apple.com/us/album/kansas-city-hey-hey-hey-hey/1443115749?i=1443116503
-1263	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/directly-from-my-heart/21971701
-1264	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.worldradiohistory.com/Archive-All-Music/Cash-Box/50s/1957/CB-1957-04-27.pdf#page=44
+1261	open		Einzelprüfung A: Die Single Specialty 652 bestätigt die Schreibweise und die B-Seite. Stilkommentare zur Rückseite sind nicht übertragbar.	https://www.friktech.com/richard/LittleRichardDiscography.pdf#page=11
+1262	open		Einzelprüfung A: Zwei unterschiedliche Einspielungen sind dokumentiert, darunter die Kopplung mit Hey Hey Hey Hey. Die Fassung bleibt unklar.	https://au.rollingstone.com/music/music-lists/little-richard-20-essential-songs-10851/
+1263	open		Einzelprüfung A: Specialty listet 2:21 als Rock. Daneben existiert eine längere Peacock-Einspielung mit erweitertem Titel.	https://www.beatport.com/track/directly-from-my-heart/21971701
+1264	set	Blues	Einzelprüfung A: Cash Box beschreibt Pennimans 2:42 lange Single ausdrücklich als langsamen rhythmischen Blues.	https://www.worldradiohistory.com/Archive-All-Music/Cash-Box/50s/1957/CB-1957-04-27.pdf#page=44
 1265	set	Rock & Roll	Einzelbeleg nennt Rock and Roll und Bluesrock	https://en.wikipedia.org/wiki/Early_One_Morning_%28Little_Richard_song%29
 1266	set	Rock & Roll	Stil der frühen Single samt B-Seite	https://www.albumoftheyear.org/album/240472-little-richard-tutti-frutti-im-just-a-lonely-guy.php
-1267	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.allmusic.com/album/whole-lotta-shakin-goin-on-dfp-mw0001434768
-1268	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.qobuz.com/ie-en/album/the-essential-little-richard-little-richard/j54rhs0ck2chb
-1269	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.qobuz.com/us-en/album/little-richard-clap-your-hands-sings-little-richard/d998bxwmczhbb
+1267	open		Einzelprüfung A: Die Specialty-Katalogangabe betrifft eine Probe, während der vorliegende Titel keinen Probenhinweis trägt.	https://www.beatport.com/track/whole-lotta-shakin-goin-on/21971758
+1268	open		Einzelprüfung A: Der Treffer bei Craft bezeichnet Take 1. Für die Konzertaufnahme fehlen Ort und Datum.	https://www.beatport.com/track/long-tall-sally/20925806
+1269	open		Einzelprüfung A: Die Zusammenstellung führt den Titel unter einer allgemeinen Pop-Rubrik. Der Rock-Tag ist dadurch weder bestätigt noch widerlegt.	https://www.qobuz.com/us-en/album/little-richard-clap-your-hands-sings-little-richard/d998bxwmczhbb
 1270	set	Rock & Roll	Einzelbeleg für die Rock-and-Roll-Single	https://en.wikipedia.org/wiki/Rip_It_Up_%28Little_Richard_song%29
-1271	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.spcast-playlist.de/the-everly-brothers/lucille-live/
+1271	open		Einzelprüfung A: Die 2:23 lange Specialty-Aufnahme ist als Original Mix katalogisiert. Die Live-Version bleibt unbestimmt.	https://www.beatport.com/track/lucille/21971731
