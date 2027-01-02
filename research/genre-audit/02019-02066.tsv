@@ -38,11 +38,11 @@
 2056	set	Rockabilly	Presleys Bearbeitung im Rockabilly-Kontext der Einzelkritik	https://www.allmusic.com/song/blue-suede-shoes-mt0040927807
 2057	set	Doo-wop	Doo-Wop-Gesang im Arrangement ausdrücklich beschrieben	https://www.thebluegrassspecial.com/archive/2011/march2011/elvis-presley-is-back-review.html
 2058	set	Gospel	Gospeltitel in der offiziellen Albumtitelfolge	https://www.elvisthemusic.com/music/his-hand-in-mine/
-2059	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/frankfort-special/21500000
-2060	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://audiomack.com/elvispresley/song/steadfast-loyal-and-true-5667125
-2061	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.qobuz.com/au-en/album/the-thrill-of-your-love-elvis-presley/3610152344388
+2059	open		Einzelprüfung A: AllMusic vergleicht den Rhythmus von Frankfort Special mit Mystery Train. Die Parallele im Einstieg allein sichert Rock nicht ab.	https://www.allmusic.com/album/r15659
+2060	open		Einzelprüfung A: Steadfast, Loyal and True wird als amerikanisches Schullied beschrieben. Diese Funktion lässt eine musikalische Einordnung als Rock offen.	https://www.elvis.com.au/presley/interview-with-mike-stoller.shtml
+2061	open		Einzelprüfung A: Die Kritik hört bei The Thrill of Your Love einen starken Gospel-Einfluss. Ob dieser den gesamten Stil bestimmt, bleibt gegenüber Rock ungeklärt.	https://www.allmusic.com/album/elvis-is-back%21-mw0000025187
 2062	set	Gospel	Titel der offiziellen Gospel-LP	https://www.elvisthemusic.com/music/his-hand-in-mine/
-2063	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=NFzWY0rfieE
+2063	keep	Rock	Einzelprüfung A: Die Rezension beschreibt Girl Next Door Went A-Walking als leichten Pop-Rock’n’Roll mit Doo-Wah-Chor. Rock bleibt als Oberbegriff passend.	https://www.scribd.com/document/650408343/The-Story-of-Elvis-Ed1-2022
 2064	set	Gospel	Gospelaufnahme im offiziellen Katalog	https://www.elvisthemusic.com/music/his-hand-in-mine/
 2065	set	Gospel	Gospelhymne in der offiziellen Albumtitelfolge	https://www.elvisthemusic.com/music/his-hand-in-mine/
 2066	set	Pop	Presleys Aufnahme im Einzelbeleg als Pop klassifiziert	https://en.wikipedia.org/wiki/I_Will_Be_Home_Again
