@@ -1,16 +1,16 @@
 2468	keep	Pop-punk	Single im Pop-Punk-Katalog	https://www.allmusic.com/album/when-im-gone-mw0001610953
-2469	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://aha-music.com/0fa935ea53c3e3dd3905fc079bf93b74
+2469	open		Einzelprüfung A: AllMusic hebt die zurückgenommenen Riffs bei Take My Hand hervor. Die Pop-Punk-Angabe zur Band reicht für diese Aufnahme nicht.	https://www.allmusic.com/album/r1271556
 2470	keep	Pop-punk	Einzeltitel im Pop-Punk-Katalog	https://noisedex.com/k1N%3Asimple-plan/BsraKK%3Athe-end
-2471	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://music.apple.com/us/album/your-love-is-a-lie-single/281484157
+2471	open		Einzelprüfung A: Der Vergleich von Your Love Is a Lie mit Boulevard of Broken Dreams beschreibt Ähnlichkeiten zu einem anderen Song. Pop-Punk bleibt für diesen Titel ungeklärt.	https://www.allmusic.com/album/r1271556
 2472	set	Alternative Rock	Single explizit als Alternative Rock geführt	https://en.wikipedia.org/wiki/Save_You_%28Simple_Plan_song%29
 2473	set	Rock	Originaltitel im Rock-Einzelkatalog	https://cs.uwaterloo.ca/~dtompkin/music/track/CHRRADIO_190/CHRRADIO_190-03.html
 2474	keep	Pop-punk	Pop-Punk im Einzelkatalog	https://tfaparty.com/lyrics/simple-plan-time-to-say-goodbye-HcBPLQubWeY
-2475	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.simpleplan.cz/en/index.php/band/discography/i-can-wait-forever/
+2475	open		Einzelprüfung A: Die Kritik betont Klavierführung und Theatralik bei I Can Wait Forever. Beides erlaubt keine sichere Bestätigung von Pop-Punk.	https://www.altpress.com/underrated-simple-plan-songs/
 2476	keep	Pop-punk	Titelkatalog unter Pop-Punk	https://tfaparty.com/lyrics/simple-plan-holding-on-HygyN7mTivA
 2477	keep	Pop-punk	Titelkatalog unter Pop-Punk	https://tfaparty.com/en/lyrics/simple-plan-no-love-lyrics-qtugP-kqpuA
-2478	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://audiomack.com/simple-plan/song/what-if-5558216
+2478	keep	Pop-punk	Einzelprüfung A: Noisedex nennt für die 5:54 lange Fassung von What If aus 2008 direkt Pop Punk. Bestehende Schreibweise bleibt.	https://noisedex.com/k1N%3Asimple-plan/BsraKL%3Awhat-if
 2479	keep	Pop-punk	Pop-Punk im Einzeltitel belegt	https://tfaparty.com/lyrics/simple-plan-running-out-of-time-7TESxYs41SU
-2480	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://en.wikipedia.org/wiki/When_I%27m_Gone_%28Simple_Plan_song%29
+2480	open		Einzelprüfung A: Die Diskografie trennt die 3:30 lange akustische Fassung von When I’m Gone ab. Für diese Version fehlt eine eigene Bestätigung von Pop-Punk.	https://en.wikipedia.org/wiki/When_I%27m_Gone_%28Simple_Plan_song%29
 2481	set	Britpop	Einzelquelle nennt Britpop	https://en.wikipedia.org/wiki/Cast_No_Shadow_%28song%29
 2482	set	Psychedelic Rock	Psychedelischer Schluss des Albums im Einzelbeleg	https://en.wikipedia.org/wiki/Champagne_Supernova
 2483	set	Britpop	Britpop-Kontext der Studio-Single	https://de.wikipedia.org/wiki/Don%E2%80%99t_Look_Back_in_Anger
@@ -20,13 +20,13 @@
 2487	set	Britpop	Originalsingle im Britpop-Kontext laut Bandseite	https://www.oasisinet.com/music/roll-with-it/
 2488	set	Alternative Rock	Alternative/Indie Rock im Einzelkatalog	https://www.allmusic.com/song/shes-electric-mt0030492914
 2489	set	Britpop	Studio-Single im Britpop-Kontext	https://en.wikipedia.org/wiki/Some_Might_Say
-2490	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.radiox.co.uk/artists/oasis/track-by-track-whats-the-story-morning-glory/
+2490	open		Einzelprüfung A: Oasis listet zwei unbetitelte Swamp-Song-Ausschnitte an sechster und elfter Stelle. Der Punkt als Titel allein erlaubt keine eindeutige Zuordnung.	https://www.oasisinet.com/music/whats-the-story-morning-glory/
 2491	set	Britpop	Single im Katalog ausdrücklich als Britpop geführt	https://www.allmusic.com/album/wonderwall-mw0000180843
 2492	keep	Rock	Einzelkatalog zur regulären Bandaufnahme	https://www.allmusic.com/song/acquiesce-mt0007182938
 2493	set	Psychedelic Rock	Studiofassung des psychedelischen Albumfinales im Sampler	https://en.wikipedia.org/wiki/Champagne_Supernova
 2494	set	Britpop	Originalaufnahme der Single im Britpop-Kontext	https://de.wikipedia.org/wiki/Don%E2%80%99t_Look_Back_in_Anger
 2495	set	Psychedelic Rock	Einzeltitel explizit als Psychedelic Rock	https://en.wikipedia.org/wiki/Go_Let_It_Out
-2496	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.allmusic.com/song/half-the-world-away-mt0007129456
+2496	keep	Rock	Einzelprüfung A: AllMusic nennt für die Oasis-Aufnahme von Half the World Away Britpop und British Trad Rock. Das stützt Rock als Oberbegriff auf der Zusammenstellung.	https://www.allmusic.com/song/half-the-world-away-mt0007129456
 2497	keep	Rock	Bandaufnahme im Einzeltitelkatalog	https://www.allmusic.com/song/live-forever-mt0008770072
 2498	keep	Rock	Einzelbeleg nennt Rock für den Song	https://en.wikipedia.org/wiki/Morning_Glory_%28Oasis_song%29
 2499	set	Britpop	Einzelkatalog zur Studio-Single	https://www.allmusic.com/album/songbird-mw0001282289
