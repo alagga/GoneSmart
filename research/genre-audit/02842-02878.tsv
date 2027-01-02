@@ -21,17 +21,17 @@
 2862	open		Einzelprüfung A: Pulse greift laut Rezension mit OLAN langsamere Elemente aus Teil eins auf. Ob Trance den gesamten Abschluss prägt, bleibt offen.	https://edmidentity.com/2022/10/29/andrew-bayer-duality-part-2/
 2863	set	Electronic	Exakter Singleeintrag unter Electronic	https://audiomack.com/avaion/song/hiding
 2864	set	Pop-punk	Schneller Albumauftakt im Pop-Punk-Kontext der Einzelkritik	https://music.apple.com/us/album/taking-one-for-the-team/1068012814
-2865	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.qobuz.com/lu-de/album/boom-simple-plan/0075679919113
-2866	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.simpleplan.cz/en/index.php/band/discography/kiss-me-like-nobodys-watching/
+2865	set	Pop Punk	Einzelprüfung A: Noisedex klassifiziert Boom! in der 3:10 langen Aufnahme vom August 2015 als Pop Punk. Das präzisiert Pop.	https://noisedex.com/k1N%3Asimple-plan/BsraKY%3Aboom
+2866	open		Einzelprüfung A: Die Kritik betont den Optimismus von Kiss Me Like Nobody’s Watching. Die Stimmung allein reicht für die Bestätigung von Pop nicht aus.	https://www.allmusic.com/album/release/taking-one-for-the-team-mr0004511296
 2867	set	Pop-punk	Gastaufnahme mit Pundik im Einzelreview als Pop-Punk beschrieben	https://www.hercampus.com/school/chapman/album-review-simple-plan-takes-few-team-their-newest-release/
 2868	set	Reggae	Einzelkritik nennt Reggae für die Gastaufnahme	https://shop.altpress.com/blogs/news/simple_plan_stick_to_their_comfort_zone_with_familiar_reliable_new_album_re
 2869	set	Pop-punk	Einzelkritik nennt Pop-Punk für die Aufnahme	https://v13.net/2016/02/simple-plan-taking-one-for-the-team-album-review/
 2870	set	Pop-punk	Defianter Punkpopsong im Einzelreview	https://v13.net/2016/02/simple-plan-taking-one-for-the-team-album-review/
 2871	set	Disco Pop	Nelly-Single im Einzelreview als Disco Pop beschrieben	https://shop.altpress.com/blogs/news/simple_plan_stick_to_their_comfort_zone_with_familiar_reliable_new_album_re
 2872	set	Pop-punk	Einzelkritik nennt Pop-Punk für diesen Titel	https://www.hercampus.com/school/chapman/album-review-simple-plan-takes-few-team-their-newest-release/
-2873	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://reservoir-media.com/simple-plan-premiere-perfectly-perfect-music-video/
-2874	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://shop.altpress.com/blogs/news/simple_plan_stream_new_single_i_dont_wanna_be_sad
+2873	set	Pop Punk	Einzelprüfung A: Die Rezension bezeichnet Perfectly Perfect ausdrücklich als Pop-Punk-Ballade. Der vorhandene Pop-Tag lässt den Punk-Anteil aus.	https://www.sputnikmusic.com/review/69866/Simple-Plan-Taking-One-For-The-Team/
+2874	open		Einzelprüfung A: The Indiependent vergleicht I Don’t Wanna Be Sad mit Broadway und Glee. Daraus ergibt sich keine sichere Genreentscheidung zwischen Pop und Musical.	https://www.indiependent.co.uk/track-review-i-dont-wanna-sad-simple-plan/?amp=1
 2875	set	Pop-punk	Titelbeleg in der Einzelkritik	https://v13.net/2016/02/simple-plan-taking-one-for-the-team-album-review/
-2876	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=6VgKuqF9KU8
-2877	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://tfaparty.com/lyrics/simple-plan-feat-juliet-simms-i-dream-about-you-feat-juliet-simms-ZsxrBlOxak0
-2878	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.qobuz.com/ca-fr/album/i-dont-wanna-go-to-bed-avec-nelly-simple-plan/0075679916563
+2876	open		Einzelprüfung A: Die Kritik beschreibt den klagenden Gesang und Justin Tranters Beteiligung an Problem Child. Beides lässt die Pop-Zuordnung offen.	https://www.allmusic.com/album/mw0002907721
+2877	open		Einzelprüfung A: Beim Duett mit Juliet Simms hebt die Kritik Streicher und atmosphärische Synthesizer hervor. Diese Instrumentierung allein bestätigt Pop nicht.	https://www.allmusic.com/album/mw0002907721
+2878	keep	Pop	Einzelprüfung A: Qobuz nennt Pop für genau die französische Version mit Nelly. Die englische Single ist dafür nicht maßgeblich.	https://www.qobuz.com/ca-fr/album/i-dont-wanna-go-to-bed-avec-nelly-simple-plan/0075679916563
