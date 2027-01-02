@@ -32,11 +32,11 @@
 2499	set	Britpop	Einzelkatalog zur Studio-Single	https://www.allmusic.com/album/songbird-mw0001282289
 2500	set	Alternative Rock	Einzelkatalog nennt Alternative Pop/Rock	https://www.allmusic.com/song/supersonic-mt0036390123
 2501	keep	Rock	Studioaufnahme des Titels im Pop/Rock-Katalog	https://www.allmusic.com/song/acquiesce-mt0007182938
-2502	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.allmusic.com/song/champagne-supernova-mt0003558386
+2502	keep	Rock	Einzelprüfung A: Für Champagne Supernova sind Britpop und Psychedelic Rock dokumentiert. Rock deckt beide ab, die Schnittlänge auf Only Hits bleibt ungeklärt.	https://en.wikipedia.org/wiki/Champagne_Supernova
 2503	set	Britpop	Single im Britpop-Katalog	https://www.allmusic.com/album/cigarettes-alcohol-mw0000469081
 2504	set	Britpop	Single im Britpop-Katalog, kein alternativer Versionszusatz	https://www.allmusic.com/album/dont-go-away-mw0000741296
 2505	set	Britpop	Studio-Single im Britpop-Kontext	https://de.wikipedia.org/wiki/Don%E2%80%99t_Look_Back_in_Anger
-2506	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://volt.fm/track/1196878/gas-panic-live-at-wembley-stadium-2000-by-oasis
+2506	open		Einzelprüfung A: AllMusic führt Gas Panic auch auf Familiar to Millions. Ohne Konzertangabe ist die Liveaufnahme auf Only Hits diesem Mitschnitt nicht sicher zuzuordnen.	https://www.allmusic.com/song/gas-panic%21-mt0027067526
 2507	set	Psychedelic Rock	Single mit expliziter Einordnung als Psychedelic Rock	https://en.wikipedia.org/wiki/Go_Let_It_Out
 2508	keep	Rock	Einzelkatalog der Aufnahme	https://www.allmusic.com/song/live-forever-mt0008770072
 2509	set	Britpop	Einzelnachweis für Schreibvariante des Titels	https://www.chartoo.co.uk/apple-music/song/1517506686-rock-n-roll-star
@@ -44,12 +44,12 @@
 2511	keep	Rock	Rock im Einzelbeleg zur Studio-Single	https://en.wikipedia.org/wiki/Stand_by_Me_%28Oasis_song%29
 2512	set	Alternative Rock	Alternative Pop/Rock im Einzelkatalog	https://www.allmusic.com/song/supersonic-mt0036390123
 2513	set	Britpop	Britpop-Kommentar zur B-Seiten-Veröffentlichung	https://music.apple.com/us/album/the-masterplan/1517453693
-2514	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.worldradiohistory.com/Archive-All-Music/Hits/00s/2000/Hits-2000-03-31.pdf#page=49
+2514	open		Einzelprüfung A: Die Rezension bespricht Noels Gesang bei Where Did It All Go Wrong. Der verkürzte Titel auf Only Hits lässt die konkrete Aufnahme und damit Rock unbestätigt.	https://classicrockreview.wordpress.com/2013/03/page/10/
 2515	set	Britpop	Einzelgenre der regulären Single im Katalog	https://www.allmusic.com/album/wonderwall-mw0000180843
 2516	keep	Rock	Rock im Einzeltitelkatalog	https://www.allmusic.com/song/aint-got-nothin-mt0034647005
 2517	keep	Rock	Albumauftakt im Rock-Arrangement	https://oasisinet.com/lyrics/bag-it-up/
 2518	set	Alternative Rock; Psychedelic Rock	Beide Stile in der Einzelquelle	https://en.wikipedia.org/wiki/Falling_Down_%28Oasis_song%29
-2519	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://lyricsweb.com/song/oasis/oasis-get-off-your-high-horse-lady
+2519	open		Einzelprüfung A: Der Guardian beschreibt Get Off Your High Horse Lady als bluesigen Western-Trauermarsch. Das deutet Stileinflüsse an, belegt aber keine eindeutige Rock-Unterart oder Blues-Zuordnung.	https://www.theguardian.com/music/2008/sep/28/oasis.popandrock
 2520	set	Alternative Rock	Einzelbeleg zur Single trotz angehängtem Dateitext	https://en.wikipedia.org/wiki/I%27m_Outta_Time
 2521	keep	Rock	Einzelkatalog der Studioaufnahme	https://www.allmusic.com/song/soldier-on-mt0018387136
 2522	keep	Rock	Studiofassung auf offizieller Bandseite, Rockkontext	https://oasisinet.com/lyrics/the-nature-of-reality/
