@@ -1,24 +1,24 @@
 2842	set	Trance	Originalsingle im Trance-Kontext des Labels, Bolier-Mix separat	https://www.youtube.com/watch?v=lqCaOMH8idg
-2843	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://armadamusic.bandcamp.com/track/rosaires
+2843	open		Einzelprüfung A: Rosaires ist bei Beatport auch als Chill Out Mix auf Armada Chill gelistet. Ohne Mixkennung lässt sich der Compilation-Titel nicht sicher der Trance-Fassung zuordnen.	https://www.beatport.com/release/rosaires-chill-out-mix/1506700
 2844	keep	Rock	Studioaufnahme des Debüttitels im Rock-Sampler	https://en.wikipedia.org/wiki/Rock_%27n%27_Roll_Star
 2845	set	Britpop	Originalsingle im Britpop-Katalog	https://www.allmusic.com/album/cigarettes-alcohol-mw0000469081
 2846	keep	Rock	Rock im Einzelbeleg	https://en.wikipedia.org/wiki/Lyla_%28song%29
 2847	keep	Rock	Studioaufnahme vom Debüt, kein Livevermerk	https://en.wikipedia.org/wiki/Slide_Away_%28Oasis_song%29
 2848	set	Britpop	Originalsingle im Britpop-Kontext	https://en.wikipedia.org/wiki/Some_Might_Say
-2849	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.allmusic.com/song/talk-tonight-mt0009288918
+2849	keep	Rock	Einzelprüfung A: Folk Rock und Britpop sind für die reguläre 4:21-Aufnahme von Talk Tonight dokumentiert. Rock umfasst beide Stile.	https://en.wikipedia.org/wiki/Talk_Tonight
 2850	set	Alternative Rock	Studio-Single im Alternative-Rock-Katalog	https://www.qobuz.com/gb-en/album/the-importance-of-being-idle-oasis/nexgv0d9saroc
 2851	set	Britpop	B-Seite in der üblichen Studiofassung, Britpop-Kontext	https://en.wikipedia.org/wiki/The_Masterplan_%28song%29
 2852	set	Britpop	Studio-Single im Britpop-Kontext	https://en.wikipedia.org/wiki/Wonderwall
 2853	set	Dance	Original Mix ausdrücklich unter Dance/Pop	https://www.beatport.com/track/midnight/22369084
-2854	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=1TLkcmuhqGU
-2855	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://edmidentity.com/2022/10/29/andrew-bayer-duality-part-2/
-2856	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=1TLkcmuhqGU
-2857	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=1TLkcmuhqGU
-2858	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=OmKNPg9IXXw
-2859	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://edmidentity.com/2022/10/29/andrew-bayer-duality-part-2/
-2860	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=Twey8a99RQA
-2861	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=8_xhJGLdFbk
-2862	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=dng82Sb_tCs
+2854	open		Einzelprüfung A: EDM Identity beschreibt die scharfen Staccato-Akzente von DNA mit Red Dragons. Die Spielweise allein bestätigt Trance nicht.	https://edmidentity.com/2022/10/29/andrew-bayer-duality-part-2/
+2855	set	Electro	Einzelprüfung A: Anjunabeats beschreibt Greater Chances mit OLAN ausdrücklich als bassbetonten Electro. Das ersetzt die pauschale Trance-Angabe.	https://www.youtube.com/watch?v=1TLkcmuhqGU
+2856	set	Progressive Trance	Einzelprüfung A: Das Label nennt On Tape in der Beschreibung zu Duality II ausdrücklich Progressive Trance.	https://www.youtube.com/watch?v=1TLkcmuhqGU
+2857	set	Downtempo	Einzelprüfung A: Anjunabeats hebt I Would mit Alison May und Grandfather Machine als Downtempo-Passage hervor.	https://www.youtube.com/watch?v=1TLkcmuhqGU
+2858	open		Einzelprüfung A: Beatport weist Dance / Pop dem Extended Mix mit Kaleena Zanders zu. Keine Übertragung auf die unmarkierte Albumfassung.	https://www.beatport.com/de/track/break-the-rules/17794322
+2859	open		Einzelprüfung A: Der Trance-Eintrag für Let Go bei Beatport betrifft den 6:58 langen Extended Mix. Die kürzere Albumversion bleibt stilistisch ungeklärt.	https://www.beatport.com/artist/andrew-bayer/98835/tracks?facets%5B0%5D=artistName%3AJames+Grant&page=2&perPage=50&per_page=150&preorders=false&sortBy=publishDate+DESC%2C+releaseId+DESC
+2860	open		Einzelprüfung A: Der Dance/Pop-Beleg für What Is Real mit Vök betrifft die 8:10 lange Erweiterung. Für die Duality-Fassung bleibt Trance offen.	https://www.beatport.com/track/t/16827173?currency=GBP
+2861	open		Einzelprüfung A: EDM Identity beschreibt wechselnde Synthesizerflächen und Energie bei If You Loop It, They Will Come. Das grenzt Trance nicht von anderen Clubstilen ab.	https://edmidentity.com/2022/10/29/andrew-bayer-duality-part-2/
+2862	open		Einzelprüfung A: Pulse greift laut Rezension mit OLAN langsamere Elemente aus Teil eins auf. Ob Trance den gesamten Abschluss prägt, bleibt offen.	https://edmidentity.com/2022/10/29/andrew-bayer-duality-part-2/
 2863	set	Electronic	Exakter Singleeintrag unter Electronic	https://audiomack.com/avaion/song/hiding
 2864	set	Pop-punk	Schneller Albumauftakt im Pop-Punk-Kontext der Einzelkritik	https://music.apple.com/us/album/taking-one-for-the-team/1068012814
 2865	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.qobuz.com/lu-de/album/boom-simple-plan/0075679919113
