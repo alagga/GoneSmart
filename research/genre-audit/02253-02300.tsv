@@ -32,17 +32,17 @@
 2284	set	Latin	Einzelprüfung A: Beatport führt Homens mit Valeria Dos Santos im 3:18 langen Original Mix bei 150 BPM als Latin.	https://www.beatport.com/track/homens/21887955
 2285	open		Einzelprüfung A: MusicBrainz listet La Vacaloca mit 2:25. Ein Stil für die verkürzt bezeichnete Albumfassung ist damit nicht gesichert.	https://musicbrainz.org/artist/7570a0dd-5a67-401b-b19a-261eee01a284/recordings?page=5
 2286	set	Reggae	Schreibvariante der Aufnahme mit demselben Reggae-Backing	https://en.wikipedia.org/wiki/Me_Gustas_T%C3%BA_%28Manu_Chao_song%29
-2287	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.allmusic.com/song/little-friend-mt0005434284
-2288	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.allmusic.com/song/pusher-mt0001149888
-2289	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=xRKtfg6Gq1c
-2290	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.allmusic.com/song/curb-mt0004471040
-2291	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=yKqQbloOR1Y
-2292	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.allmusic.com/song/falls-back-on-mt0001473406
-2293	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.chartsurfer.de/artist/nickelback/curb-album_frhvfe.html
+2287	keep	Post-grunge	Einzelprüfung A: AllMusic führt Little Friend auf der Songseite unter Post-Grunge. Das bestätigt den vorhandenen Eintrag.	https://www.allmusic.com/song/little-friend-mt0005434284
+2288	keep	Post-grunge	Einzelprüfung A: Für Pusher nennt AllMusic beim Titel von 1996 ausdrücklich Post-Grunge neben der Oberkategorie Pop/Rock.	https://www.allmusic.com/song/pusher-mt0001149888
+2289	open		Einzelprüfung A: Detangler erscheint in der AllMusic-Titelliste von Curb. Die Stilfelder der Platte unterscheiden den Titel nicht zwischen Alternative Metal und Post-Grunge.	https://www.allmusic.com/album/mw0000224853
+2290	open		Einzelprüfung A: Die Kritik beschreibt das Titelstück Curb als düster und rhythmisch unregelmäßig. Diese Merkmale belegen Post-Grunge nicht eindeutig.	https://en.debaser.it/nickelback/curb/review
+2291	set	Rock	Einzelprüfung A: Die Kritik grenzt Where? ausdrücklich vom Grunge ab und bezeichnet es als klassischen Rock. Rock ersetzt Post-Grunge.	https://en.debaser.it/nickelback/curb/review
+2292	keep	Post-grunge	Einzelprüfung A: Das AllMusic-Profil zu Falls Back On weist für die Aufnahme von 1996 Post-Grunge als eigenen Songstil aus.	https://www.allmusic.com/song/falls-back-on-mt0001473406
+2293	open		Einzelprüfung A: Sea Groove ist auf der 1996er Titelliste belegt. Die mehreren Stilrichtungen der Albumkritik bestätigen Post-Grunge für dieses Stück nicht.	https://www.allmusic.com/album/mw0000224853
 2294	set	Rock	Originalsingle im Titelkatalog ausdrücklich als Rock geführt	https://audiomack.com/nickelback/song/fly
-2295	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://lyricsweb.com/song/nickelback/nickelback-just-four
-2296	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://en.wikipedia.org/wiki/Nickelback
+2295	open		Einzelprüfung A: Die Rezension unterscheidet Just Four von der späteren Fassung Just For. Deren Stil ist kein Beleg für die frühere Aufnahme.	https://www.visions.de/review/nickelback-curb/
+2296	open		Einzelprüfung A: Die Kritik verbindet Left thematisch mit Fly über das Miterleben eines Todesfalls. Das Motiv erlaubt keine musikalische Bestätigung von Post-Grunge.	https://medium.com/%40liamkavanagh_47405/nickelbacktrack-a-fair-minded-retrospective-review-of-the-nickel-back-catalogue-of-one-of-the-29e69fed6bcf
 2297	set	Rock	Konkrete Aufnahme ausdrücklich als Rock gelistet	https://audiomack.com/nickelback/song/window-shopper
-2298	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.chartsurfer.de/artist/nickelback/curb-album_frhvfe.html
-2299	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://music.apple.com/us/song/1857626653
+2298	open		Einzelprüfung A: Das Titelprofil nennt für I Don’t Have auf Curb lediglich Rock. Die engere Post-Grunge-Einordnung bleibt ungeklärt.	https://www.globalrph.com/blogCalcs/music-atlas/song.php?back=artist%3DNickelback%26sort%3Dyear%26per%3Dall%26page%3D1%26collection%3Dall%26scope%3Dboth%26match%3Dall&credit=art-541a853a572f74f0&entry=album-2f944195f3edfd81&id=rec-2f944195f3edfd81&list=artist&page=1&row=album-2f944195f3edfd81&year=0
+2299	open		Einzelprüfung A: AllMusic bestätigt My December neben High Voltage als Bonustitel. Die Rap-Metal-Beschreibung des Hauptalbums entscheidet den Alternative-Tag des Bonus nicht.	https://www.allmusic.com/album/release/hybrid-theory-japan-bonus-tracks--mr0001292682
 2300	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.allmusic.com/song/high-voltage-mt0012612575
