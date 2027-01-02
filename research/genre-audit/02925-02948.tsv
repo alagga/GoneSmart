@@ -6,19 +6,19 @@
 2930	keep	trance	Beatport's Christina Novelli Original Mix track page specifies Trance (Main Floor).	https://www.beatport.com/track/lighthouse/10079933
 2931	keep	trance	Beatport's Original Mix track page specifies Trance (Main Floor).	https://www.beatport.com/track/tacadum/9298750
 2932	keep	trance	Beatport lists the Eric Lumiere album version under Trance (Main Floor).	https://www.beatport.com/release/moments/2018948
-2933	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.universal-music.de/pur/pur-zwischen-den-welten-492
-2934	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.jpc.de/jpcng/poprock/detail/-/art/pur-zwischen-den-welten/hnum/8623554
+2933	keep	Pop	Einzelprüfung A: Die Rezension verortet die Produktion der Single Beinah ausdrücklich im aktuellen Deutschpop. Der Oberbegriff Pop passt.	https://www.qobuz.com/de-de/album/zwischen-den-welten-pur/a8wsqq2161tba?qbzc=affiliation&qbzs=awin
+2934	open		Einzelprüfung A: Qobuz nennt Pop für die Veröffentlichung vom September 2018. Beim gleichnamigen Titelstück fehlt eine separate Einstufung.	https://www.qobuz.com/de-de/album/zwischen-den-welten-pur/a8wsqq2161tba?qbzc=affiliation&qbzs=awin
 2935	keep	Pop	Contemporary single coverage describes the song as a pop band's power anthem.	https://smago.de/deutsch-rock/purpur-veroeffentlichen-neue-single-zu-ende-traeumen-und-kuendigen-neues-album-zwischen-den-welten-an/
-2936	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.myfavoritebands.com/masters/pur-zwischen-den-welten
-2937	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.qobuz.com/de-de/album/zwischen-den-welten-pur/a8wsqq2161tba?qbzc=affiliation&qbzs=awin
-2938	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.paroles-musique.com/eng/Pur-Energie-lyrics%2Cp931764
-2939	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.myfavoritebands.com/masters/pur-zwischen-den-welten
+2936	open		Einzelprüfung A: Licht ins Dunkel erinnert die Kritik an Abenteuerland. Diese Ähnlichkeit ersetzt keinen eigenen Pop-Beleg.	https://www.salsa-und-tango.de/pur-neues-album-nicht-zwischen-den-welten-sondern-pur-pur/107864/
+2937	open		Einzelprüfung A: Verboten schön wird als reine Akustikballade ohne die üblichen Effekte beschrieben. Das Arrangement lässt den übergeordneten Stil offen.	https://www.qobuz.com/de-de/album/zwischen-den-welten-pur/a8wsqq2161tba?qbzc=affiliation&qbzs=awin
+2938	set	Pop Rock	Einzelprüfung A: Die Kritik nennt Energie ausdrücklich eine große Pop-Rock-Ballade. Der Rockanteil ergänzt den bisherigen Pop-Tag.	https://www.plattentests.de/mobile/rezi.php?id=15356
+2939	open		Einzelprüfung A: Bei Alles was noch kommt betont die Besprechung das üppige Arrangement. Die Instrumentendichte klärt die Pop-Zuordnung nicht.	https://www.schlagerplanet.com/news/cds-dvds-charts/musikneuerscheinungen/pur-so-klingt-ihr-neues-album-zwischen-den-welten-13760/
 2940	keep	Pop	Track-specific coverage identifies the studio song as a ballad within German pop.	https://hitparade.ch/song/Pur/Weisst-du-nicht-1798010
-2941	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=1_KYf-ZvIzw
-2942	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.rockland-ticketshop.de/-in-_e236488.html
-2943	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.joyn.de/filme/planet-der-affen
-2944	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://tunebat.com/Info/Fixstern-Pur/7gKK2kHvmtHJlDLeBfpZbw
-2945	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.qobuz.com/se-en/album/zwischen-den-welten-pur/a8wsqq2161tba
-2946	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.qobuz.com/de-de/album/zu-ende-traumen-pur/r05qtd53sb1kc
+2941	set	Schlagerrock	Einzelprüfung A: Die Rezension bezeichnet Affen im Kopf als Schlagerrock mit Foxtrott-Anklängen. Schlagerrock beschreibt den Titel genauer als Pop.	https://www.plattentests.de/mobile/rezi.php?id=15356
+2942	open		Einzelprüfung A: Die Besprechung erläutert die Widmung an Ingo Reidl und die emotionale Wirkung von Freund und Bruder. Das bestätigt Pop musikalisch nicht.	https://www.neuepresse.de/kultur/pur-und-mit-viel-gefuehl-QZK2PVAD7CTCFTXFL7TSOEYXFU.html
+2943	open		Einzelprüfung A: Die Kritik stellt den sozialkritischen Text und Englers direkten Vortrag heraus. Planet der Affen bleibt stilistisch unbestimmt.	https://musicheadquarter.de/cds/pur-immer-noch-ganz-in-ihrer-welt/
+2944	open		Einzelprüfung A: Der Rezensent stellt sich bei Fixstern Foxtrott-Tänzer vor. Das ist keine eindeutige Einordnung als Tanzmusik oder Pop.	https://www.plattentests.de/rezi.php?show=15356
+2945	open		Einzelprüfung A: Gasthaus wird als musikalischer Abschluss vor dem Bonusstück hervorgehoben. Die Besprechung nennt keinen konkreten Stil für das Finale.	https://www.schlagerplanet.com/news/cds-dvds-charts/musikneuerscheinungen/pur-so-klingt-ihr-neues-album-zwischen-den-welten-13760/
+2946	open		Einzelprüfung A: Die Kritik trennt die Friends-Reprise von der ersten Balladenfassung. Eine eigene Pop-Zuordnung für das Gemeinschaftsarrangement fehlt.	https://musicheadquarter.de/cds/pur-immer-noch-ganz-in-ihrer-welt/
 2947	keep	trance	Apple Music identifies the track's late-1990s trance sound.	https://music.apple.com/us/album/moments/1207049953
-2948	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://music.apple.com/us/album/home-feat-jonathan-mendelsohn-single/1273196880
+2948	open		Einzelprüfung A: Armind beschreibt bei Home mit Mendelsohn auf Moments Dubstep-Nuancen. Solche Einflüsse reichen weder zur Bestätigung von Trance noch für einen Wechsel zu Dubstep.	https://www.beatport.com/de/release/home/2101211
