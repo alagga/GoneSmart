@@ -3,14 +3,14 @@
 2303	set	Power Pop	Power Pop und mehrstimmigen Gesang ausdrücklich beschrieben	https://music.apple.com/us/album/uno-deluxe-edition/542873747
 2304	set	Pop-punk	Schneller Punk im Pop-Punk-Programm	https://music.apple.com/us/album/uno-deluxe-edition/542873747
 2305	set	Dance-punk	Single im Einzelbeleg als Dance-Punk geführt	https://en.wikipedia.org/wiki/Kill_the_DJ
-2306	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://charbor74.blogspot.com/2013/01/album-review-green-days-uno.html
+2306	open		Einzelprüfung A: Die Rezension nennt Feel For You klassischen Rock, die japanische Titelliste schreibt Fell For You. Für die engere Punk-Rock-Zuordnung bleibt die Evidenz schwach.	https://charbor74.blogspot.com/2013/01/album-review-green-days-uno.html
 2307	keep	Punk Rock	Schnelle Gitarrensoli im Punkkontext des Reviews	https://music.apple.com/us/album/uno-deluxe-edition/542873747
-2308	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://greenday.fm/music/songs/troublemaker/
-2309	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://lyricsweb.com/song/green-day/green-day-angel-blue
-2310	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://greenday.fm/music/songs/sweet-16/
-2311	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://greenday.fm/music/songs/rusty-james/
+2308	keep	Punk Rock	Einzelprüfung A: Die Kritik beschreibt Troublemaker mit Falsett und Händeklatschen als Mod-Punk. Punk Rock ist als breiterer Stil passend.	https://music.apple.com/us/album/uno-deluxe-edition/542873747?at=10l4PB&ct=bestAlbumsAM&uo=4
+2309	open		Einzelprüfung A: Die Gitarren von Angel Blue erinnern die Kritik an The Clash bei I Fought the Law. Diese Einzelparallele bestätigt Punk Rock nicht sicher.	https://loudwire.com/green-day-uno-album-review/
+2310	open		Einzelprüfung A: Sweet 16 wird als bittersüßer Moment hervorgehoben. Die Stimmung allein grenzt Punk Rock und Pop nicht ab.	https://hardrockhaven.net/online/2012/green-day-uno-cd-review/
+2311	open		Einzelprüfung A: Die Kritik verweist bei Rusty James auf eine Clash-Anspielung im Text. Das reicht zur musikalischen Einstufung als Punk Rock nicht.	https://www.allmusic.com/album/%C2%A1uno%21-mw0002393333
 2312	set	Power Pop	Single im Einzelnachweis als Power Pop	https://en.wikipedia.org/wiki/Oh_Love
-2313	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://wmg.jp/greenday/discography/8578
+2313	open		Einzelprüfung A: Die japanische Ausgabe enthält Let Yourself Go als 3:20 langen Livebonus auf Platz 13. Für diesen Auftritt fehlt ein eigener Punk-Rock-Beleg.	https://www.chartsurfer.de/artist/green-day/uno-album_fvrrcu.html
 2314	set	R&B	Frühe Domino-Aufnahme in der Imperial-R&B-Reihe	https://acerecords.co.uk/the-early-imperial-singles-1950-1952
 2315	set	R&B	Single als Rhythm-and-Blues-Erfolg dokumentiert	https://en.wikipedia.org/wiki/Goin%27_Home_%28Fats_Domino_song%29
 2316	set	R&B	Frühe Imperial-Seite aus dem R&B-Katalog	https://www.uncamarvy.com/FatsDomino/fatsdomino.html
@@ -18,24 +18,24 @@
 2318	set	Blues	Imperial-Single unter Blues geführt	https://www.popsike.com/FATS-DOMINO-ILL-BE-GONE-YOU-KNOW-I-MISS-YOU-IMPERIAL-78-F191/355319435526.html
 2319	set	R&B	Frühe R&B-Aufnahme aus der Imperial-Reihe	https://acerecords.co.uk/the-early-imperial-singles-1950-1952
 2320	keep	Rock & Roll	Single als Rock and Roll geführt	https://en.wikipedia.org/wiki/Poor_Poor_Me
-2321	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.qobuz.com/au-en/album/this-is-fats-domino-fats-domino/juikjj7x4feeb
+2321	keep	Rock & Roll	Einzelprüfung A: Die Besprechung nennt Dominos Imperial-Single Trust In Me von 1952 einen durchgehend treibenden Rocker. Rock & Roll bleibt bestehen.	https://www.spontaneouslunacy.net/artists-fats-domino/
 2322	set	R&B	Frühe Imperial-B-Seite im R&B-Katalog	https://www.uncamarvy.com/FatsDomino/fatsdomino.html
 2323	keep	Rock & Roll	Single im Einzelbeleg als Rock and Roll	https://en.wikipedia.org/wiki/Going_to_the_River
-2324	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.bear-family.de/domino-fats-early-imperial-singles-vol.2-cd.html
+2324	keep	Rock & Roll	Einzelprüfung A: Die Kritik hört in Dominos B-Seite Mardi Gras in New Orleans neben kreolischen Elementen ausdrücklich einen rauen Rockklang. Rock & Roll passt. 	https://www.allmusic.com/album/1951-1952-mw0000040163
 2325	set	Blues	Dominos Originalaufnahme im Jazz- und Blues-Katalog	https://audiomack.com/fats-domino/song/please-dont-leave-me-11
 2326	set	R&B	Frühe Imperial-Aufnahme im R&B-Katalog	https://www.uncamarvy.com/FatsDomino/fatsdomino.html
-2327	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.merchbar.com/albums/fats-domino/don-t-leave-me-this-way-something-s-wrong
+2327	keep	Rock & Roll	Einzelprüfung A: Die Analyse beschreibt Something’s Wrong als Übergang vom Jump Blues zum frühen Rock and Roll. Damit ist der bestehende Eintrag musikalisch gestützt.	https://oldiesmusic.funnyluffy.com/fats-domino-somethings-wrong/
 2328	set	R&B	Rhythm and Blues im Katalog der Imperial-Aufnahmen	https://www.finna.fi/Record/kuopio.4b52732b-49d1-46b0-8859-88330a33ebe7
-2329	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.worldradiohistory.com/Archive-All-Music/Cash-Box/50s/1954/CB-1954-08-21.pdf#page=24
+2329	open		Einzelprüfung A: Cash Box führt The Girl I Love mit 2:05 und Commodore als Verlag. Die Angaben belegen keine spezifische Rock-&-Roll-Einordnung.	https://www.worldradiohistory.com/Archive-All-Music/Cash-Box/50s/1953/CB-1953-07-11.pdf#page=18
 2330	set	R&B	Aufnahme im R&B-Archiv der Rock Hall	https://catalog.rockhall.com/rrhof-ais/Details/fullCatalogue/200006700
 2331	set	Reggae	Single im Einzelnachweis als Reggae	https://en.wikipedia.org/wiki/Bongo_Bong
-2332	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.allmusic.com/song/je-ne-taime-plus-mt0057161826/
+2332	open		Einzelprüfung A: Die Singleliste trennt Je ne t’aime plus als B-Seite ab. Reggae ist für Bongo Bong angegeben und lässt sich nicht automatisch übernehmen.	https://en.wikipedia.org/wiki/Bongo_Bong
 2333	set	Reggae	Frühe reduzierte Aufnahme auf genau dieser Single separat beschrieben	https://en.wikipedia.org/wiki/Mr._Bobby
-2334	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://manuchao.bandcamp.com/track/mentira-1
-2335	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.cmtv.com.ar/discos_letras/letra.php?DS_DS=4161&banda=Manu_Chao&bnid=1599&tema=WELCOME_TO_TIJUANA&tmid=52873
-2336	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://en.wikipedia.org/wiki/American_Idiot
-2337	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://music.apple.com/us/album/jesus-of-suburbia-single/84807697
-2338	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://music.apple.com/us/album/holiday-single/106131134
-2339	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://music.apple.com/us/song/1161539477
-2340	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.worldradiohistory.com/UK/New-Musical-Express/2015/NME-2015-11-06.pdf#page=42
-2341	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://music.apple.com/us/album/boulevard-of-broken-dreams-single/320083824
+2334	open		Einzelprüfung A: Die Rezension hebt bei Mentira den ungezwungenen Gesang hervor. Für die Bongo-Bong-Ausgabe ist damit keine eindeutige Stilrichtung belegt.	https://www.allmusic.com/album/release/clandestino-mr0000486528
+2335	open		Einzelprüfung A: AllMusic bestätigt Bienvenido a Tijuana auf der EMI-CD von 2000. Der Eintrag grenzt das Genre dieser B-Seite nicht ein.	https://www.allmusic.com/album/bongo-bong-mw0000342869
+2336	open		Einzelprüfung A: Warner Japan listet American Idiot zusätzlich als Auftakt des Makuhari-Mitschnitts vom 19. März 2005. Der Punk-Werbetext gilt der Gesamtausgabe.	https://wmg.jp/greenday/discography/2361
+2337	open		Einzelprüfung A: Audiomack ordnet Jesus of Suburbia aus Makuhari am 19. März 2005 als Rock ein. Die engere Punk-Rock-Zuordnung ist für das Live-Medley offen.	https://audiomack.com/greenday/song/jesus-of-suburbia-live-at-makuhari-messe-tokyo-japan-31905-4179167
+2338	open		Einzelprüfung A: Beatport führt Holiday aus Makuhari mit 4:33 als Rock. Das widersprüchliche Veröffentlichungsdatum 1998 schwächt den Beleg für die Konzertfassung von 2005.	https://www.beatport.com/track/holiday/26447671
+2339	open		Einzelprüfung A: Der offizielle Eintrag bestätigt Are We the Waiting separat in Makuhari. Ein Stil des kombinierten Studiotracks mit St. Jimmy wäre nicht übertragbar.	https://www.youtube.com/watch?v=eTtoV9D9QwY
+2340	open		Einzelprüfung A: Warner nennt St. Jimmy als Abschluss der japanischen Live-Zugaben. Die Titelfolge weicht von der vorliegenden CD ab, die Punk-Rock-Einordnung bleibt offen.	https://wmg.jp/greenday/discography/2361
+2341	open		Einzelprüfung A: Beatport klassifiziert den 4:41 langen Makuhari-Mitschnitt von Boulevard of Broken Dreams als Rock bei 84 BPM. Das bestätigt Punk Rock als Untergenre nicht.	https://www.beatport.com/track/boulevard-of-broken-dreams/26447666
