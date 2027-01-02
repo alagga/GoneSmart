@@ -25,17 +25,17 @@
 2661	set	Electronica	Einzelprüfung A: Der Anjunabeats-Katalog führt End Of All Things mit Alison May im 5:07-Edit bei 93 BPM unter Electronica.	https://www.beatport.com/label/anjunabeats/804/tracks?page=31&perPage=100&per_page=100&sortBy=trackName+DESC
 2662	keep	Grunge	Single-B-Seite im Einzelbeleg als Grunge	https://en.wikipedia.org/wiki/Dive_%28Nirvana_song%29
 2663	keep	Grunge	Singlefassung auf der Kompilation als Grunge identifiziert	https://de.wikipedia.org/wiki/Sliver_%28Lied%29
-2664	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.pandora.com/artist/nirvana/incesticide/stain/TR6htgbv7ggZ5Jg
-2665	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.livenirvana.com/digitalnirvana/songguide/body2515.html?songid=10
+2664	open		Einzelprüfung A: Das Gitarrenarrangement von Stain nennt Grunge und schnelles Rocktempo. Die Notenausgabe identifiziert den Incesticide-Take nicht eindeutig.	https://www.musicnotes.com/sheetmusic/nirvana/stain/MN0070009
+2665	open		Einzelprüfung A: AllMusic gewichtet Grunge bei Been a Son gleichauf mit Alternative/Indie Rock. Die genaue Session der Compilation ist im Stileintrag nicht getrennt.	https://www.allmusic.com/song/been-a-son-mt0000402187
 2666	keep	Grunge	Besprechung beschreibt verzerrte Nirvana-Neuinterpretation des Devo-Titels	https://www.metallized.it/recensione.php?id=8991
-2667	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/mollys-lips/21850404
-2668	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/son-of-a-gun/21850405
-2669	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/new-wave-polly/21850406
-2670	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.allmusic.com/song/beeswax-mt0033019539
+2667	open		Einzelprüfung A: Die Singlekritik nennt Grunge neben Pop Punk und Twee Pop für Nirvanas Molly’s Lips. Ob die Single denselben Take enthält, bleibt offen.	https://www.albumoftheyear.org/album/264372-nirvana-mollys-lips.php
+2668	open		Einzelprüfung A: Die Incesticide-Kritik beschreibt Nirvanas Vaselines-Cover als rasanten Fuzz-Pop. Daraus folgt keine eindeutige Abgrenzung zu Grunge.	https://www.loudersound.com/features/your-essential-guide-to-every-nirvana-album
+2669	open		Einzelprüfung A: Die Bandfassung aus Mark Goodiers BBC-Sendung ist als Incesticide-Version belegt. Der Unterschied zur Nevermind-Fassung klärt den Stil noch nicht.	https://www.kerrang.com/nirvana-the-stories-behind-every-song-on-nevermind
+2670	keep	Grunge	Einzelprüfung A: AllMusic nennt bei Beeswax ausdrücklich Grunge neben Alternative Rock. Das stützt die vorhandene engere Einordnung.	https://www.allmusic.com/song/beeswax-mt0033019539
 2671	set	Post-hardcore	Einzelreview nennt Post-Hardcore ausdrücklich für die Demoaufnahme	https://pitchfork.com/reviews/albums/nirvana-incesticide/
-2672	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.allmusic.com/song/mexican-seafood-mt0018264444
-2673	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/hairspray-queen/21850410
-2674	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.livenirvana.com/songguide/aero-zeppelin.html
-2675	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/big-long-now/21850412
-2676	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://en.wikipedia.org/wiki/Aneurysm_%28song%29
+2672	keep	Grunge	Einzelprüfung A: Mexican Seafood wird bei AllMusic einzeln unter Alternative/Indie Rock und Grunge geführt. Der spezifischere Tag passt.	https://www.allmusic.com/song/mexican-seafood-mt0018264444
+2673	open		Einzelprüfung A: Die Sessionübersicht unterscheidet mehrere frühe Aufnahmen. Der genannte Gang-of-Four-Einfluss belegt weder Art Punk noch Grunge für den Compilation-Take.	https://www.livenirvana.com/songguide/hairspray-queen.html
+2674	keep	Grunge	Einzelprüfung A: Pandora nennt für Aero Zeppelin auf Incesticide Grunge-Aufnahmemerkmale und Hardrock-Wurzeln. Grunge bleibt passend.	https://www.pandora.com/artist/nirvana/incesticide/aero-zeppelin/TRjgczVvmd3pntV
+2675	keep	Grunge	Einzelprüfung A: Pandora nennt für Big Long Now auf Incesticide Grunge-Klang und schwere elektrische Rhythmusgitarren. Das bestätigt den Tag.	https://www.pandora.com/artist/nirvana/incesticide/big-long-now/TRjZwX224X4ztmc
+2676	open		Einzelprüfung A: Die Kritik unterscheidet Aneurysm ausdrücklich von der früheren B-Seite. Wildes, melodisches Spiel allein bestätigt Grunge für den alternativen Take nicht.	https://www.loudersound.com/features/your-essential-guide-to-every-nirvana-album
 2677	set	Electronic	Exakter Singleeintrag unter Electronic	https://audiomack.com/avaion/song/call-my-name
