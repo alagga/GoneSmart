@@ -1,11 +1,11 @@
 2527	set	Electronic	Label beschreibt elektronische Klangflächen der Originalaufnahme	https://www.youtube.com/watch?v=-hH2jLmVajE
 2528	set	Indie Pop	Label bezeichnet den Originaltitel als Indie-Pop	https://www.youtube.com/watch?v=-hH2jLmVajE
-2529	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://music.apple.com/us/album/open-end-resource-feat-alison-may-single/1441295673
-2530	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=U_x8g9nmJVo
-2531	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://andrewbayer.bandcamp.com/album/in-my-last-life
+2529	set	Electronica	Einzelprüfung A: Beatport führt die sechsminütige Originalfassung mit Alison May bei 125 BPM als Electronica. Der Leaving-Laurel-Mix ist separat gelistet.	https://www.beatport.com/track/open-end-resource-feat-alison-may/11206241
+2530	open		Einzelprüfung A: EDM Identity hebt bei Hold On To You die rauen Synthesizer gegen Ane Bruns Gesang hervor. Das belegt keinen durchgängigen Progressive-House-Stil.	https://edmidentity.com/2018/08/28/andrew-bayer-in-my-last-life/
+2531	set	Electronica	Einzelprüfung A: Beatport weist den 6:45 langen Original Mix des Titelstücks mit Alison May vom 24. August 2018 als Electronica aus.	https://www.beatport.com/artist/andrew-bayer/98835/tracks?page=3&per_page=100
 2532	set	Electronic	Elektronischer Beat der Originalaufnahme, getrennt von Clubbearbeitungen	https://www.youtube.com/watch?v=-hH2jLmVajE
-2533	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.youtube.com/watch?v=bVDmmnchDzU
-2534	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://music.apple.com/us/album/end-of-all-things-feat-alison-may-single/1413732325
+2533	set	Synthpop	Einzelprüfung A: Die Singlekritik beschreibt Your Eyes mit Ane Brun ausdrücklich als psychedelisch gefärbten Synth-Pop. Kein Hinweis auf einen Clubmix.	https://edm.com/music-releases/andrew-bayer-ane-brun-your-eyes-anjunabeats-new-single/
+2534	open		Einzelprüfung A: Dancing Astronaut bespricht die Single mit Alison May und ihren ungewöhnlichen Aufbau trotz Radiopotenzial. Progressive House ist für diese Fassung nicht belegt.	https://dancingastronaut.com/2018/08/andrew-bayer-releases-stunning-new-track-end-things/
 2535	set	Trance	Albumaufnahme im Trance-Katalog	https://intmusic.net/203306/ashley-wallbridge-ready-for-life-2021
 2536	set	Trance	Titel im Vocal-Trance-Kontext der Originalsingle	https://elektrobeats.org/26490
 2537	set	Vocal Trance	Künstler nennt Vocal Trance für die Originalsingle	https://www.youtube.com/watch?v=p8tJEljLz_o
@@ -13,14 +13,14 @@
 2539	set	Trance	Originalsingle im Trance-Kontext des Künstlerkatalogs	https://www.youtube.com/watch?v=zXO95me-BEQ
 2540	set	Trance	Originalsingle im Trance-Kontext der offiziellen Premiere	https://www.youtube.com/watch?v=mIE9-KEYKtY
 2541	set	Trance	Originalaufnahme ausdrücklich als Trance vorgestellt	https://www.youtube.com/watch?v=kPp5I1v3pSc
-2542	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.beatport.com/track/t/15395306?currency=USD
+2542	open		Einzelprüfung A: Beatport nennt Main Floor Trance für den 5:21 langen Extended Mix bei 136 BPM. Der Ready-For-Life-Titel trägt keinen solchen Mixzusatz.	https://www.beatport.com/track/t/15395306?currency=USD
 2543	set	Trance	Originaltitel im Trance-Kontext der Künstlerseite	https://www.youtube.com/watch?v=oeaahzqQOOk
 2544	set	Trance	Albumfassung im Trance-Katalog	https://intmusic.net/203306/ashley-wallbridge-ready-for-life-2021
 2545	set	Trance	Künstler bezeichnet die Fassung als Trance	https://www.youtube.com/watch?v=PeRmvddc2mQ
 2546	set	Tech Trance	Künstlervideo bezeichnet die Originalsingle unter anderem als Tech Trance	https://www.youtube.com/watch?v=kKgq0rzC_xk
 2547	set	UK Hardcore	Händler nennt UK beziehungsweise Happy Hardcore für die Zusammenarbeit	https://www.beatport.com/track/all-my-life-feat-gavin-beach/15210537
 2548	set	Trance	Originalsingle im Trance-Kontext der Labelbeschreibung	https://www.beatport.com/release/once-in-a-lifetime-love/1724112
-2549	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.allmusic.com/album/introduction-to-destruction-mw0001228479
+2549	open		Einzelprüfung A: Universal bestätigt das Intro auf All Killer, No Filler von 2001. Die Credits enthalten keine eigene Pop-Punk-Einstufung für das Intro.	https://www.youtube.com/watch?v=gmEFagWw7D4
 2550	keep	Pop Punk	Erster Bandsong nach dem Intro im Punkpop-Programm	https://laut.de/Sum-41/Alben/All-Killer-No-Filler-3079
 2551	keep	Pop Punk	Kurzer dritter Titel im Punkpop-Programm	https://laut.de/Sum-41/Alben/All-Killer-No-Filler-3079
 2552	keep	Pop Punk	Single als Pop-Punk mit gerappten Strophen beschrieben	https://en.wikipedia.org/wiki/Sum_41
@@ -33,15 +33,15 @@
 2559	keep	Pop Punk	Regulärer Titel des Punkpop-Programms	https://laut.de/Sum-41/Alben/All-Killer-No-Filler-3079
 2560	keep	Pop Punk	Letzter regulärer Pop-Punk-Titel vor der Metalparodie	https://www.allmusic.com/album/r530947
 2561	set	Heavy Metal	Konkrete Aufnahme als Metal-Riffstück beschrieben	https://www.chron.com/life/article/pop-punkers-sum-41-cut-through-rock-star-egotism-2062360.php
-2562	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://musicmoz.org/Bands_and_Artists/S/Sum_41/Discography/All_Killer%2C_No_Filler/
+2562	open		Einzelprüfung A: AllMusic nennt für Makes No Difference Pop Punk. Die konkrete Bonustrack-Fassung lässt sich dem Eintrag nicht eindeutig zuordnen.	https://www.allmusic.com/song/makes-no-difference-mt0027066041
 2563	set	Hard Rock; Alternative Metal	Beide Stile in der Einzelquelle	https://en.wikipedia.org/wiki/Something_in_Your_Mouth
 2564	set	Alternative Metal; Stoner Rock	Beide Stile in der Einzelquelle	https://en.wikipedia.org/wiki/Burn_It_to_the_Ground
 2565	set	Alternative Rock; Pop Rock	Beide Rockstile im Einzelbeleg	https://en.wikipedia.org/wiki/Gotta_Be_Somebody
 2566	set	Alternative Rock; Pop Rock	Beide Rockstile für die Single	https://en.wikipedia.org/wiki/I%27d_Come_for_You
-2567	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://audiomack.com/nickelback/song/next-go-round
+2567	open		Einzelprüfung A: Im Interview wird Next Go Round wegen seiner schweren Riffs den Balladen gegenübergestellt. Das grenzt Post-Grunge nicht sicher von Hard Rock ab.	https://www.femalefirst.co.uk/music/rockmusic/Nickelback%2Bdiscuss%2Btheir%2Bnew%2Balbum-6465.html
 2568	set	Hard Rock	Einzeltitel mit Hard-Rock-Zuordnung	https://www.sheetmusicplus.com/en/product/just-to-get-high-19540641.html
 2569	set	Alternative Rock; Country	Beide Stile im Singlebeleg	https://en.wikipedia.org/wiki/Never_Gonna_Be_Alone
 2570	set	Hard Rock; Alternative Metal	Zwei Stile im Einzelbeleg	https://en.wikipedia.org/wiki/Shakin%27_Hands
-2571	open		Second independent exact-title search reviewed. Version-specific genre evidence remains inconclusive.	https://www.allmusic.com/song/sex-mt0018724246
+2571	open		Einzelprüfung A: AllMusic nennt für S.E.X. sowohl Alternative Metal als auch Adult Contemporary mit jeweils nur einer Stimme. Keine belastbare Korrektur von Post-Grunge.	https://www.allmusic.com/song/sex-mt0018724246
 2572	keep	Post-grunge	Einzelsingle als Post-Grunge	https://en.wikipedia.org/wiki/If_Today_Was_Your_Last_Day
 2573	set	Country Rock; Pop Rock	Beide Stile in der Einzelquelle	https://en.wikipedia.org/wiki/This_Afternoon
